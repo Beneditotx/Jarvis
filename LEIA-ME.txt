@@ -1,0 +1,104 @@
+JARVIS - como usar
+
+1. Extraia a pasta em um lugar simples, como C:\Jarvis.
+2. Abra instalar.bat uma vez. Baixa cerca de 8 GB; deixe terminar.
+3. Abra iniciar.bat e diga "hey Jarvis" + o pedido.
+   Se o microfone der problema, use iniciar-texto.bat para testar digitando.
+
+Exemplos
+  Hey Jarvis, abre o Spotify
+  Hey Jarvis, me lembra de beber água em 20 minutos
+  Hey Jarvis, me acorda amanhã às 7
+  Hey Jarvis, pesquisa lo-fi no YouTube
+  Hey Jarvis, abaixa o volume
+  Hey Jarvis, quanto tenho de bateria?
+  Hey Jarvis, como está o tempo? / quais as notícias? / quanto está o dólar?
+  Hey Jarvis, toca Bohemian Rhapsody no Spotify (ou "no YouTube")
+  Hey Jarvis, o que tem na minha tela? (lê o texto da janela ativa)
+  Hey Jarvis, digita "bom dia a todos" (na janela ativa; "e aperta enter" para enviar)
+  Hey Jarvis, tenho mensagens novas? / o que a Ana mandou? (lê as notificações do Windows)
+  Hey Jarvis, manda no WhatsApp pra mãe que vou chegar tarde (pede "sim" antes)
+  Hey Jarvis, anota na lista de mercado: leite / lê a lista de mercado
+  Hey Jarvis, qual a temperatura do processador? / mostra o HUD
+Depois da resposta você tem 6 segundos para continuar sem chamar de novo.
+
+Configurar uma vez
+  Cidade do clima: "cidade": "Sua Cidade" no config.json (ou diga "memoriza que moro em ...").
+  WhatsApp: ponha os contatos em contatos.json (nome -> número com +55 e DDD). Sem o app do
+    WhatsApp instalado ele usa o WhatsApp Web no navegador (precisa estar conectado).
+  Notificações: ele lê o que está na central de notificações do Windows. Para o Discord e o
+    WhatsApp aparecerem, as notificações deles precisam estar ligadas.
+  Notas ficam em Documentos\Jarvis (apagar manda para Documentos\Jarvis\lixeira).
+
+HUD (painel de desempenho, estilo OSD)
+  Aparece no canto da tela por cima de tudo; os cliques passam através dele.
+  Ctrl+Shift+H mostra/esconde (muda em "hud_atalho"). Canto: "hud_posicao"
+  (superior_esquerdo, superior_direito, inferior_esquerdo, inferior_direito). "hud": false começa escondido.
+  Funciona por cima de jogos em janela ou tela cheia sem bordas; em tela cheia exclusiva o Windows não deixa.
+  Não mostra FPS (isso exige se injetar no jogo, o que anti-cheats como o Vanguard bloqueiam).
+
+Temperaturas, ventoinhas, clocks e voltagens (LibreHardwareMonitor)
+  1. Baixe o LibreHardwareMonitor no site oficial (github.com/LibreHardwareMonitor/LibreHardwareMonitor).
+  2. Abra como administrador.
+  3. Menu Options > Remote Web Server > Run (porta 8085).
+  O Jarvis e o HUD passam a mostrar temperaturas sozinhos. Sem ele, mostram só uso de CPU/RAM/disco/rede
+  e a placa NVIDIA (quando ligada). O Jarvis só monitora: não faz overclock nem mexe em ventoinhas.
+Para interromper enquanto ele fala: "hey Jarvis".
+
+Ajustes (config.json)
+  Não ouve o "hey Jarvis": diminua sensibilidade_hey_jarvis para 0.35
+  Acorda sozinho: aumente para 0.7
+  Corta sua fala: aumente silencio_para_terminar para 1.2
+  Erra palavras: modelo_fala já está em "large-v3-turbo" (o mais preciso).
+    Mais rápido e menos preciso: "small".
+  usar_gpu_na_fala "auto": usa a RTX quando ela está ligada e o processador quando está desligada.
+  Reconhecimento lento no processador: threads_da_fala (8 hoje; até 10 ajuda um pouco)
+  Jogando ou com pouca memória de vídeo: troque usar_gpu_na_fala para false
+
+Voz
+  voz_online usa as vozes da Microsoft (precisa de internet; o texto falado vai para a Microsoft).
+  Opções: "pt-BR-AntonioNeural", "pt-BR-FranciscaNeural", "pt-BR-ThalitaMultilingualNeural".
+  Sem internet ele usa sozinho a voz offline (Piper). Para usar só a offline: "voz_online": null
+  Original antes dessas mudanças: pasta backup-original.
+
+Status do PC
+  Hey Jarvis, quanto de RAM estou usando? / como está o processador? / status do PC
+  Diz uso de CPU, RAM (e quais programas mais gastam), placa de vídeo NVIDIA,
+  disco, bateria e quanto o próprio Jarvis está usando.
+
+Modo jogo (libera ~5 GB de RAM)
+  Entrar: "Hey Jarvis, modo jogo", ou sozinho quando:
+    - um programa da lista "jogos" (config.json) abre;
+    - algum programa fica em tela cheia (jogos e também vídeo em tela cheia);
+    - sobra menos que "ram_livre_minima_gb" de RAM.
+  No modo jogo ele só escuta o "hey Jarvis" e continua avisando lembretes.
+  Sair: diga "hey Jarvis" (leva uns 30 s para recarregar e depois diz "Pode falar").
+  Se entrou sozinho, sai sozinho 1 minuto depois que o motivo some e houver RAM.
+  Desligar o automático: "modo_jogo_automatico": false. Ignorar tela cheia: "modo_jogo_tela_cheia": false.
+  Para adicionar um jogo: veja o nome do .exe no Gerenciador de Tarefas (aba Detalhes) e ponha em "jogos".
+
+Iniciar com o Windows
+  Atalho "Jarvis" na pasta de Inicialização (Win+R, digite shell:startup).
+  Para parar de iniciar sozinho, apague esse atalho.
+
+Lembretes só tocam com o Jarvis aberto e o PC ligado. Os que vencerem com
+ele fechado são avisados quando você abrir.
+
+TELEGRAM (falar com o Jarvis pelo celular)
+  1. No Telegram, abra o @BotFather, mande /newbot e escolha um nome. Ele te dá um token.
+  2. Crie o arquivo chave_telegram.txt nesta pasta e cole só o token dentro. Reabra o Jarvis.
+  3. Mande qualquer mensagem para o seu bot: o Jarvis fala um código de 6 dígitos no PC.
+     Mande o código pelo Telegram e pronto: só a sua conta é atendida.
+  Aceita texto e mensagens de voz. Para trocar de conta, apague "telegram_usuario" do config.json.
+
+
+NOVIDADES (dez/2026)
+- Ver a tela: "Jarvis, o que é isso na tela?" / "o download terminou?" (tira um print e a IA olha).
+- Pelo Telegram: "manda um print da tela", "bloqueia o PC", "como está o PC?". Desligar pede confirmação.
+- Avisos: carregador desconectado, bateria em 20% e 10%, CPU/GPU quentes. Longe do PC há 5 min, vão pro Telegram.
+- Bom dia: na primeira conversa da manhã ele dá lembretes, clima e notícias. Ou peça "bom dia, Jarvis".
+- Rotinas: "cria a rotina estudo: abrir Notion, site classroom.google.com e música lofi", depois "modo estudo".
+  Também dá para editar em Ajustes > Geral > Rotinas.
+- Memória: "lembra que eu..." (guarda até 100 fatos).
+- Ditado: "modo ditado" e tudo que você falar é digitado; "fim do ditado" para parar.
+- Copiados: "resume o que eu copiei", "traduz o que copiei", "copia isso pra mim".

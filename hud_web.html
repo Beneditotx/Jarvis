@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<style>
+  :root { --ciano:#00d8ff; --claro:#a0f0ff; --ambar:#ffb020; --vermelho:#ff4646; --cinza:#5a707c;
+          --cor:var(--ambar); --giro:1.6s; --pulso:1.2s; --amp:1.1; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  html, body { background:#050d14; overflow:hidden; user-select:none; cursor:default; }
+  body { font-family:"Bahnschrift","Segoe UI",sans-serif; color:#e1f5ff; width:640px; height:340px; position:relative; }
+
+  /* ---------- orbe + roda (esquerda, centro em 170,170) ---------- */
+  #zona { position:absolute; left:0; top:0; width:340px; height:340px; }
+  /* fecha na hora (o recorte encolhe junto); anima só ao abrir */
+  #roda { position:absolute; inset:0; transform:scale(.55) rotate(-25deg); opacity:0; pointer-events:none; }
+  body.roda #roda { transform:scale(1) rotate(0); opacity:1; pointer-events:auto;
+                    transition:transform .45s cubic-bezier(.2,.9,.25,1.15), opacity .3s; }
+  .seg path { fill:rgba(4,20,32,.88); stroke:rgba(0,216,255,.35); stroke-width:1.2; transition:fill .2s, stroke .2s; cursor:pointer; }
+  .seg:hover path { fill:rgba(0,120,160,.55); stroke:var(--ciano); filter:drop-shadow(0 0 8px var(--ciano)); }
+  .seg text { fill:#cfefff; font-size:11px; letter-spacing:1px; text-anchor:middle; pointer-events:none; }
+  .seg .ico { font-family:"Segoe MDL2 Assets","Segoe Fluent Icons"; font-size:19px; fill:var(--ciano); letter-spacing:0; }
+  .seg .sig { font-size:15px; font-weight:700; fill:var(--ciano); letter-spacing:.5px; }
+  .seg:active path { fill:rgba(0,216,255,.6); }
+  #aro { fill:none; stroke:rgba(0,216,255,.25); stroke-width:1; stroke-dasharray:3 5; }
+
+  #orbe { position:absolute; left:100px; top:100px; width:140px; height:140px; cursor:pointer; }
+  #orbe svg { width:100%; height:100%; overflow:visible; }
+  .gira { transform-origin:50px 50px; animation:girar var(--giro) linear infinite; }
+  .gira.inv { animation-direction:reverse; animation-duration:calc(var(--giro)*.66); }
+  .gira.lento { animation-duration:calc(var(--giro)*2.4); }
+  @keyframes girar { to { transform:rotate(360deg); } }
+  .nucleo { transform-origin:50px 50px; animation:pulsar var(--pulso) ease-in-out infinite; }
+  @keyframes pulsar { 50% { transform:scale(var(--amp)); } }
+  .brilho { color:var(--cor); filter:drop-shadow(0 0 5px var(--cor)) drop-shadow(0 0 14px var(--cor)); transition:color .5s; }
+  #nome { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-size:15px;
+          letter-spacing:3px; color:#f4fdff; text-shadow:0 0 8px var(--cor), 0 0 2px #000; pointer-events:none; }
+  #dica { position:absolute; left:0; width:340px; top:252px; text-align:center; font-size:10px; letter-spacing:2px;
+          color:var(--cinza); transition:opacity .3s; }
+  body.roda #dica { opacity:0; }
+
+  /* ---------- painel de dados (direita) ---------- */
+  .painel { opacity:0; transform:translateX(-24px); pointer-events:none; transition:opacity .35s, transform .35s;
+            position:absolute; left:330px; top:22px; width:304px; height:296px; border-radius:16px; overflow:hidden;
+            background:linear-gradient(160deg, rgba(8,28,42,.88), rgba(3,10,18,.92));
+            border:1px solid rgba(0,216,255,.3); box-shadow:0 0 24px rgba(0,216,255,.12), inset 0 0 30px rgba(0,216,255,.05); }
+  .painel::before { content:""; position:absolute; inset:0; opacity:.06; pointer-events:none;
+                    background-image:radial-gradient(circle at 1px 1px, var(--ciano) 1px, transparent 1.4px); background-size:12px 12px; }
+  .varredura { position:absolute; left:0; right:0; height:50px; top:-50px; pointer-events:none;
+               background:linear-gradient(180deg, transparent, rgba(0,216,255,.07), transparent); animation:varrer 7s linear infinite; }
+  @keyframes varrer { to { transform:translateY(400px); } }
+  .titulo { position:absolute; left:16px; top:12px; font-size:17px; letter-spacing:3px; color:var(--claro);
+            text-shadow:0 0 10px rgba(0,216,255,.7); }
+  .hora { position:absolute; right:16px; top:11px; font-size:18px; font-variant-numeric:tabular-nums; text-shadow:0 0 8px rgba(160,240,255,.5); }
+  .estado { position:absolute; left:16px; top:38px; font-size:12px; letter-spacing:1.5px; color:var(--cor);
+            display:flex; align-items:center; gap:6px; transition:color .5s; }
+  .ponto { width:7px; height:7px; border-radius:50%; background:var(--cor); box-shadow:0 0 8px var(--cor);
+           animation:pulsar var(--pulso) ease-in-out infinite; }
+  .data { position:absolute; right:16px; top:36px; font-size:10.5px; color:var(--cinza); }
+  .ia { position:absolute; left:16px; top:56px; font-size:10.5px; color:var(--cinza); }
+  .divisor { position:absolute; left:12px; right:12px; top:76px; height:1px;
+             background:linear-gradient(90deg, transparent, rgba(0,216,255,.45), transparent); }
+  .medidores { position:absolute; top:84px; left:6px; right:6px; display:flex; justify-content:space-around; }
+  .med { width:92px; text-align:center; position:relative; }
+  .med svg { width:92px; height:92px; }
+  .trilho { stroke:rgba(14,52,68,.9); }
+  .arco { transition:stroke-dasharray .9s cubic-bezier(.2,.8,.2,1), stroke .6s; filter:drop-shadow(0 0 3px currentColor); }
+  .med .valor { position:absolute; left:0; right:0; top:29px; font-size:18px; font-variant-numeric:tabular-nums; }
+  .med .nome { position:absolute; left:0; right:0; top:52px; font-size:10px; letter-spacing:1.5px; }
+  .med .leg { font-size:9.5px; color:var(--cinza); margin-top:-6px; white-space:nowrap; }
+  .linhas { position:absolute; left:18px; right:14px; top:206px; display:grid; grid-template-columns:62px 1fr; row-gap:3px; font-size:11px; }
+  .rot { color:var(--ciano); letter-spacing:1px; display:flex; align-items:center; gap:6px; }
+  .rot::before { content:""; width:3px; height:10px; background:var(--ciano); box-shadow:0 0 5px var(--ciano); }
+  .val { font-family:"Segoe UI",sans-serif; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+         font-variant-numeric:tabular-nums; }
+  .val.apagado { color:var(--cinza); font-weight:400; }
+  body.monitor .painel { opacity:1; transform:none; pointer-events:auto; }
+  #aviso { display:none; position:absolute; left:0; width:340px; top:300px; text-align:center; font-size:11px; color:var(--claro);
+           opacity:0; transition:opacity .3s; }
+
+  body.jogo *, body.jogo *::before { animation-play-state:paused !important; }
+  body.jogo .varredura { display:none; }
+</style>
+</head>
+<body>
+<div id="zona">
+  <svg id="roda" viewBox="0 0 340 340"><circle id="aro" cx="170" cy="170" r="158"/><g id="segs"></g></svg>
+  <div id="orbe" class="brilho" title="Clique para falar">
+    <svg viewBox="0 0 100 100">
+      <circle cx="50" cy="50" r="47" fill="rgba(3,12,20,.85)" stroke="rgba(14,52,68,.9)" stroke-width="2"/>
+      <g class="gira lento"><circle cx="50" cy="50" r="47" fill="none" stroke="currentColor" stroke-width="1" stroke-dasharray="2 6" opacity=".7"/></g>
+      <g class="gira"><circle cx="50" cy="50" r="41" fill="none" stroke="currentColor" stroke-width="5" stroke-dasharray="14.5 11.3" opacity=".95"/></g>
+      <g class="gira inv"><circle cx="50" cy="50" r="33" fill="none" stroke="var(--claro)" stroke-width="1.6" stroke-dasharray="40 29" opacity=".85"/></g>
+      <g class="nucleo"><circle cx="50" cy="50" r="25" fill="currentColor" opacity=".22"/>
+        <circle cx="50" cy="50" r="25" fill="none" stroke="currentColor" stroke-width="1.2"/></g>
+    </svg>
+    <div id="nome">JARVIS</div>
+  </div>
+  <div id="aviso"></div>
+</div>
+
+<div class="painel">
+  <div class="varredura"></div>
+  <div class="titulo">J.A.R.V.I.S.</div>
+  <div class="hora" id="hora">--:--:--</div>
+  <div class="estado"><span class="ponto"></span><span id="estado">INICIALIZANDO</span></div>
+  <div class="data" id="data"></div>
+  <div class="ia" id="ia">ASSISTENTE PESSOAL</div>
+  <div class="divisor"></div>
+  <div class="medidores"><div class="med" id="m-cpu"></div><div class="med" id="m-gpu"></div><div class="med" id="m-ram"></div></div>
+  <div class="linhas" id="linhas"></div>
+</div>
+
+<script>
+const COR = { ciano:"#00d8ff", claro:"#a0f0ff", ambar:"#ffb020", vermelho:"#ff4646", cinza:"#5a707c" };
+const ESTADOS = {  // texto, cor, s por volta, ritmo do pulso, tamanho do pulso
+  pronto:["ONLINE",COR.ciano,14,3.2,1.05], ouvindo:["OUVINDO",COR.claro,5,.55,1.18], pensando:["PROCESSANDO",COR.ambar,1.8,1,1.08],
+  falando:["FALANDO",COR.ciano,5,.42,1.15], jogo:["MODO JOGO · STANDBY",COR.cinza,30,4,1], carregando:["INICIALIZANDO",COR.ambar,1.6,1.2,1.1],
+  iniciando:["INICIALIZANDO",COR.ambar,1.6,1.2,1.1] };
+
+// ---------- roda de comandos: 8 fatias entre os raios 78 e 150 ----------
+const CMDS = [  // id, rótulo, ícone (Segoe MDL2 Assets)
+  ["monitor","MONITORAMENTO",""], ["diagnostico","DIAGNÓSTICO",""], ["clima","CLIMA",""],
+  ["noticias","NOTÍCIAS",""], ["ajustes","AJUSTES",""], ["lembretes","LEMBRETES",""],
+  ["jogo","MODO JOGO",""], ["voz","FALAR",""], ["minimizar","MINIMIZAR",""] ];
+const C = 170, R1 = 78, R2 = 150, N = CMDS.length;
+const pt = (r, a) => [C + r * Math.cos(a), C + r * Math.sin(a)];
+CMDS.forEach(([id, rot, ico, sig], i) => {
+  const passo = 2 * Math.PI / N, a0 = -Math.PI / 2 - passo / 2 + i * passo + .025, a1 = a0 + passo - .05, meio = (a0 + a1) / 2;
+  const [x0,y0] = pt(R2,a0), [x1,y1] = pt(R2,a1), [x2,y2] = pt(R1,a1), [x3,y3] = pt(R1,a0), [tx,ty] = pt((R1 + R2) / 2, meio);
+  const g = document.createElementNS("http://www.w3.org/2000/svg", "g");
+  g.setAttribute("class", "seg");
+  g.innerHTML = `<path d="M${x0} ${y0} A${R2} ${R2} 0 0 1 ${x1} ${y1} L${x2} ${y2} A${R1} ${R1} 0 0 0 ${x3} ${y3} Z"/>` +
+    (ico ? `<text class="ico" x="${tx}" y="${ty - 2}">${ico}</text>` : `<text class="sig" x="${tx}" y="${ty - 3}">${sig}</text>`) +
+    `<text x="${tx}" y="${ty + 15}" style="font-size:8.5px">${rot}</text>`;
+  g.addEventListener("click", () => comando(id, rot));
+  document.getElementById("segs").appendChild(g);
+});
+document.getElementById("orbe").addEventListener("click", () => comando("voz", "FALAR"));
+// botão direito no orbe: manda o HUD para segundo plano
+document.addEventListener("contextmenu", e => {
+  e.preventDefault();
+  if (e.target.closest("#orbe") && api()) { abrirRoda(false); pywebview.api.comando("minimizar"); }
+});
+
+let rodaAberta = false;
+const api = () => window.pywebview && pywebview.api;
+function forma() { if (api()) pywebview.api.forma(rodaAberta, document.body.classList.contains("monitor")); }
+function abrirRoda(sim) {
+  if (sim === rodaAberta) return;
+  rodaAberta = sim;
+  forma();  // abrindo: aumenta a janela antes de animar; fechando: recorta junto
+  document.body.classList.toggle("roda", sim);
+}
+document.getElementById("orbe").addEventListener("mouseenter", () => abrirRoda(true));
+document.getElementById("zona").addEventListener("mouseleave", () => abrirRoda(false));
+function comando(id, rot) {
+  if (id === "monitor") { document.body.classList.toggle("monitor"); forma(); }
+  if (id === "minimizar") abrirRoda(false);
+  const av = document.getElementById("aviso");
+  av.textContent = `▸ ${rot}`; av.style.opacity = 1; setTimeout(() => av.style.opacity = 0, 1500);
+  if (id !== "monitor" && api()) pywebview.api.comando(id);
+}
+
+// ---------- medidores ----------
+const ARCO = 188.5, VOLTA = 251.3;
+function medidor(id, nome) {
+  const el = document.getElementById(id);
+  el.innerHTML = `<svg viewBox="0 0 100 100">
+      <circle class="trilho" cx="50" cy="50" r="40" fill="none" stroke-width="6" stroke-linecap="round" stroke-dasharray="${ARCO} ${VOLTA}" transform="rotate(135 50 50)"/>
+      <circle class="arco" cx="50" cy="50" r="40" fill="none" stroke-width="6" stroke-linecap="round" stroke-dasharray="0 ${VOLTA}" transform="rotate(135 50 50)"/>
+    </svg><div class="valor">--</div><div class="nome">${nome}</div><div class="leg">&nbsp;</div>`;
+  return { arco:el.querySelector(".arco"), valor:el.querySelector(".valor"), nome:el.querySelector(".nome"), leg:el.querySelector(".leg"), alvo:null, mostrado:0 };
+}
+const M = { cpu:medidor("m-cpu","CPU"), gpu:medidor("m-gpu","GPU"), ram:medidor("m-ram","RAM") };
+const corPor = (v, a, b) => v == null ? COR.cinza : v >= b ? COR.vermelho : v >= a ? COR.ambar : COR.ciano;
+const taxa = b => b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB/s` : `${Math.round(b / 1024)} KB/s`;
+function ajustar(m, pct, cor, texto, leg) {
+  m.alvo = pct;
+  const p = pct == null ? 0 : Math.max(0, Math.min(pct, 100)) / 100;
+  m.arco.setAttribute("stroke-dasharray", `${ARCO * p} ${VOLTA}`);
+  m.arco.style.stroke = cor; m.arco.style.color = cor; m.nome.style.color = cor;
+  m.texto = texto; m.leg.textContent = leg || " ";
+}
+function quadro() {  // números deslizam e o relógio anda, a 60 quadros/s
+  for (const m of Object.values(M)) {
+    if (m.alvo == null) { m.valor.textContent = m.texto || "--"; m.valor.style.color = COR.cinza; continue; }
+    m.mostrado += (m.alvo - m.mostrado) * .12;
+    m.valor.textContent = `${Math.round(m.mostrado)}%`; m.valor.style.color = "#e1f5ff";
+  }
+  const a = new Date();
+  document.getElementById("hora").textContent = a.toLocaleTimeString("pt-BR", { hour12:false });
+  document.getElementById("data").textContent = a.toLocaleDateString("pt-BR");
+  requestAnimationFrame(quadro);
+}
+requestAnimationFrame(quadro);
+
+let ultimo = "";
+function atualizar(p) {
+  const e = ESTADOS[p.estado] || [String(p.estado).toUpperCase(), COR.ciano, 14, 3, 1.05];
+  if (p.estado !== ultimo) {
+    ultimo = p.estado;
+    const r = document.documentElement.style;
+    r.setProperty("--cor", e[1]); r.setProperty("--giro", `${e[2]}s`); r.setProperty("--pulso", `${e[3]}s`); r.setProperty("--amp", e[4]);
+    document.getElementById("estado").textContent = e[0];
+    document.body.classList.toggle("jogo", p.estado === "jogo");
+  }
+  if (p.cerebro) document.getElementById("ia").textContent = p.cerebro;
+  const d = p.d || {}, cpu = d.cpu ?? 0;
+  ajustar(M.cpu, cpu, corPor(Math.max(cpu, d.cpu_temp || 0), 70, 90), null,
+          [d.mhz ? `${(d.mhz / 1000).toFixed(1)} GHz` : "", d.cpu_temp != null ? `${Math.round(d.cpu_temp)}°C` : "",
+           d.cpu_watts ? `${Math.round(d.cpu_watts)} W` : ""].filter(Boolean).join(" · "));
+  if (d.gpu) { const g = d.gpu; ajustar(M.gpu, g.uso, corPor(Math.max(g.uso, g.temp), 75, 87), null, `${Math.round(g.temp)}°C · ${g.vram.toFixed(1)}/${Math.round(g.vram_total)} GB`); }
+  else ajustar(M.gpu, null, COR.cinza, "OFF", d.gpu_temp_lhm != null ? `${Math.round(d.gpu_temp_lhm)}°C` : "NVIDIA desligada");
+  ajustar(M.ram, d.ram_pct ?? null, corPor(d.ram_pct, 80, 92), null, `${(d.ram || 0).toFixed(1)} / ${(d.ram_total || 0).toFixed(1)} GB`);
+  const L = [["DISCO", `L ${taxa(d.disco_l || 0)}   E ${taxa(d.disco_e || 0)}` + (d.disco_temp != null ? `   ${Math.round(d.disco_temp)}°C` : "")],
+             ["REDE", `↓ ${taxa(d.rede_d || 0)}   ↑ ${taxa(d.rede_u || 0)}`]];
+  if (d.fans && d.fans.length) L.push(["FANS", d.fans.slice(0, 3).map(f => `${Math.round(f)} rpm`).join("   ")]);
+  else if (!d.lhm) L.push(["SENSOR", "abra o LibreHardwareMonitor", true]);
+  if (d.bateria) { const [pct, tomada] = d.bateria; L.push(["BATERIA", `${Math.round(pct)}%` + (tomada ? "   na tomada" : ""), false, !tomada && pct <= 30]); }
+  document.getElementById("linhas").innerHTML = L.slice(0, 4).map(([r, v, apagado, alerta]) =>
+    `<div class="rot">${r}</div><div class="val${apagado ? " apagado" : ""}"${alerta ? ` style="color:${COR.vermelho}"` : ""}>${v.replace(/ {3}/g, "&nbsp;&nbsp;&nbsp;")}</div>`).join("");
+}
+atualizar({ estado:"iniciando", d:{} });
+</script>
+</body>
+</html>

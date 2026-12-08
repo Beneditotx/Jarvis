@@ -1,0 +1,17 @@
+# segredos e dados pessoais: nunca sobem
+chave_*.txt
+config.json
+contatos.json
+memoria.json
+lembretes.json*
+ultimo_bom_dia.txt
+*.log
+
+# gerados, baixados ou grandes
+venv/
+__pycache__/
+vozes/
+presentmon/
+backup-original/
+amostras-voz/
+amostras_voz/

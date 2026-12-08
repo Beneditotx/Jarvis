@@ -1,0 +1,88 @@
+"""Modo jogo: decide quando o Jarvis deve soltar a RAM da IA e do reconhecimento de voz.
+
+Gatilhos automáticos (todos ajustáveis no config.json):
+  - um jogo da lista "jogos" está aberto;
+  - algum programa está em tela cheia (jogos, e também vídeos em tela cheia);
+  - sobrou menos que "ram_livre_minima_gb" de memória disponível.
+Para sair sozinho, nenhum gatilho pode estar ativo por 1 minuto e precisa haver RAM
+suficiente para recarregar tudo sem sufocar o PC.
+"""
+import ctypes, os, time
+import psutil
+
+GB = 1024 ** 3
+USO_DO_JARVIS_GB = 5.0   # IA (~3,2 GB) + reconhecimento turbo (~1,5 GB) + resto, medido neste PC
+ENTRAR_APOS, SAIR_APOS = 10, 60  # segundos com o gatilho ligado/desligado antes de mudar
+
+
+def tela_cheia():
+    """True se o Windows diz que há um app em tela cheia (jogo, apresentação ou vídeo)."""
+    estado = ctypes.c_int(0)
+    try:
+        if ctypes.windll.shell32.SHQueryUserNotificationState(ctypes.byref(estado)) != 0:
+            return False
+    except Exception:
+        return False
+    return estado.value in (2, 3, 4)  # BUSY (tela cheia), D3D tela cheia, modo apresentação
+
+
+def ram_disponivel_gb():
+    return psutil.virtual_memory().available / GB
+
+
+def ram_do_jarvis_gb():
+    """Memória usada pelo Jarvis (este Python) + pela IA no Ollama."""
+    total = 0
+    for p in psutil.process_iter(["name", "pid"]):
+        try:
+            nome = (p.info["name"] or "").lower()
+            if p.info["pid"] == os.getpid() or nome.startswith("ollama"):
+                total += p.memory_info().private
+        except (psutil.Error, AttributeError):
+            pass
+    return total / GB
+
+
+class Vigilante:
+    def __init__(self, cfg):
+        self.ativo = cfg.get("modo_jogo_automatico", True)
+        self.jogos = {j.lower() for j in cfg.get("jogos", [])}
+        self.usar_tela_cheia = cfg.get("modo_jogo_tela_cheia", True)
+        self.ram_minima = cfg.get("ram_livre_minima_gb", 1.5)
+        self.desde, self.ultimo, self.suprimido = None, None, False
+
+    def motivo(self, em_jogo):
+        """Por que o modo jogo deveria estar ligado agora (texto) ou None."""
+        if self.jogos:
+            for p in psutil.process_iter(["name"]):
+                if (p.info["name"] or "").lower() in self.jogos:
+                    return f"jogo aberto ({p.info['name']})"
+        if self.usar_tela_cheia and tela_cheia():
+            return "programa em tela cheia"
+        livre = ram_disponivel_gb()
+        if not em_jogo and livre < self.ram_minima:
+            return f"pouca RAM livre ({livre:.1f} GB)"
+        if em_jogo and livre < self.ram_minima + USO_DO_JARVIS_GB:
+            return f"RAM insuficiente para recarregar ({livre:.1f} GB livres)"
+        return None
+
+    def suprimir(self):
+        """O usuário saiu do modo jogo na mão: não entra de novo sozinho até o gatilho atual sumir."""
+        self.suprimido, self.desde = True, None
+
+    def decidir(self, em_jogo):
+        """Chame a cada poucos segundos. Devolve ("entrar", motivo), ("sair", None) ou (None, None)."""
+        if not self.ativo:
+            return None, None
+        m = self.motivo(em_jogo)
+        ligado = m is not None
+        if ligado != self.ultimo:
+            self.ultimo, self.desde = ligado, time.time()
+        if not ligado:
+            self.suprimido = False
+        espera = time.time() - (self.desde or time.time())
+        if ligado and not em_jogo and not self.suprimido and espera >= ENTRAR_APOS:
+            return "entrar", m
+        if not ligado and em_jogo and espera >= SAIR_APOS:
+            return "sair", None
+        return None, None

@@ -1,0 +1,452 @@
+"""HUD em HTML/CSS (Edge WebView2): animações a 60 quadros/s feitas pela placa de vídeo, quase sem CPU.
+
+Janela sólida (sem transparência) recortada no formato do que está à mostra: só o orbe; orbe + roda de
+comandos (mouse no orbe); + painel de hardware (opção Monitoramento). Fora do recorte não existe janela,
+então os cliques vão direto para o que estiver atrás. O visual fica em hud_web.html.
+O pywebview exige a thread principal: o jarvis.py roda a voz numa thread e chama rodar_janelas().
+Mesma interface do hud.HUD (estado, cerebro, sens, mostrar/esconder/alternar, atalho global).
+"""
+import ctypes, ctypes.wintypes as wt, json, math, os, queue, threading, time
+from pathlib import Path
+
+import webview
+
+import hud
+
+# identidade própria na barra de tarefas (senão o Windows agrupa e mostra o ícone do Python)
+ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Jarvis.AssistenteDeVoz")
+
+
+def _por_icone(titulo):
+    """Troca o ícone genérico da janela pelo jarvis.ico (barra de título, barra de tarefas e Alt+Tab)."""
+    hwnd = ctypes.windll.user32.FindWindowW(None, titulo)
+    arq = Path(__file__).resolve().parent / "jarvis.ico"
+    if not hwnd or not arq.exists():
+        return
+    for tipo, tam in ((1, 32), (0, 16)):  # ICON_BIG, ICON_SMALL
+        h = ctypes.windll.user32.LoadImageW(None, str(arq), 1, tam, tam, 0x10)  # IMAGE_ICON, LR_LOADFROMFILE
+        ctypes.windll.user32.SendMessageW(hwnd, 0x80, tipo, h)  # WM_SETICON
+
+PASTA = Path(__file__).resolve().parent
+HTML = PASTA / "hud_web.html"
+TITULO, TITULO_FPS = "Jarvis HUD", "Jarvis FPS"
+PRONTO = threading.Event()  # avisa a thread principal que já existe janela para abrir
+BASE_W, BASE_H = 640, 340   # área do desenho: orbe/roda (340x340) + painel à direita
+ORBE, R_ORBE, R_RODA = (170, 170), 74, 163
+PAINEL = (330, 22, 634, 318)  # retângulo do painel de hardware
+FRASES = {  # botões da roda que viram um pedido para a IA, como se fossem falados
+    "diagnostico": "Como está o meu PC agora?", "clima": "Como está o clima hoje?",
+    "noticias": "Quais são as principais notícias de hoje?", "lembretes": "Quais são os meus lembretes?",
+    "jogo": "Ative o modo jogo."}
+FUNDO = "#050d14"
+# overlay de jogo estilo RivaTuner (caixa escura levemente translúcida, sem fundo transparente)
+OVERLAY = """<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+html,body{margin:0;background:#050d14;overflow:hidden;font:600 15px Bahnschrift,'Segoe UI',sans-serif;color:#e1f5ff}
+#o{padding:6px 10px;line-height:1.35} b{color:#00d8ff;font-weight:600;display:inline-block;width:44px}
+.g{font-size:22px;color:#fff} .c{color:#8aa}
+</style></head><body><div id="o"></div><script>
+function f(v,d){return v==null?'--':v.toFixed(d||0)}
+function atualizar(p){const d=p.d||{},q=p.fps,g=d.gpu;document.getElementById('o').innerHTML=
+`<b>FPS</b><span class="g">${q?f(q.fps):'--'}</span> <span class="c">${q?f(q.ms,1)+' ms · 1% '+f(q.low1):(p.erro||'')}</span><br>`+
+`<b>CPU</b>${f(d.cpu)}% <span class="c">${d.cpu_temp!=null?f(d.cpu_temp)+'°C':''} ${d.cpu_watts?f(d.cpu_watts)+' W':''}</span><br>`+
+`<b>GPU</b>${g?f(g.uso)+'% <span class="c">'+f(g.temp)+'°C · '+f(g.vram,1)+' GB</span>':'<span class="c">desligada</span>'}<br>`+
+`<b>RAM</b>${f(d.ram_pct)}% <span class="c">${f(d.ram,1)} GB</span>`}
+</script></body></html>"""
+u32, gdi = ctypes.windll.user32, ctypes.windll.gdi32
+ICONE = PASTA / "jarvis.ico"
+ATIVOS = {"ouvindo", "pensando", "falando", "carregando", "iniciando"}  # estados que trazem o HUD à frente
+TITULO_NOTCH, TITULO_AJ = "Jarvis Notch", "Ajustes do Jarvis"
+NOTCH_W, NOTCH_H = 360, 40                  # janela da pílula (pixels do desenho); o recorte mostra só a pílula
+PILULA = {False: (150, 30), True: (340, 38)}  # (largura, altura): fechada / aberta
+CAMPOS_AJ = {"como_te_chamar", "cidade", "cerebro_online", "voz_elevenlabs", "voz_online", "velocidade_da_voz",
+             "microfone", "alto_falante", "sensibilidade_hey_jarvis", "sensibilidade_interromper",
+             "silencio_para_terminar", "interromper_falando", "telegram_responder_em_audio", "telegram_lembretes", "segundos_de_conversa_aberta", "usar_gpu_na_fala", "hud_notch", "hud_escala",
+             "hud_posicao", "hud_atalho", "modo_jogo_automatico", "modo_jogo_tela_cheia", "overlay_fps", "jogos",
+             "rotinas", "bom_dia", "avisos_bateria", "avisos_temperatura", "limite_temp_cpu", "limite_temp_gpu"}
+
+
+class _Api:  # o que o HTML pode chamar: window.pywebview.api.<método>
+    def __init__(self, hud_):
+        self._hud = hud_
+
+    def comando(self, nome):
+        self._hud._comando(str(nome))
+
+    def forma(self, roda, painel):
+        self._hud._forma(bool(roda), bool(painel))
+
+    def passou(self, sim):  # mouse sobre a pílula
+        self._hud._mouse_notch = bool(sim)
+
+
+class _ApiAjustes:  # janela de ajustes
+    def __init__(self, hud_):
+        self._hud = hud_
+
+    def dados(self):
+        import sounddevice as sd
+        mme = [i for i, h in enumerate(sd.query_hostapis()) if h["name"] == "MME"]
+        ent, sai = [[None, "Padrão do Windows"]], [[None, "Padrão do Windows"]]
+        for d in sd.query_devices():
+            if d["hostapi"] in mme and "Mapeador" not in d["name"]:
+                nome = f"{d['name']} MME"
+                (ent if d["max_input_channels"] else sai).append([nome, d["name"]])
+        cfg = json.loads((PASTA / "config.json").read_text(encoding="utf-8"))
+        for k, v in (("hud_notch", True), ("overlay_fps", True), ("interromper_falando", True), ("telegram_responder_em_audio", True), ("telegram_lembretes", True),
+                     ("bom_dia", True), ("avisos_bateria", True), ("avisos_temperatura", True),
+                     ("limite_temp_cpu", 95), ("limite_temp_gpu", 87)):
+            cfg.setdefault(k, v)
+        for lista, k in ((ent, "microfone"), (sai, "alto_falante")):  # mantém o atual mesmo se desconectado
+            if cfg.get(k) and all(cfg[k] != n for n, _ in lista):
+                lista.append([cfg[k], f"{cfg[k]} (desconectado)"])
+        return {"cfg": cfg, "mics": ent, "saidas": sai}
+
+    def salvar(self, novos, reiniciar):
+        arq = PASTA / "config.json"
+        cfg = json.loads(arq.read_text(encoding="utf-8"))
+        cfg.update({k: v for k, v in dict(novos).items() if k in CAMPOS_AJ})
+        arq.write_text(json.dumps(cfg, indent=2, ensure_ascii=False), encoding="utf-8")
+        if reiniciar:
+            threading.Timer(0.3, self._hud._sair, kwargs={"reiniciar": True}).start()
+            return "Salvo. Reiniciando o Jarvis..."
+        return "Salvo. Reinicie o Jarvis para aplicar."
+
+
+class HUD(hud.HUD):
+    def __init__(self, cfg, sensores):
+        self.cfg_overlay = cfg.get("overlay_fps", True)
+        self.jogos = {j.lower() for j in cfg.get("jogos", [])}
+        self.comandos = queue.Queue()  # pedidos da roda; o jarvis.py atende
+        self.pedido_ouvir = False      # "Falar" na roda ou clique no orbe
+        self.hwnd = self.hwnd_fps = None
+        self._roda = False             # roda de comandos aberta (recorte grande)
+        self.fixo = False              # False = segundo plano: só aparece quando o Jarvis é chamado
+        self._ativo_ate = 0.0          # até quando fica à mostra depois de falar (só sem a pílula)
+        self.usar_notch = cfg.get("hud_notch", True)
+        self.hwnd_notch, self._mouse_notch, self._pilula, self.ajustes = None, False, None, None
+        super().__init__(cfg, sensores)
+
+    # ---------- comandos vindos do HTML (thread do pywebview) ----------
+    def _comando(self, nome):
+        print(f"   HUD: comando '{nome}'")
+        if nome == "voz":
+            self.pedido_ouvir = True
+        elif nome == "minimizar":
+            self.esconder()
+        elif nome == "abrir":
+            self.mostrar()
+        elif nome == "ajustes":
+            self._abrir_ajustes()
+        elif nome in FRASES:
+            self.comandos.put(FRASES[nome])
+
+    def _forma(self, roda, painel):
+        """Recorta a janela: orbe (ou orbe + roda) e, se pedido, o painel de hardware."""
+        self._roda = roda
+        if not self.hwnd:
+            return
+        s = self.px
+        r = (R_RODA if roda else R_ORBE) * s
+        cx, cy = ORBE[0] * s, ORBE[1] * s
+        rgn = gdi.CreateEllipticRgn(round(cx - r), round(cy - r), round(cx + r), round(cy + r))
+        if painel:
+            x0, y0, x1, y1 = (round(v * s) for v in PAINEL)
+            p = gdi.CreateRoundRectRgn(x0, y0, x1, y1, round(32 * s), round(32 * s))
+            gdi.CombineRgn(rgn, rgn, p, 2)  # RGN_OR
+            gdi.DeleteObject(p)
+        u32.SetWindowRgn(self.hwnd, rgn, True)  # o Windows passa a ser dono da região
+
+    def _abrir_ajustes(self):
+        if self.ajustes:
+            try:
+                self.ajustes.restore()
+                self.ajustes.show()
+                return
+            except Exception:
+                self.ajustes = None
+        k = u32.GetDpiForSystem() / 96
+        w, h = round(760 * k), round(560 * k)
+        self.ajustes = webview.create_window(TITULO_AJ, url=(PASTA / "hud_ajustes.html").as_uri(), width=w, height=h,
+                                             background_color="#070f16", js_api=_ApiAjustes(self), min_size=(600, 420))
+        self.ajustes.events.closed += lambda: setattr(self, "ajustes", None)
+        self.ajustes.events.shown += lambda: _por_icone(TITULO_AJ)
+
+    def apresentar(self):
+        """Apresentação animada em tela cheia (apresentacao.html); ela mesma se fecha no fim ou com Esc."""
+        if getattr(self, "_apres", None):
+            return
+        self._fala_apres = None
+        api = type("ApiApres", (), {"fechar": lambda _s: self._fechar_apres()})()
+        self._apres = webview.create_window("Jarvis - Apresentação", url=(PASTA / "apresentacao.html").as_uri(),
+                                            fullscreen=True, on_top=True, frameless=True, background_color="#02060a",
+                                            js_api=api)
+        self._apres.events.closed += self._fechar_apres  # Esc, duplo clique, Alt+F4 ou fim
+
+    def _fechar_apres(self):
+        janela, self._apres = getattr(self, "_apres", None), None
+        if not janela:
+            return
+        boca = getattr(self, "boca", None)
+        if boca:  # fechou antes do fim: para de narrar (no fim natural já não há nada na fila)
+            boca.calar()
+        try:
+            janela.destroy()
+        except Exception:
+            pass
+
+    def _sincronizar_apres(self):
+        """Avisa a apresentação qual frase está tocando, para os slides andarem junto com a voz."""
+        boca = getattr(self, "boca", None)
+        if not getattr(self, "_apres", None) or not boca:
+            return
+        frase = boca.tocando
+        try:  # volume do que está tocando (0 a 1): o orbe da apresentação pulsa com a voz
+            self._apres.evaluate_js(f"nivel({min(1.0, boca.nivel_saida(0.15) / 6000):.3f})")
+        except Exception:
+            pass
+        if frase != self._fala_apres:
+            self._fala_apres = frase
+            try:
+                self._apres.evaluate_js(f"falando({json.dumps(frase)})")
+            except Exception:
+                pass
+
+    def _sair(self, reiniciar=False):
+        import subprocess, sys
+        try:
+            self.fps.parar()
+            self.icone.Visible = False
+        except Exception:
+            pass
+        if reiniciar:
+            try:
+                subprocess.Popen([sys.executable] + sys.argv, cwd=str(PASTA))
+            except OSError as e:  # ex.: antivírus bloqueou abrir outro processo: não fecha sem conseguir reabrir
+                print(f"   Não consegui reabrir o Jarvis ({e}); feche e abra pelo atalho.")
+                self.icone.Visible = True
+                return
+        os._exit(0)
+
+    def _notch(self, aberto):
+        """Recorta a pílula do topo (fechada ou aberta), com uma animação curta de largura."""
+        if not self.hwnd_notch or self._pilula == PILULA[aberto]:
+            return
+        k = self.k
+        de, para = self._pilula or PILULA[aberto], PILULA[aberto]
+        self._pilula = para
+        cx = NOTCH_W * k / 2
+        for i in range(1, 7):
+            t = 1 - (1 - i / 6) ** 3
+            w, h = (de[0] + (para[0] - de[0]) * t) * k, (de[1] + (para[1] - de[1]) * t) * k
+            rgn = gdi.CreateRoundRectRgn(round(cx - w / 2), round(-h), round(cx + w / 2), round(h), round(h), round(h))
+            u32.SetWindowRgn(self.hwnd_notch, rgn, True)
+            time.sleep(0.016)
+
+    def _mouse_na_roda(self):
+        p, r = wt.POINT(), wt.RECT()
+        u32.GetCursorPos(ctypes.byref(p))
+        u32.GetWindowRect(self.hwnd, ctypes.byref(r))
+        cx, cy = r.left + ORBE[0] * self.px, r.top + ORBE[1] * self.px
+        return math.hypot(p.x - cx, p.y - cy) <= R_RODA * self.px
+
+    # ---------- janela ----------
+    def _rodar(self):  # roda na thread criada pelo hud.HUD.__init__
+        try:
+            k = u32.GetDpiForSystem() / 96
+        except Exception:
+            k = 1.0
+        self.k = k
+        z = self.escala
+        self.px = z * k  # pixels de tela por pixel do desenho
+        largura, altura = round(BASE_W * self.px), round(BASE_H * self.px)
+        lw, lh = u32.GetSystemMetrics(0), u32.GetSystemMetrics(1)
+        if self.posicao == "centro":  # o orbe fica no meio do monitor principal
+            x, y = lw // 2 - round(ORBE[0] * self.px), lh // 2 - round(ORBE[1] * self.px)
+        else:
+            x = 12 if "esquerdo" in self.posicao else lw - largura - 12
+            y = 12 if "superior" in self.posicao else lh - altura - 60
+        self.janela = webview.create_window(TITULO, url=HTML.as_uri(), x=x, y=y, width=largura, height=altura,
+                                            frameless=True, on_top=True, easy_drag=False, focus=False, shadow=False,
+                                            background_color=FUNDO, hidden=True, js_api=_Api(self))
+        self.overlay = webview.create_window(TITULO_FPS, html=OVERLAY, x=8, y=8, width=round(300 * k),
+                                             height=round(112 * k), frameless=True, on_top=True, easy_drag=False,
+                                             focus=False, shadow=False, background_color=FUNDO, hidden=True)
+        nw, nh, nx = round(NOTCH_W * k), round(NOTCH_H * k), lw // 2 - round(NOTCH_W * k / 2)
+        self.notch = webview.create_window(TITULO_NOTCH, url=(PASTA / "hud_notch.html").as_uri(), x=nx, y=0,
+                                           width=nw, height=nh, frameless=True, on_top=True, easy_drag=False,
+                                           focus=False, shadow=False, background_color="#000000", hidden=True,
+                                           js_api=_Api(self), min_size=(50, 20))  # padrão 200x100 esticava a pílula
+        ok, ok2, ok3 = threading.Event(), threading.Event(), threading.Event()
+        self.janela.events.loaded += ok.set
+        self.overlay.events.loaded += ok2.set
+        self.notch.events.loaded += ok3.set
+        PRONTO.set()
+        ok.wait()
+        ok2.wait(15)  # janela escondida: não deixa travar se o evento não vier
+        ok3.wait(15)
+        self.janela.evaluate_js(f"document.body.style.zoom = {z}")
+        self.hwnd = self._preparar(TITULO, atravessar=False)
+        self.hwnd_fps = self._preparar(TITULO_FPS, atravessar=True)
+        self.hwnd_notch = self._preparar(TITULO_NOTCH, atravessar=False)
+        if self.hwnd:  # o pywebview desconta borda/barra de título que a janela sem moldura não tem
+            u32.SetWindowPos(self.hwnd, 0, x, y, largura, altura, 0x0010 | 0x0004)  # NOACTIVATE | NOZORDER
+        if self.hwnd_notch:
+            u32.SetWindowPos(self.hwnd_notch, 0, nx, 0, nw, nh, 0x0010 | 0x0004)
+        self._forma(False, False)
+        self._notch(False)
+        self.visivel, notch_visivel = False, False
+        self._bandeja()
+        from fps import FPS
+        self.fps, no_jogo = FPS(), False
+        while True:
+            self._atender_pedidos()
+            jogo = self._jogo_na_frente() if self.estado == "jogo" and self.cfg_overlay else None
+            if jogo and not no_jogo:  # entrou no jogo: some o HUD e a pílula, aparece o overlay
+                self.janela.hide()
+                self._mostrar(self.overlay, TITULO_FPS, True)
+            elif no_jogo and not jogo:
+                self.fps.parar()
+                self.overlay.hide()
+                if self.visivel:
+                    self._mostrar(self.janela, TITULO, False)
+            no_jogo = bool(jogo)
+            if self.usar_notch and notch_visivel == no_jogo:
+                notch_visivel = not no_jogo
+                self._mostrar(self.notch, TITULO_NOTCH, False) if notch_visivel else self.notch.hide()
+            if notch_visivel:
+                aberto = self.estado in ATIVOS or self._mouse_notch
+                self._notch(aberto)
+                self._js(self.notch, {"estado": self.estado, "aberto": aberto})
+            if self.estado in ATIVOS:
+                self._ativo_ate = time.time() + 3
+            # com a pílula, quem mostra que ele está ouvindo/falando é ela; o HUD grande só abre quando pedido
+            quer = self.fixo or (not self.usar_notch and time.time() < self._ativo_ate)
+            if quer != self.visivel and not no_jogo:
+                self.visivel = quer
+                self._mostrar(self.janela, TITULO, False) if quer else self.janela.hide()
+            if no_jogo:
+                self.fps.acompanhar(jogo)
+                self._js(self.overlay, {"d": self.dados, "fps": self.fps.leitura(), "erro": self.fps.erro})
+                time.sleep(0.5)
+                continue
+            if self.visivel:
+                if self._roda and self.hwnd and not self._mouse_na_roda():  # o navegador às vezes demora a perceber
+                    self._roda = False
+                    try:
+                        self.janela.evaluate_js("abrirRoda(false)")
+                    except Exception:
+                        pass
+                self._js(self.janela, {"estado": self.estado, "cerebro": self.cerebro, "d": self.dados})
+            if getattr(self, "_apres", None):  # apresentação aberta: confere a frase a cada 0,1 s
+                for _ in range(3):
+                    self._sincronizar_apres()
+                    time.sleep(0.08)
+            self._sincronizar_apres()
+            time.sleep(1.0 if self.estado == "jogo" else 0.08 if getattr(self, "_apres", None) else 0.25)
+
+    @staticmethod
+    def _js(janela, pacote):
+        try:
+            janela.evaluate_js(f"atualizar({json.dumps(pacote, default=str)})")
+        except Exception as e:
+            print("   HUD: erro ao atualizar:", e)
+
+    def _atender_pedidos(self):
+        while not self.pedidos.empty():
+            p = self.pedidos.get()
+            self.fixo = (not self.visivel) if p is None else p  # o laço mostra/esconde
+            if not self.fixo:
+                self._ativo_ate = 0.0
+
+    def _bandeja(self):
+        """Ícone ao lado do relógio: clique mostra/minimiza o HUD; botão direito tem o menu."""
+        try:
+            import clr  # o pythonnet já veio com o pywebview
+            clr.AddReference("System.Windows.Forms")
+            clr.AddReference("System.Drawing")
+            import System.Windows.Forms as WF
+            from System.Drawing import Icon
+            from System.Threading import ApartmentState, Thread, ThreadStart
+        except Exception as e:
+            print("   HUD: sem ícone na bandeja:", e)
+            return
+        if not ICONE.exists():
+            from PIL import Image, ImageDraw
+            im = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
+            d = ImageDraw.Draw(im)
+            d.ellipse((2, 2, 61, 61), fill=(5, 13, 20, 255), outline=(0, 216, 255, 255), width=6)
+            d.ellipse((20, 20, 43, 43), fill=(0, 216, 255, 255))
+            im.save(ICONE, sizes=[(16, 16), (32, 32), (48, 48), (64, 64)])
+
+        def rodar():
+            self.icone = WF.NotifyIcon()
+            self.icone.Icon = Icon(str(ICONE))
+            self.icone.Text = "Jarvis (clique: mostrar/minimizar)"
+            menu = WF.ContextMenuStrip()
+            for texto, acao in (("Mostrar / minimizar HUD", self.alternar), ("Ajustes", self._abrir_ajustes),
+                                ("Reiniciar o Jarvis", lambda: self._sair(True)), ("Sair do Jarvis", self._sair)):
+                item = WF.ToolStripMenuItem(texto)
+                item.Click += lambda s, e, a=acao: a()
+                menu.Items.Add(item)
+            self.icone.ContextMenuStrip = menu
+            self.icone.MouseClick += lambda s, e: self.alternar() if e.Button == WF.MouseButtons.Left else None
+            self.icone.Visible = True
+            WF.Application.Run()  # laço de mensagens só do ícone
+
+        t = Thread(ThreadStart(rodar))
+        t.SetApartmentState(ApartmentState.STA)
+        t.IsBackground = True
+        t.Start()
+
+    def _mostrar(self, janela, titulo, atravessar):
+        janela.show()
+        self._preparar(titulo, atravessar)  # o WinForms pode religar o botão na barra ao reaparecer
+
+    @staticmethod
+    def _preparar(titulo, atravessar):
+        """Tira a janela da barra de tarefas/Alt+Tab e não deixa ela roubar o foco.
+        atravessar=True (overlay do jogo): cliques passam e fica 90% opaca."""
+        hwnd = u32.FindWindowW(None, titulo)
+        if not hwnd:
+            print(f"   HUD: não achei a janela '{titulo}'.")
+            return None
+        visivel = u32.IsWindowVisible(hwnd)
+        est = (u32.GetWindowLongW(hwnd, -20) | 0x80 | 0x08000000) & ~0x40000  # TOOLWINDOW|NOACTIVATE, sem APPWINDOW
+        if atravessar:
+            est |= 0x80000 | 0x20  # LAYERED | TRANSPARENT
+        # o pywebview liga o fundo Mica no tema escuro; o Windows o pinta no retângulo todo, ignorando o recorte
+        ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, 38, ctypes.byref(ctypes.c_int(1)), 4)  # BACKDROP = NONE
+        u32.ShowWindow(hwnd, 0)  # esconde para o Windows reler o estilo
+        u32.SetWindowLongW(hwnd, -20, est)
+        if atravessar:
+            u32.SetLayeredWindowAttributes(hwnd, 0, 230, 2)  # LWA_ALPHA
+        if visivel:
+            u32.ShowWindow(hwnd, 4)  # SW_SHOWNOACTIVATE
+        return hwnd
+
+    def _jogo_na_frente(self):
+        """PID do programa em primeiro plano se for um jogo da lista ou estiver em tela cheia; senão None."""
+        import psutil, ctypes.wintypes as w
+        from modo_jogo import tela_cheia
+        pid = w.DWORD()
+        u32.GetWindowThreadProcessId(u32.GetForegroundWindow(), ctypes.byref(pid))
+        try:
+            nome = psutil.Process(pid.value).name().lower()
+        except psutil.Error:
+            return None
+        if nome in ("explorer.exe", "python.exe", "pythonw.exe"):
+            return None
+        return pid.value if nome in self.jogos or tela_cheia() else None
+
+
+def rodar_janelas(thread_voz):
+    """Thread principal: espera o HUD ser criado e abre a janela; sem HUD, só espera a voz terminar."""
+    while thread_voz.is_alive() and not PRONTO.wait(0.5):
+        pass
+    if not PRONTO.is_set():
+        return
+    try:
+        webview.start(gui="edgechromium")
+    except Exception as e:
+        print("   HUD: a janela HTML não abriu:", e)
+    thread_voz.join()

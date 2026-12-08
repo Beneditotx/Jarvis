@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<style>
+  /* pílula no topo da tela (estilo notch). A janela é recortada pelo Python no mesmo formato. */
+  :root { --cor:#00d8ff; --pulso:3s; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  html, body { background:#000; overflow:hidden; user-select:none; cursor:pointer; width:100%; height:100%;
+               font-family:"Bahnschrift","Segoe UI",sans-serif; color:#e1f5ff; }
+  #p { position:absolute; left:0; right:0; top:0; height:30px; display:flex; align-items:center; justify-content:center; gap:10px; padding-bottom:2px; }
+  .ponto { width:9px; height:9px; border-radius:50%; background:var(--cor); box-shadow:0 0 8px var(--cor), 0 0 16px var(--cor);
+           animation:pulsar var(--pulso) ease-in-out infinite; flex:none; }
+  @keyframes pulsar { 50% { transform:scale(.6); opacity:.6; } }
+  #nome { font-size:12px; letter-spacing:3px; }
+  .extra { display:none; align-items:center; gap:10px; font-size:12px; letter-spacing:1.5px; }
+  body.aberto .extra { display:flex; }
+  body.aberto #p { height:38px; }
+  body.aberto #nome { display:none; }
+  #estado { color:var(--cor); }
+  .barras { display:flex; align-items:center; gap:2px; height:16px; }
+  .barras i { width:3px; height:100%; border-radius:2px; background:var(--cor); animation:onda .9s ease-in-out infinite; transform:scaleY(.25); }
+  .barras i:nth-child(2) { animation-delay:-.7s } .barras i:nth-child(3) { animation-delay:-.4s }
+  .barras i:nth-child(4) { animation-delay:-.2s } .barras i:nth-child(5) { animation-delay:-.55s }
+  @keyframes onda { 50% { transform:scaleY(1); } }
+  body.quieto .barras i { animation:none; }
+  #hora { color:#8fb3c2; font-variant-numeric:tabular-nums; }
+  .bt { font-family:"Segoe MDL2 Assets","Segoe Fluent Icons"; font-size:13px; color:#8fb3c2; padding:4px; border-radius:6px; }
+  .bt:hover { color:var(--cor); background:rgba(0,216,255,.12); }
+</style>
+</head>
+<body class="quieto">
+<div id="p">
+  <span class="ponto"></span>
+  <span id="nome">JARVIS</span>
+  <span class="extra">
+    <span id="estado">ONLINE</span>
+    <span class="barras"><i></i><i></i><i></i><i></i><i></i></span>
+    <span id="hora">--:--</span>
+    <span class="bt" id="b-hud" title="Abrir HUD">&#xE740;</span>
+    <span class="bt" id="b-aj" title="Ajustes">&#xE713;</span>
+  </span>
+</div>
+<script>
+const ESTADOS = { pronto:["ONLINE","#00d8ff",3], ouvindo:["OUVINDO","#a0f0ff",.6], pensando:["PROCESSANDO","#ffb020",1],
+  falando:["FALANDO","#00d8ff",.45], jogo:["MODO JOGO","#5a707c",4], carregando:["INICIALIZANDO","#ffb020",1.2],
+  iniciando:["INICIALIZANDO","#ffb020",1.2] };
+const api = () => window.pywebview && pywebview.api;
+const cmd = n => { if (api()) pywebview.api.comando(n); };
+// clique na pílula: falar; botões: abrir o HUD completo / ajustes; botão direito: ajustes
+document.getElementById("p").addEventListener("click", e => {
+  if (e.target.id === "b-hud") cmd("abrir"); else if (e.target.id === "b-aj") cmd("ajustes"); else cmd("voz");
+});
+document.addEventListener("contextmenu", e => { e.preventDefault(); cmd("ajustes"); });
+document.addEventListener("mouseenter", () => api() && pywebview.api.passou(true));
+document.addEventListener("mouseleave", () => api() && pywebview.api.passou(false));
+function atualizar(p) {
+  const e = ESTADOS[p.estado] || [String(p.estado).toUpperCase(), "#00d8ff", 3];
+  document.documentElement.style.setProperty("--cor", e[1]);
+  document.documentElement.style.setProperty("--pulso", `${e[2]}s`);
+  document.getElementById("estado").textContent = e[0];
+  document.body.classList.toggle("aberto", !!p.aberto);
+  document.body.classList.toggle("quieto", !["ouvindo", "falando", "pensando"].includes(p.estado));
+  document.getElementById("hora").textContent = new Date().toLocaleTimeString("pt-BR", { hour:"2-digit", minute:"2-digit" });
+}
+atualizar({ estado:"iniciando" });
+</script>
+</body>
+</html>

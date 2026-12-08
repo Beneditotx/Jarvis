@@ -1,0 +1,360 @@
+"""JARVIS - assistente de voz local.   python jarvis.py   |   python jarvis.py --texto"""
+import json, queue, re, sys, threading, time
+from pathlib import Path
+
+PASTA = Path(__file__).resolve().parent
+if sys.stdout is None:  # aberto sem janela (pythonw): tudo vai para jarvis.log
+    sys.stdout = sys.stderr = open(PASTA / "jarvis.log", "w", encoding="utf-8", errors="replace", buffering=1)
+else:
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+try:  # HUD nítido e prints de tela no tamanho real em monitores com escala (125%, 150%...)
+    import ctypes
+    ctypes.windll.shcore.SetProcessDpiAwareness(1)
+    ctypes.windll.kernel32.SetConsoleTitleW("JARVIS")  # antes vinha do iniciar.bat; tela.digitar usa o título
+except Exception:
+    pass
+
+from cerebro import Cerebro
+from ferramentas import Ferramentas
+from lembretes import Lembretes
+
+if not (PASTA / "config.json").exists():  # primeira vez (baixado do GitHub): começa pelo exemplo
+    (PASTA / "config.json").write_bytes((PASTA / "config.exemplo.json").read_bytes())
+CFG = json.loads((PASTA / "config.json").read_text(encoding="utf-8"))
+
+
+def aquecer(cer, sair_se_falhar=True):
+    """Carrega a IA. Ao ligar o PC o Ollama pode demorar a subir, então tenta por até 90 s."""
+    print("Carregando a IA (a primeira vez demora)...")
+    fim = time.time() + 90
+    while True:
+        try:
+            cer.aquecer()
+            return True
+        except Exception as e:
+            if time.time() > fim:
+                msg = f"Não consegui falar com o Ollama: {e}\nAbra o programa Ollama e confira se rodou o instalar.bat."
+                if sair_se_falhar:
+                    sys.exit(msg)
+                print("   " + msg)
+                return False
+            time.sleep(3)
+
+
+def montar(carregar_ia=True):
+    lem = Lembretes(PASTA / "lembretes.json")
+    fer = Ferramentas(PASTA, lem, CFG)
+    if CFG.get("cerebro_online"):
+        from cerebro_claude import CerebroClaude
+        cer = CerebroClaude(CFG, fer)
+    else:
+        cer = Cerebro(CFG, fer)
+    if carregar_ia:
+        aquecer(cer)
+    return lem, fer, cer
+
+
+def aviso(i):
+    return f"{CFG['como_te_chamar']}, lembrete: {i['texto']}."
+
+
+def modo_texto():
+    lem, fer, cer = montar()
+    estado = {"jogo": False}
+    fer.estado = lambda: "jogo" if estado["jogo"] else "normal"
+
+    def vigiar():
+        while True:
+            for i in lem.vencidos():
+                print("\nJARVIS:", aviso(i))
+            time.sleep(1)
+    threading.Thread(target=vigiar, daemon=True).start()
+    print("Digite (ou 'sair').")
+    while (t := input("VOCÊ: ").strip()).lower() != "sair":
+        if not t:
+            continue
+        if estado["jogo"]:
+            print("   Saindo do modo jogo...")
+            aquecer(cer, sair_se_falhar=False)
+            estado["jogo"] = False
+        cer.responder(t, threading.Event(), lambda f: print("JARVIS:", f))
+        if fer.pedido_modo_jogo:
+            fer.pedido_modo_jogo = False
+            cer.descarregar()
+            estado["jogo"] = True
+            print("   == MODO JOGO: IA fora da memória. Digite qualquer coisa para voltar.")
+
+
+def modo_voz():
+    import sounddevice as sd
+    from voz import Boca, Gravador, Interrupcao, Ouvido, Vigia, BLOCO, TAXA
+    from modo_jogo import Vigilante
+
+    hud = None
+    if CFG.get("hud", True) or CFG.get("hud_atalho"):
+        try:
+            from hud_web import HUD  # HTML fluido (WebView2)
+        except Exception as e:
+            print(f"   HUD novo indisponível ({e}); usando o HUD clássico.")
+            from hud import HUD
+        from sensores import Sensores
+        hud = HUD(CFG, Sensores(CFG))
+        hud.estado = "carregando"
+        print(f"HUD ligado ({CFG.get('hud_atalho', 'ctrl+shift+h')} mostra/esconde).")
+
+    vig = Vigilante(CFG)
+    motivo_inicial = vig.motivo(em_jogo=False) if vig.ativo else None
+    estado = {"jogo": "auto" if motivo_inicial else None}   # None, "auto" ou "manual"
+    if motivo_inicial:
+        print(f"Começando em MODO JOGO ({motivo_inicial}): a IA e o reconhecimento ficam fora da memória.")
+    lem, fer, cer = montar(carregar_ia=not motivo_inicial)
+    fer.estado = lambda: "jogo" if estado["jogo"] else "normal"
+    if hud:
+        fer.hud_obj, fer._sensores = hud, hud.sens
+
+    def marcar(e):
+        if hud:
+            hud.estado = e
+    print("Carregando ouvido e voz...")
+    ouvido, boca, vigia = Ouvido(CFG, carregar=not motivo_inicial), Boca(CFG, PASTA), Vigia()
+    barge = Interrupcao()  # percebe o usuário falando por cima do Jarvis
+    if hud:
+        hud.boca = boca  # a apresentação acompanha a frase que está tocando e cala a voz se for fechada
+    bot = None
+    try:  # falar com o Jarvis pelo celular (só liga se existir chave_telegram.txt)
+        from telegram_bot import BotTelegram
+        bot = BotTelegram(PASTA, CFG, cer, fer, ouvido, boca)
+        if not bot.iniciar():
+            bot = None
+    except Exception as e:
+        print(f"   Telegram: não iniciou ({e}).")
+    fer.bot = bot
+    from avisos import Avisos
+    Avisos(CFG, fer.sensores, lambda t: boca.falar(t, threading.Event()),
+           (lambda t: bot.avisar(t, "⚠️", forcar=True)) if bot else None).iniciar()
+    fila, dispensado = queue.Queue(), threading.Event()
+    arq_bom_dia = PASTA / "ultimo_bom_dia.txt"
+
+    def primeira_do_dia():
+        """True na primeira conversa da manhã (5h às 12h); marca o dia para não repetir."""
+        hoje = time.strftime("%Y-%m-%d")
+        if not CFG.get("bom_dia", True) or not 5 <= time.localtime().tm_hour < 12 or (arq_bom_dia.exists() and arq_bom_dia.read_text().strip() == hoje):
+            return False
+        arq_bom_dia.write_text(hoje)
+        return True
+
+    def atender(audio, cancelar):
+        try:
+            t = ouvido.transcrever(audio)
+            if len(t) < 2 or cancelar.is_set():
+                return
+            print("\nVOCÊ:", t)
+            if re.search(r"\bdispensad[oa]s?\b", t, re.I):  # "dispensado": responde e para de ouvir até o próximo "hey Jarvis"
+                dispensado.set()
+                boca.falar(f"Às ordens, {CFG['como_te_chamar']}.", cancelar)
+                return
+            if fer.ditando:  # modo ditado: digita a fala, sem passar pela IA
+                if re.search(r"\b(fim|termina\w*|para\w*|encerra\w*|sai\w*)( d[oe])? ditado\b", t, re.I):
+                    fer.ditando = False
+                    boca.falar("Ditado encerrado.", cancelar)
+                else:
+                    import tela
+                    r = tela.digitar(t.strip() + " ")
+                    if r.startswith("ERRO"):
+                        boca.falar("Clique onde quer que eu digite, senhor.", cancelar)
+                return
+            if primeira_do_dia():
+                t = ("(primeira conversa do dia: comece dando bom dia e um resumo curto do dia, em até três frases, "
+                     "usando resumo_do_dia; depois atenda o pedido, se houver) " + t)
+            cer.responder(t, cancelar, lambda f: boca.falar(f, cancelar))
+        except Exception as e:
+            print("   Erro:", e)
+            boca.falar("Tive um problema técnico. Veja a mensagem na janela.", cancelar)
+
+    def esvaziar():
+        while not fila.empty():
+            fila.get_nowait()
+
+    def entrar_jogo(tipo, motivo):
+        boca.falar("Modo jogo ativado. Diga hey Jarvis quando quiser que eu volte.", threading.Event())
+        boca.esperar()
+        print(f"\n== MODO JOGO ({motivo}): liberando memória...")
+        ouvido.descarregar()
+        boca.descarregar()
+        try:
+            cer.descarregar()
+        except Exception as e:
+            print("   Não consegui descarregar a IA:", e)
+        estado["jogo"] = tipo
+        marcar("jogo")
+        print('   Dormindo. Diga "hey Jarvis" para voltar.')
+
+    def sair_jogo(manual):
+        tipo = estado["jogo"]
+        marcar("carregando")
+        print("\n== Saindo do modo jogo: carregando a IA e o reconhecimento (uns 30 s)...")
+        boca.falar(f"Voltando, {CFG['como_te_chamar']}. Um instante.", threading.Event())
+        ouvido.carregar()
+        aquecer(cer, sair_se_falhar=False)
+        estado["jogo"] = None
+        if manual and tipo == "auto":
+            vig.suprimir()   # não volta sozinho para o modo jogo enquanto o motivo atual continuar
+        esvaziar()
+        vigia.vad.reset_states()
+        print("   Pronto.")
+
+    cancelar, tarefa, grav, conversa = threading.Event(), None, None, False
+    proxima_checagem = 0.0
+
+    mic = CFG["microfone"]
+    try:
+        sd.query_devices(mic, "input")
+    except Exception:  # microfone do config desconectado: usa o padrão do Windows
+        print(f"   Microfone '{mic}' não encontrado; usando o padrão do Windows.")
+        mic = None
+    with sd.InputStream(samplerate=TAXA, channels=1, dtype="int16", blocksize=BLOCO, device=mic,
+                        callback=lambda d, *_: fila.put(d[:, 0].copy())):
+        if estado["jogo"]:
+            print('\nModo jogo: diga "hey Jarvis" para acordar. Ctrl+C para sair.')
+        else:
+            boca.falar(f"Sistemas online. Às suas ordens, {CFG['como_te_chamar']}.", cancelar)
+            print('\nDiga "hey Jarvis" e o seu pedido. Ctrl+C para sair.')
+        while True:
+            try:
+                bloco = fila.get(timeout=1)
+            except queue.Empty:
+                continue
+            if hud:  # o que o HUD mostra na linha JARVIS
+                hud.estado = ("jogo" if estado["jogo"] else "ouvindo" if grav else "falando" if boca.ocupada()
+                              else "pensando" if tarefa and tarefa.is_alive() else "pronto")
+                online = not getattr(cer, "usando_local", True) and time.time() > getattr(cer, "offline_ate", 0)
+                nome = re.sub(r"-(\d+)-(\d+)$", r" \1.\2", CFG.get("cerebro_online") or "").replace("-", " ")
+                hud.cerebro = f"IA: {nome.upper()} · NUVEM" if online else f"IA: {CFG['modelo_ia'].upper()} · LOCAL"
+
+            # ---------- modo jogo: só escuta o "hey Jarvis" e avisa lembretes ----------
+            if estado["jogo"]:
+                if vigia.acordou(bloco, CFG["sensibilidade_hey_jarvis"]):
+                    boca.bipe()
+                    sair_jogo(manual=True)
+                    cancelar = threading.Event()
+                    boca.falar("Pronto. Pode falar.", cancelar)
+                    boca.esperar()
+                    esvaziar()
+                    grav, conversa, tarefa = Gravador(CFG["silencio_para_terminar"], 6), False, None
+                    print("   ...ouvindo")
+                    continue
+                for i in lem.vencidos():
+                    boca.bipe(660)
+                    boca.falar(aviso(i), cancelar)
+                    if bot:  # também no celular, caso esteja longe do PC
+                        bot.avisar(aviso(i))
+                if time.time() >= proxima_checagem:
+                    proxima_checagem = time.time() + 5
+                    acao, _ = vig.decidir(em_jogo=True)
+                    if acao == "sair" and estado["jogo"] == "auto":
+                        sair_jogo(manual=False)
+                        boca.falar(f"De volta, {CFG['como_te_chamar']}.", cancelar)
+                continue
+
+            # ---------- modo normal ----------
+            # enquanto ele fala, o microfone também capta a voz dele e abafa o "hey Jarvis": limite mais baixo
+            limite = CFG.get("sensibilidade_interromper", 0.3) if boca.ocupada() else CFG["sensibilidade_hey_jarvis"]
+            if time.time() < boca.nome_ate:  # a frase tocando agora tem "Jarvis": não se interrompe com a própria voz
+                limite = 1.01
+            pelo_hud = bool(hud and getattr(hud, "pedido_ouvir", False))  # "FALAR" na roda / clique no orbe
+            if pelo_hud:
+                hud.pedido_ouvir = False
+            if hud and getattr(hud, "comandos", None) and not hud.comandos.empty():  # outro botão da roda
+                cancelar.set()
+                cancelar, grav, conversa = threading.Event(), None, False
+                texto = hud.comandos.get()
+                print("\nHUD:", texto)
+                tarefa = threading.Thread(target=cer.responder, daemon=True,
+                                          args=(texto, cancelar, lambda f, c=cancelar: boca.falar(f, c)))
+                tarefa.start()
+                continue
+            if pelo_hud or vigia.acordou(bloco, limite):
+                cancelar.set()               # interrompe o que ele estiver falando
+                cancelar = threading.Event()
+                tarefa, conversa = None, False
+                dispensado.clear()
+                vigia.vad.reset_states()
+                boca.bipe()
+                grav = Gravador(CFG["silencio_para_terminar"], 6)
+                print("   ...ouvindo")
+                continue
+            if grav:
+                fim = grav.por(bloco, vigia.voz(bloco))
+                if fim == "pronto":
+                    tarefa = threading.Thread(target=atender, args=(grav.audio(), cancelar), daemon=True)
+                    tarefa.start()
+                    conversa = True
+                if fim:
+                    grav = None
+                    if fim == "nada":
+                        print("   ...em espera")
+            elif boca.ocupada() and CFG.get("interromper_falando", True) and \
+                    barge.por(bloco, vigia.voz(bloco), boca.nivel_saida()):
+                # falou por cima dele: para a fala e já grava o pedido novo, desde o começo da frase
+                cancelar.set()
+                cancelar = threading.Event()
+                boca.calar()
+                tarefa, conversa = None, False
+                dispensado.clear()
+                grav = Gravador(CFG["silencio_para_terminar"], 6)
+                for b in barge.recentes:
+                    grav.por(b, 1.0)
+                print("   ...interrompido, ouvindo")
+            elif (tarefa and tarefa.is_alive()) or boca.ocupada():
+                pass                         # pensando ou falando
+            elif fer.pedido_modo_jogo:       # pediu "modo jogo" por voz
+                fer.pedido_modo_jogo, conversa, tarefa = False, False, None
+                entrar_jogo("manual", "pedido por voz")
+            elif conversa and dispensado.is_set():  # disse "dispensado": não abre a conversa
+                conversa, tarefa = False, None
+                dispensado.clear()
+                print("   ...em espera")
+            elif conversa:                   # terminou de responder: ouve a continuação sem precisar chamar
+                conversa, tarefa = False, None
+                time.sleep(0.25)
+                esvaziar()
+                vigia.vad.reset_states()
+                grav = Gravador(CFG["silencio_para_terminar"], 60 if fer.ditando else CFG["segundos_de_conversa_aberta"])
+            else:
+                for i in lem.vencidos():
+                    boca.bipe(660)
+                    boca.falar(aviso(i), cancelar)
+                    if bot:  # também no celular, caso esteja longe do PC
+                        bot.avisar(aviso(i))
+                if time.time() >= proxima_checagem:
+                    proxima_checagem = time.time() + 5
+                    acao, motivo = vig.decidir(em_jogo=False)
+                    if acao == "entrar":
+                        entrar_jogo("auto", motivo)
+
+
+def _voz_em_thread():
+    import os, traceback
+    try:
+        modo_voz()
+    except Exception:
+        traceback.print_exc()
+    finally:
+        os._exit(0)  # a voz parou: fecha também a janela do HUD
+
+
+if __name__ == "__main__":
+    try:
+        if "--texto" in sys.argv:
+            modo_texto()
+        else:
+            # o HUD em HTML precisa da thread principal; a voz roda ao lado
+            voz = threading.Thread(target=_voz_em_thread, daemon=True, name="voz")
+            voz.start()
+            try:
+                import hud_web
+                hud_web.rodar_janelas(voz)
+            except Exception:  # sem pywebview/WebView2: a voz segue (com o HUD clássico)
+                voz.join()
+    except (KeyboardInterrupt, EOFError):
+        print("\nAté logo.")

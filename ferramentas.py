@@ -1,0 +1,566 @@
+"""Tudo o que o Jarvis sabe FAZER. Para ensinar algo novo: crie um método e
+adicione uma linha em ESQUEMAS no fim do arquivo."""
+import ctypes, difflib, json, os, re, shutil, subprocess, time, unicodedata, webbrowser
+from datetime import datetime
+from pathlib import Path
+from urllib.parse import quote_plus, urlparse
+
+import psutil
+
+PERIGOSAS = {"energia", "enviar_whatsapp"}  # sempre pedem "sim" antes (fechar_app não: ele só pede para o app fechar)
+NAO_FECHAR = {"explorer", "svchost", "csrss", "winlogon", "wininit", "lsass", "services",
+              "dwm", "system", "smss", "ollama", "ollama app", "python", "pythonw", "cmd",
+              "windowsterminal", "conhost", "registry"}
+APELIDOS = {"navegador": "chrome", "vscode": "visual studio code", "vs code": "visual studio code",
+            "explorador de arquivos": "file explorer", "zap": "whatsapp", "word": "word"}
+NAO_ABRIR = {".exe", ".bat", ".cmd", ".com", ".ps1", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".hta", ".msi",
+             ".scr", ".reg", ".lnk", ".url", ".pif", ".jar", ".cpl", ".py", ".pyw"}
+TECLAS = {"aumentar_volume": 0xAF, "diminuir_volume": 0xAE, "mudo": 0xAD,
+          "proxima": 0xB0, "anterior": 0xB1, "tocar_pausar": 0xB3}
+SEM_JANELA = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+
+def normal(s):
+    s = unicodedata.normalize("NFD", str(s).lower())
+    return "".join(c for c in s if unicodedata.category(c) != "Mn").strip()
+
+
+def melhor(nome, opcoes):
+    """Acha o nome mais parecido (o reconhecimento de voz erra um pouco)."""
+    n = normal(nome)
+    n = APELIDOS.get(n, n)
+    mapa = {normal(o): o for o in opcoes}
+    if n in mapa:
+        return mapa[n]
+    contem = [k for k in mapa if re.search(r"\b" + re.escape(n), k)
+              and not re.search(r"uninstall|desinstalar", k)]
+    if contem:
+        return mapa[min(contem, key=len)]
+    perto = difflib.get_close_matches(n, mapa, 1, 0.72)
+    return mapa[perto[0]] if perto else None
+
+
+def _pasta_documentos():
+    buf = ctypes.create_unicode_buffer(260)
+    if ctypes.windll.shell32.SHGetFolderPathW(None, 5, None, 0, buf) == 0 and buf.value:  # CSIDL_PERSONAL
+        return Path(buf.value)
+    return Path.home() / "Documents"
+
+
+class Ferramentas:
+    def __init__(self, pasta, lembretes, cfg=None):
+        self.pasta, self.cfg = Path(pasta), cfg or {}
+        self.lembretes = lembretes
+        self.arq_memoria = Path(pasta) / "memoria.json"
+        self.notas = _pasta_documentos() / "Jarvis"
+        self._apps = None
+        self.pendente = None  # (nome, argumentos, validade)
+        self.pedido_modo_jogo = False   # o jarvis.py olha isto depois de responder
+        self.estado = lambda: "normal"  # o jarvis.py troca por uma função que diz o modo atual
+        self.hud_obj = None             # o jarvis.py coloca o HUD aqui
+        self._sensores = None
+        self.imagem = None   # print da tela que o cérebro anexa ao resultado de ver_tela
+        self.bot = None      # o jarvis.py coloca o bot do Telegram aqui
+        self.ditando = False  # modo ditado: o jarvis.py digita cada fala em vez de mandar para a IA
+
+    @property
+    def sensores(self):
+        if self._sensores is None:
+            from sensores import Sensores
+            self._sensores = Sensores(self.cfg)
+        return self._sensores
+
+    # ---------- execução e confirmação ----------
+    def executar(self, nome, args):
+        if nome not in NOMES:
+            return "ERRO: ferramenta inexistente."
+        if nome in PERIGOSAS:
+            alvo = args.get("acao") or args.get("nome") or ""
+            if nome == "enviar_whatsapp":
+                from mensagens import achar_contato
+                contato, _, erro = achar_contato(self.pasta, args.get("contato", ""), melhor)
+                if erro:
+                    return erro
+                frase = f"enviar para {contato} no WhatsApp: {args.get('mensagem', '')}"
+            else:
+                frase = {"energia": f"{alvo} o computador", "fechar_app": f"fechar {alvo}"}[nome]
+            self.pendente = (nome, args, time.time() + 40)
+            return f"CONFIRMAR: Confirma que devo {frase}?"
+        return self._rodar(nome, args)
+
+    def _rodar(self, nome, args):
+        try:
+            return str(getattr(self, nome)(**args))
+        except Exception as e:
+            return f"ERRO ao executar {nome}: {e}"
+
+    def resolver_pendente(self, fala):
+        """Devolve o resultado se a fala respondeu a uma confirmação; senão None."""
+        if not self.pendente:
+            return None
+        (nome, args, validade), self.pendente = self.pendente, None
+        fala = re.sub(r"^\(.*?\)\s*", "", fala)  # tira o aviso "(mensagem pelo Telegram...)"
+        f = re.sub(r"[^\w ]", "", normal(fala)).strip()
+        if time.time() > validade:
+            return None
+        if re.fullmatch(r"(sim|confirmo|confirmado|confirma|pode|claro|isso)( (sim|pode|confirmo|pode fechar|pode desligar|por favor|jarvis|senhor))*", f):
+            return self._rodar(nome, args)
+        if re.match(r"(nao|cancela|deixa|para|negativo)\b", f):
+            return "Certo, cancelado."
+        return None
+
+    # ---------- aplicativos ----------
+    def _lista_apps(self):
+        if self._apps is None:
+            cmd = ("[Console]::OutputEncoding=[Text.Encoding]::UTF8;"
+                   "Get-StartApps | Select-Object Name,AppID | ConvertTo-Json -Compress")
+            r = subprocess.run(["powershell", "-NoProfile", "-Command", cmd], capture_output=True,
+                               timeout=30, creationflags=SEM_JANELA)
+            dados = json.loads(r.stdout.decode("utf-8", "replace"))
+            if isinstance(dados, dict):
+                dados = [dados]
+            self._apps = {d["Name"]: d["AppID"] for d in dados}
+        return self._apps
+
+    def abrir_app(self, nome):
+        apps = self._lista_apps()
+        achado = melhor(nome, apps)
+        if not achado:
+            self._apps = None  # relê na próxima, caso tenha instalado algo agora
+            return f"ERRO: não encontrei um aplicativo chamado {nome}."
+        subprocess.Popen(["explorer.exe", "shell:AppsFolder\\" + apps[achado]])
+        return f"Abrindo {achado}."
+
+    @staticmethod
+    def _janelas():
+        """Títulos das janelas visíveis -> hwnd (apps da Store, como a Calculadora, só aparecem assim)."""
+        u32, achadas = ctypes.windll.user32, {}
+
+        @ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+        def cada(h, _):
+            n = u32.GetWindowTextLengthW(h)
+            if n and u32.IsWindowVisible(h):
+                buf = ctypes.create_unicode_buffer(n + 1)
+                u32.GetWindowTextW(h, buf, n + 1)
+                t = buf.value
+                if "JARVIS" not in t.upper() and t not in ("Program Manager", "Jarvis HUD"):
+                    achadas.setdefault(t, h)
+            return True
+
+        u32.EnumWindows(cada, 0)
+        return achadas
+
+    def fechar_app(self, nome):
+        janelas = self._janelas()
+        titulo = melhor(nome, janelas)
+        if titulo:  # WM_CLOSE: igual a clicar no X, o programa ainda pode perguntar se quer salvar
+            ctypes.windll.user32.PostMessageW(janelas[titulo], 0x0010, 0, 0)
+            return f"Pedi para {titulo} fechar."
+        procs = {}
+        for p in psutil.process_iter(["name"]):
+            base = re.sub(r"\.exe$", "", p.info["name"] or "", flags=re.I)
+            if base and normal(base) not in NAO_FECHAR:
+                procs[base] = p.info["name"]
+        achado = melhor(nome, procs)
+        if not achado:
+            return f"Não encontrei {nome} aberto."
+        # sem /F: o programa ainda pode perguntar se quer salvar
+        r = subprocess.run(["taskkill", "/IM", procs[achado]], capture_output=True, creationflags=SEM_JANELA)
+        return f"Pedi para {achado} fechar." if r.returncode == 0 else f"Não consegui fechar {achado}."
+
+    # ---------- web e arquivos ----------
+    def abrir_site(self, endereco):
+        if "://" not in endereco:
+            endereco = "https://" + endereco
+        u = urlparse(endereco)
+        if u.scheme not in ("http", "https") or "." not in (u.hostname or ""):
+            return "ERRO: endereço inválido."
+        webbrowser.open(endereco)
+        return f"Abrindo {u.hostname}."
+
+    def pesquisar(self, consulta, onde="google"):
+        bases = {"google": "https://www.google.com/search?q=", "maps": "https://www.google.com/maps/search/",
+                 "youtube": "https://www.youtube.com/results?search_query="}
+        webbrowser.open(bases.get(onde, bases["google"]) + quote_plus(consulta))
+        return f"Abri a pesquisa por {consulta} no navegador. Você não vê os resultados."
+
+    def abrir_arquivo(self, nome):
+        casa = Path.home()
+        raizes = [p for b in (casa, casa / "OneDrive") for d in
+                  ("Desktop", "Área de Trabalho", "Documents", "Documentos", "Downloads", "Pictures",
+                   "Imagens", "Music", "Músicas", "Videos", "Vídeos") if (p := b / d).is_dir()]
+        opcoes, limite = {}, time.time() + 4
+        nomes_pt = {"Desktop": "área de trabalho", "Documents": "documentos", "Pictures": "imagens",
+                    "Music": "músicas", "Videos": "vídeos"}
+        for r in raizes:
+            opcoes[nomes_pt.get(r.name, r.name)] = r
+            for atual, dirs, arqs in os.walk(r):
+                dirs[:] = [d for d in dirs if not d.startswith(".") and d not in ("node_modules", "venv")]
+                for d in dirs:
+                    opcoes.setdefault(d, Path(atual) / d)
+                for a in arqs:
+                    if Path(a).suffix.lower() not in NAO_ABRIR:
+                        opcoes.setdefault(a, Path(atual) / a)
+                if time.time() > limite:
+                    break
+        achado = melhor(nome, opcoes)
+        if not achado:
+            return f"ERRO: não achei arquivo ou pasta parecido com {nome}."
+        os.startfile(opcoes[achado])
+        return f"Abrindo {achado}."
+
+    # ---------- computador ----------
+    def midia(self, acao, vezes=1):
+        if acao not in TECLAS:
+            return "ERRO: ação inválida."
+        n = max(1, min(int(vezes), 50)) if "volume" in acao else 1
+        for _ in range(n):
+            ctypes.windll.user32.keybd_event(TECLAS[acao], 0, 0, 0)
+            ctypes.windll.user32.keybd_event(TECLAS[acao], 0, 2, 0)
+        return "Feito."
+
+    def status_pc(self):
+        from modo_jogo import GB, ram_do_jarvis_gb
+        partes = []
+        # processador
+        freq = psutil.cpu_freq()
+        partes.append(f"processador em {psutil.cpu_percent(0.5):.0f}% de uso"
+                      + (f" a {freq.current / 1000:.1f} GHz" if freq and freq.current else "")
+                      + f", {psutil.cpu_count()} núcleos lógicos")
+        # memória
+        v = psutil.virtual_memory()
+        partes.append(f"memória RAM: {(v.total - v.available) / GB:.1f} de {v.total / GB:.1f} GB em uso ({v.percent:.0f}%), "
+                      f"{v.available / GB:.1f} GB disponíveis")
+        uso = {}
+        for p in psutil.process_iter(["name"]):
+            try:
+                nome = re.sub(r"\.exe$", "", p.info["name"] or "?", flags=re.I)
+                uso[nome] = uso.get(nome, 0) + p.memory_info().private
+            except (psutil.Error, AttributeError):
+                pass
+        top = sorted(uso.items(), key=lambda x: -x[1])[:3]
+        partes.append("programas que mais usam RAM: " + ", ".join(f"{n} {b / GB:.1f} GB" for n, b in top))
+        # placa de vídeo (só NVIDIA informa uso por aqui) e temperaturas (LibreHardwareMonitor)
+        partes.append(self._gpu())
+        leitura = self.sensores.leitura()
+        if leitura["cpu_temp"] is not None:
+            partes.append(f"processador a {leitura['cpu_temp']:.0f} graus"
+                          + (f" consumindo {leitura['cpu_watts']:.0f} W" if leitura["cpu_watts"] else ""))
+        # disco e bateria
+        d = psutil.disk_usage(os.path.abspath(os.sep))
+        partes.append(f"disco do sistema com {d.free / GB:.0f} GB livres de {d.total / GB:.0f} GB")
+        b = psutil.sensors_battery()
+        if b:
+            partes.append(f"bateria {b.percent:.0f}% ({'carregando' if b.power_plugged else 'fora da tomada'})")
+        # o próprio Jarvis
+        partes.append(f"Jarvis em modo {self.estado()}, usando {ram_do_jarvis_gb():.1f} GB de RAM com a IA")
+        return "; ".join(partes) + "."
+
+    def _gpu(self):
+        smi = shutil.which("nvidia-smi") or r"C:\Windows\System32\nvidia-smi.exe"
+        try:
+            r = subprocess.run([smi, "--query-gpu=name,utilization.gpu,memory.used,memory.total,temperature.gpu",
+                                "--format=csv,noheader,nounits"], capture_output=True, text=True, timeout=5,
+                               creationflags=SEM_JANELA)
+            if r.returncode == 0 and r.stdout.strip():
+                nome, uso, usada, total, temp = [x.strip() for x in r.stdout.strip().splitlines()[0].split(",")]
+                return (f"placa de vídeo {nome}: {uso}% de uso, {float(usada) / 1024:.1f} de "
+                        f"{float(total) / 1024:.1f} GB de memória de vídeo, {temp} graus")
+        except Exception:
+            pass
+        return "placa de vídeo NVIDIA desativada ou sem leitura no momento"
+
+    def modo_jogo(self):
+        self.pedido_modo_jogo = True
+        return "Modo jogo será ativado assim que você terminar de falar. Para voltar, o usuário diz hey Jarvis."
+
+    def apresentar_se(self):
+        if self.hud_obj is not None and hasattr(self.hud_obj, "apresentar"):
+            self.hud_obj.apresentar()
+        else:  # sem o HUD em HTML: abre no navegador
+            os.startfile(self.pasta / "apresentacao.html")
+        s = self.cfg.get("como_te_chamar", "senhor")
+        # a tela troca de assunto no ritmo destas frases; por isso o texto é fixo
+        return ("DIZER: "  # o cérebro fala este texto direto, sem a IA resumir
+                f"Permita que eu me apresente, {s}. Eu sou o Jarvis, seu assistente pessoal de voz, "
+                "rodando aqui mesmo no seu computador. "
+                "Abro e fecho programas, toco suas músicas, controlo o volume e digito por você. "
+                "Pesquiso na internet e trago as notícias e o clima de agora. "
+                "Crio lembretes, alarmes e notas, e leio suas notificações e o que aparece na tela. "
+                "Envio mensagens no WhatsApp, sempre com a sua confirmação. "
+                "Monitoro o computador e, quando você joga, entro em modo jogo para liberar memória. "
+                "É só dizer hey Jarvis. Às suas ordens.")
+
+    def sensores_detalhados(self):
+        return self.sensores.resumo_sensores()
+
+    def hud(self, acao="alternar"):
+        if self.hud_obj is None:
+            return "ERRO: o HUD está desligado no config.json (\"hud\": false) ou só existe no modo de voz."
+        {"mostrar": self.hud_obj.mostrar, "esconder": self.hud_obj.esconder}.get(acao, self.hud_obj.alternar)()
+        return {"mostrar": "HUD na tela.", "esconder": "HUD escondido."}.get(acao, "HUD alternado.")
+
+    # ---------- internet ----------
+    def clima(self, cidade=None):
+        import internet
+        cidade = cidade or self.cfg.get("cidade")
+        if not cidade:
+            return "ERRO: não sei a cidade. Pergunte qual é e sugira pedir para memorizar onde ele mora."
+        return internet.clima(cidade)
+
+    def noticias(self, tema=None, quantidade=5):
+        import internet
+        return internet.noticias(tema, quantidade)
+
+    def pesquisar_web(self, consulta):
+        import internet
+        return internet.pesquisar_web(consulta)
+
+    def tocar_musica(self, nome, onde="spotify"):
+        import internet
+        return internet.tocar_musica(nome, onde)
+
+    # ---------- tela e teclado ----------
+    def ler_tela(self, onde="janela"):
+        import tela
+        return tela.ler_tela(onde)
+
+    def digitar(self, texto, enviar=False):
+        import tela
+        return tela.digitar(texto, bool(enviar))
+
+    def ver_tela(self, onde="tela"):
+        import tela
+        self.imagem = tela.print_jpeg(onde)
+        return "Print da tela anexado. Responda olhando a imagem."
+
+    def enviar_print_telegram(self, legenda=""):
+        import tela
+        if not self.bot or not self.bot.dono:
+            return "ERRO: o bot do Telegram está desligado ou não pareado."
+        self.bot.enviar_foto(self.bot.dono, tela.print_jpeg("tela", 2560), legenda)
+        return "Print enviado para o Telegram."
+
+    def modo_ditado(self):
+        self.ditando = True
+        return "Modo ditado ligado: tudo o que o usuário falar será digitado até ele dizer fim do ditado."
+
+    def area_transferencia(self, acao="ler", texto=""):
+        import tela
+        if acao == "copiar":
+            tela.copiar_clipboard(texto)
+            return "Copiado. É só colar com Ctrl+V."
+        t = tela.ler_clipboard()
+        if not t:
+            return "A área de transferência está vazia ou não tem texto."
+        return "Texto copiado pelo usuário: " + (t[:4000] + " [...]" if len(t) > 4000 else t)
+
+    # ---------- rotinas: "nome: app Discord; site youtube.com; musica lofi" ----------
+    PASSOS = {"app": "abrir_app", "fechar": "fechar_app", "site": "abrir_site", "musica": "tocar_musica",
+              "arquivo": "abrir_arquivo"}
+
+    def _rotinas(self):
+        return {normal(l.split(":", 1)[0]): l.split(":", 1)[1] for l in self.cfg.get("rotinas", []) if ":" in l}
+
+    def rotina(self, nome):
+        rot = self._rotinas()
+        achado = melhor(nome, rot)
+        if not achado:
+            return f"ERRO: não existe rotina {nome}. Rotinas: {', '.join(rot) or 'nenhuma'}."
+        feitos = []
+        for passo in filter(None, (x.strip() for x in rot[achado].split(";"))):
+            tipo, _, alvo = passo.partition(" ")
+            func = self.PASSOS.get(normal(tipo))
+            arg = "nome" if func in ("abrir_app", "fechar_app", "tocar_musica", "abrir_arquivo") else "endereco"
+            feitos.append(self._rodar(func, {arg: alvo.strip()}) if func and alvo.strip()
+                          else f"ERRO: passo inválido '{passo}'")
+        return f"Rotina {achado}: " + " ".join(feitos)
+
+    def criar_rotina(self, nome, passos):
+        if not all(normal(p.strip().partition(" ")[0]) in self.PASSOS for p in passos.split(";") if p.strip()):
+            return "ERRO: cada passo começa com app, fechar, site, musica ou arquivo, separados por ponto e vírgula."
+        arq = self.pasta / "config.json"
+        cfg = json.loads(arq.read_text(encoding="utf-8"))
+        linhas = [l for l in cfg.get("rotinas", []) if normal(l.split(":", 1)[0]) != normal(nome)]
+        if passos.strip():
+            linhas.append(f"{nome.strip()}: {passos.strip()}")
+        cfg["rotinas"] = self.cfg["rotinas"] = linhas
+        arq.write_text(json.dumps(cfg, indent=2, ensure_ascii=False), encoding="utf-8")
+        return f"Rotina {nome} salva." if passos.strip() else f"Rotina {nome} apagada."
+
+    def resumo_do_dia(self):
+        hoje = datetime.now().strftime("%Y-%m-%d")
+        with self.lembretes.trava:
+            lem = [f"{i['quando'][11:16]} {i['texto']}" for i in self.lembretes.itens if i["quando"].startswith(hoje)]
+        partes = [f"Lembretes de hoje: {', '.join(sorted(lem)) if lem else 'nenhum'}."]
+        for func in (self.clima, lambda: self.noticias(None, 3)):
+            try:
+                partes.append(func())
+            except Exception as e:
+                partes.append(f"(sem dados: {e})")
+        return " ".join(partes)
+
+    # ---------- mensagens ----------
+    def ler_notificacoes(self, app=None, quantidade=5):
+        import mensagens
+        return mensagens.ler_notificacoes(app, quantidade)
+
+    def enviar_whatsapp(self, contato, mensagem):
+        import mensagens, tela
+        return mensagens.enviar_whatsapp(self.pasta, contato, mensagem, melhor, tela.janela_ativa, tela.tecla)
+
+    # ---------- notas (só na pasta Documentos\Jarvis) ----------
+    def _arquivo_nota(self, titulo):
+        nome = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "", str(titulo)).strip(" .")[:80] or "nota"
+        existentes = {p.stem: p for p in self.notas.glob("*.txt")} if self.notas.exists() else {}
+        achado = melhor(nome, existentes)
+        return existentes[achado] if achado else self.notas / f"{nome}.txt"
+
+    def escrever_nota(self, titulo, texto, modo="criar"):
+        self.notas.mkdir(parents=True, exist_ok=True)
+        arq = self._arquivo_nota(titulo)
+        if modo == "criar" and arq.exists():
+            modo = "adicionar"
+        if modo == "adicionar" and arq.exists():
+            with open(arq, "a", encoding="utf-8") as f:
+                f.write(("\n" if arq.stat().st_size else "") + texto)
+            return f"Acrescentei à nota {arq.stem}."
+        arq.write_text(texto, encoding="utf-8")
+        return f"Nota {arq.stem} salva em Documentos\\Jarvis."
+
+    def ler_nota(self, titulo):
+        arq = self._arquivo_nota(titulo)
+        if not arq.exists():
+            return f"ERRO: não existe nota chamada {titulo}."
+        texto = arq.read_text(encoding="utf-8", errors="replace")
+        return f"Nota {arq.stem}: " + (texto[:1200] + " [...]" if len(texto) > 1200 else texto)
+
+    def listar_notas(self):
+        notas = sorted(self.notas.glob("*.txt"), key=lambda p: -p.stat().st_mtime) if self.notas.exists() else []
+        return ("Notas: " + ", ".join(p.stem for p in notas[:15])) if notas else "Nenhuma nota ainda."
+
+    def apagar_nota(self, titulo):
+        arq = self._arquivo_nota(titulo)
+        if not arq.exists():
+            return f"ERRO: não existe nota chamada {titulo}."
+        lixo = self.notas / "lixeira"
+        lixo.mkdir(exist_ok=True)
+        arq.replace(lixo / f"{arq.stem}_{datetime.now():%Y%m%d%H%M%S}.txt")
+        return f"Nota {arq.stem} movida para a lixeira do Jarvis (Documentos\\Jarvis\\lixeira)."
+
+    def bloquear_tela(self):
+        ctypes.windll.user32.LockWorkStation()
+        return "Tela bloqueada."
+
+    def energia(self, acao):
+        flag = {"desligar": "/s", "reiniciar": "/r"}.get(acao)
+        if not flag:
+            return "ERRO: ação inválida."
+        subprocess.run(["shutdown", flag, "/t", "30"], check=True, creationflags=SEM_JANELA)
+        return f"Vou {acao} em 30 segundos. Para desistir, diga: cancele o desligamento."
+
+    def cancelar_desligamento(self):
+        r = subprocess.run(["shutdown", "/a"], capture_output=True, creationflags=SEM_JANELA)
+        return "Desligamento cancelado." if r.returncode == 0 else "Não havia desligamento agendado."
+
+    # ---------- lembretes e memória ----------
+    def criar_lembrete(self, **k):
+        return self.lembretes.criar(**k)
+
+    def listar_lembretes(self):
+        return self.lembretes.listar()
+
+    def cancelar_lembrete(self, id):
+        return self.lembretes.cancelar(id)
+
+    def memoria(self):
+        if not self.arq_memoria.exists():
+            return []
+        return json.loads(self.arq_memoria.read_text(encoding="utf-8"))
+
+    def memorizar(self, fato):
+        m = (self.memoria() + [fato])[-100:]
+        self.arq_memoria.write_text(json.dumps(m, ensure_ascii=False, indent=1), encoding="utf-8")
+        return "Memorizado."
+
+    def esquecer(self, fato):
+        m = self.memoria()
+        achado = melhor(fato, m)
+        if not achado:
+            return "ERRO: não achei isso na memória."
+        m.remove(achado)
+        self.arq_memoria.write_text(json.dumps(m, ensure_ascii=False, indent=1), encoding="utf-8")
+        return "Esquecido."
+
+
+def _f(nome, desc, obrig=(), /, **props):
+    props = {k: (v if isinstance(v, dict) else {"type": "string", "description": v}) for k, v in props.items()}
+    return {"type": "function", "function": {"name": nome, "description": desc, "parameters": {
+        "type": "object", "properties": props, "required": list(obrig)}}}
+
+
+ESQUEMAS = [
+    _f("abrir_app", "Abre um programa instalado", ["nome"], nome="nome do programa"),
+    _f("fechar_app", "Fecha um programa", ["nome"], nome="nome do programa"),
+    _f("abrir_site", "Abre um site no navegador", ["endereco"], endereco="ex: youtube.com"),
+    _f("pesquisar", "Só ABRE uma pesquisa no navegador para o usuário ver (não traz resposta)", ["consulta"],
+       consulta="o que pesquisar", onde={"type": "string", "enum": ["google", "youtube", "maps"]}),
+    _f("pesquisar_web", "Busca na internet e devolve trechos para você responder perguntas atuais "
+                        "(preços, resultados, fatos)", ["consulta"], consulta="o que buscar"),
+    _f("noticias", "Manchetes de agora", tema="assunto opcional, ex: tecnologia",
+       quantidade={"type": "integer", "description": "de 1 a 8"}),
+    _f("clima", "Tempo agora e previsão de 3 dias", cidade="cidade; omita para usar a do usuário"),
+    _f("tocar_musica", "Toca uma música ou artista", ["nome"], nome="música e/ou artista",
+       onde={"type": "string", "enum": ["spotify", "youtube"]}),
+    _f("ler_tela", "Lê o texto que aparece na tela do PC", onde={"type": "string", "enum": ["janela", "tela"],
+       "description": "janela ativa (padrão) ou tela inteira"}),
+    _f("ver_tela", "Tira um print e você VÊ a tela como imagem. Use para perguntas sobre o que está na tela: "
+                   "erros, jogos, imagens, se um download terminou", onde={"type": "string", "enum": ["tela", "janela"]}),
+    _f("enviar_print_telegram", "Manda um print da tela para o celular do usuário pelo Telegram",
+       legenda="texto opcional junto da imagem"),
+    _f("modo_ditado", "Liga o modo ditado: tudo o que o usuário falar depois é digitado na janela ativa"),
+    _f("area_transferencia", "Lê o texto que o usuário copiou (para resumir, traduzir, corrigir) ou copia um "
+                             "texto seu para ele colar", acao={"type": "string", "enum": ["ler", "copiar"]},
+       texto="só em copiar: o texto"),
+    _f("rotina", "Executa uma rotina salva (ex.: modo estudo, modo trabalho)", ["nome"], nome="nome da rotina"),
+    _f("criar_rotina", "Cria, troca ou apaga (passos vazio) uma rotina", ["nome", "passos"], nome="nome da rotina",
+       passos="passos separados por ponto e vírgula, cada um começando com app, fechar, site, musica ou arquivo. "
+              "Ex.: app Discord; site youtube.com; musica lofi"),
+    _f("resumo_do_dia", "Resumo de bom dia: lembretes de hoje, clima e principais notícias"),
+    _f("digitar", "Digita um texto na janela ativa", ["texto"], texto="o texto",
+       enviar={"type": "boolean", "description": "apertar Enter no fim"}),
+    _f("ler_notificacoes", "Lê as notificações recentes (WhatsApp, Discord, celular, etc.)",
+       app="filtrar por app ou pessoa, opcional", quantidade={"type": "integer"}),
+    _f("enviar_whatsapp", "Envia mensagem no WhatsApp para um contato cadastrado", ["contato", "mensagem"],
+       contato="nome do contato", mensagem="texto exato da mensagem"),
+    _f("escrever_nota", "Cria ou edita uma nota de texto", ["titulo", "texto"], titulo="nome da nota",
+       texto="conteúdo", modo={"type": "string", "enum": ["criar", "adicionar", "substituir"]}),
+    _f("ler_nota", "Lê uma nota", ["titulo"], titulo="nome da nota"),
+    _f("listar_notas", "Lista as notas"),
+    _f("apagar_nota", "Apaga uma nota (vai para a lixeira do Jarvis)", ["titulo"], titulo="nome da nota"),
+    _f("abrir_arquivo", "Abre um arquivo ou pasta do usuário", ["nome"], nome="nome do arquivo ou pasta"),
+    _f("midia", "Controla volume e música", ["acao"], acao={"type": "string", "enum": list(TECLAS)},
+       vezes={"type": "integer", "description": "só volume: cada vez muda 2%"}),
+    _f("status_pc", "Status do PC: uso de processador, RAM (e quais programas mais gastam), placa de vídeo, "
+                    "disco, bateria e quanto o próprio Jarvis está usando"),
+    _f("sensores_detalhados", "Temperaturas, ventoinhas, clocks, consumo e voltagens do hardware"),
+    _f("hud", "Mostra ou esconde o HUD (painel de desempenho na tela)",
+       acao={"type": "string", "enum": ["mostrar", "esconder", "alternar"]}),
+    _f("modo_jogo", "Ativa o modo jogo: libera a memória da IA e do reconhecimento de voz e fica dormindo até "
+                    "o usuário dizer hey Jarvis. Use quando ele pedir modo jogo, liberar RAM ou que você descanse"),
+    _f("apresentar_se", "Abre uma apresentação animada em tela cheia e devolve o texto da sua apresentação. "
+                        "Use quando pedirem para você se apresentar, dizer quem é ou o que sabe fazer. "
+                        "Chame sem dizer nada antes: o texto da apresentação é falado automaticamente"),
+    _f("bloquear_tela", "Bloqueia a tela do Windows"),
+    _f("energia", "Desliga ou reinicia o computador", ["acao"],
+       acao={"type": "string", "enum": ["desligar", "reiniciar"]}),
+    _f("cancelar_desligamento", "Cancela um desligamento agendado"),
+    _f("criar_lembrete", "Cria lembrete, alarme ou timer. Use em_minutos OU data_hora", ["texto"],
+       texto="o que lembrar", em_minutos={"type": "number", "description": "daqui a quantos minutos"},
+       data_hora="AAAA-MM-DD HH:MM", repetir={"type": "string", "enum": ["nenhum", "diario", "semanal"]}),
+    _f("listar_lembretes", "Lista os lembretes"),
+    _f("cancelar_lembrete", "Cancela um lembrete", ["id"], id={"type": "integer"}),
+    _f("memorizar", "Guarda para sempre um fato sobre o usuário, só quando ele pedir", ["fato"], fato="frase curta"),
+    _f("esquecer", "Apaga um fato memorizado", ["fato"], fato="o fato"),
+]
+NOMES = {e["function"]["name"] for e in ESQUEMAS}

@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<style>
+  * { box-sizing:border-box; margin:0; padding:0; }
+  html, body { background:#070f16; color:#e1f5ff; font:14px "Segoe UI",sans-serif; height:100%; overflow:hidden; user-select:none; }
+  body { display:flex; }
+  nav { width:170px; background:#050b10; border-right:1px solid #10242f; padding:18px 10px; display:flex; flex-direction:column; gap:4px; }
+  nav h1 { font:600 15px Bahnschrift,sans-serif; letter-spacing:3px; color:#00d8ff; margin:0 8px 16px; }
+  nav button { all:unset; padding:9px 12px; border-radius:8px; color:#9fbac6; cursor:pointer; display:flex; gap:10px; align-items:center; }
+  nav button i { font:normal 15px "Segoe MDL2 Assets","Segoe Fluent Icons"; }
+  nav button:hover { background:#0c1c26; color:#e1f5ff; }
+  nav button.ativo { background:#0d2a38; color:#00d8ff; }
+  main { flex:1; display:flex; flex-direction:column; min-width:0; }
+  #conteudo { flex:1; overflow-y:auto; padding:22px 26px; }
+  h2 { font:600 18px Bahnschrift,sans-serif; letter-spacing:1px; margin-bottom:16px; }
+  .campo { background:#0a1720; border:1px solid #12293a; border-radius:10px; padding:12px 14px; margin-bottom:10px;
+           display:flex; align-items:center; gap:16px; }
+  .campo > div:first-child { flex:1; min-width:0; }
+  .rot { font-weight:600; } .dica { font-size:12px; color:#6f8c99; margin-top:2px; }
+  input[type=text], select, textarea { background:#050d14; color:#e1f5ff; border:1px solid #1b3a4d; border-radius:6px; padding:6px 8px;
+           font:13px "Segoe UI",sans-serif; width:230px; outline:none; }
+  input[type=text]:focus, select:focus, textarea:focus { border-color:#00d8ff; }
+  textarea { height:110px; resize:none; }
+  .faixa { display:flex; align-items:center; gap:10px; }
+  input[type=range] { width:170px; accent-color:#00d8ff; }
+  .faixa span { width:38px; text-align:right; font-variant-numeric:tabular-nums; color:#a0f0ff; }
+  .chave { position:relative; width:42px; height:22px; flex:none; }
+  .chave input { opacity:0; width:100%; height:100%; position:absolute; cursor:pointer; z-index:1; }
+  .chave b { position:absolute; inset:0; border-radius:11px; background:#1b3a4d; transition:.2s; }
+  .chave b::after { content:""; position:absolute; left:3px; top:3px; width:16px; height:16px; border-radius:50%; background:#cfe; transition:.2s; }
+  .chave input:checked + b { background:#00a8cc; } .chave input:checked + b::after { left:23px; }
+  footer { border-top:1px solid #10242f; padding:12px 26px; display:flex; gap:10px; align-items:center; }
+  footer #msg { flex:1; color:#6f8c99; font-size:12.5px; }
+  footer button { all:unset; padding:8px 16px; border-radius:8px; cursor:pointer; font-weight:600; }
+  #salvar { background:#0d2a38; color:#00d8ff; } #salvar:hover { background:#123a4d; }
+  #reiniciar { background:#00a8cc; color:#021; } #reiniciar:hover { background:#00c4ee; }
+</style>
+</head>
+<body>
+<nav id="abas"><h1>JARVIS</h1></nav>
+<main>
+  <div id="conteudo"></div>
+  <footer>
+    <span id="msg">As mudanças valem depois de reiniciar o Jarvis.</span>
+    <button id="salvar">Salvar</button>
+    <button id="reiniciar">Salvar e reiniciar</button>
+  </footer>
+</main>
+<script>
+// [chave, rótulo, dica, tipo, opções]; tipos: texto, faixa [min,max,passo], chave, lista [[valor,rótulo]...], linhas
+const ABAS = [
+  ["Geral", "", [
+    ["como_te_chamar", "Como te chamar", "Como o Jarvis se dirige a você.", "texto"],
+    ["cidade", "Cidade", "Para o clima. Vazio = descobre pela internet.", "texto"],
+    ["cerebro_online", "Modelo da IA online", "Modelo da Anthropic usado nas respostas.", "texto"],
+    ["telegram_responder_em_audio", "Telegram: responder áudio com áudio", "Quando você manda áudio, ele responde na voz dele.", "chave"],
+    ["telegram_lembretes", "Telegram: lembretes no celular", "Lembretes vencidos também chegam no Telegram.", "chave"],
+    ["bom_dia", "Bom dia", "Na primeira conversa da manhã, dá um resumo com lembretes, clima e notícias.", "chave"],
+    ["avisos_bateria", "Avisos de bateria", "Carregador desconectado e bateria em 20% e 10%.", "chave"],
+    ["avisos_temperatura", "Avisos de temperatura", "CPU ou GPU quentes demais. Longe do PC, o aviso vai para o Telegram.", "chave"],
+    ["limite_temp_cpu", "Limite da CPU (°C)", "A CPU só é lida com o LibreHardwareMonitor aberto.", "faixa", [70, 100, 1]],
+    ["limite_temp_gpu", "Limite da GPU (°C)", "Só com a placa NVIDIA ligada.", "faixa", [65, 95, 1]],
+    ["rotinas", "Rotinas", "Uma por linha. Ex.: estudo: app Notion; site classroom.google.com; musica lofi; fechar Discord", "linhas"]]],
+  ["Voz", "", [
+    ["voz_elevenlabs", "Voz da ElevenLabs", "ID da voz (vazio = usa a voz da Microsoft).", "texto"],
+    ["voz_online", "Voz reserva (Microsoft)", "Usada se a ElevenLabs falhar.", "lista",
+      [["pt-BR-AntonioNeural","Antonio"],["pt-BR-FranciscaNeural","Francisca"],["pt-BR-ThalitaMultilingualNeural","Thalita"],[null,"Só offline (Piper)"]]],
+    ["velocidade_da_voz", "Velocidade da voz", "Vale para a voz reserva.", "faixa", [0.8, 1.4, 0.05]]]],
+  ["Ouvir", "", [
+    ["microfone", "Microfone", "", "lista", "mics"],
+    ["alto_falante", "Alto-falante", "", "lista", "saidas"],
+    ["sensibilidade_hey_jarvis", "Exigência do \"hey Jarvis\"", "Mais alto = menos alarmes falsos, mas precisa falar mais claro.", "faixa", [0.2, 0.9, 0.05]],
+    ["interromper_falando", "Interromper falando por cima", "Fale enquanto ele fala e ele para para te ouvir.", "chave"],
+    ["sensibilidade_interromper", "Exigência para interromper", "Mais alto = ele corta menos a própria fala por engano.", "faixa", [0.1, 0.9, 0.05]],
+    ["silencio_para_terminar", "Silêncio para terminar (s)", "Quanto tempo calado até ele entender que você acabou.", "faixa", [0.4, 2, 0.1]],
+    ["segundos_de_conversa_aberta", "Conversa aberta (s)", "Tempo para continuar sem dizer \"hey Jarvis\" de novo.", "faixa", [0, 15, 1]],
+    ["usar_gpu_na_fala", "Reconhecimento de voz", "Automático usa a placa de vídeo quando ela está ligada.", "lista", [["auto","Automático"],[false,"Sempre no processador"]]]]],
+  ["HUD", "", [
+    ["hud_notch", "Pílula no topo da tela", "Minimizado, o Jarvis vira uma pílula no topo (desligado: some de vez).", "chave"],
+    ["hud_escala", "Tamanho do HUD", "", "faixa", [1, 2.2, 0.1]],
+    ["hud_posicao", "Posição do HUD", "", "lista", [["centro","Centro"],["superior_esquerdo","Canto superior esquerdo"],
+      ["superior_direito","Canto superior direito"],["inferior_esquerdo","Canto inferior esquerdo"],["inferior_direito","Canto inferior direito"]]],
+    ["hud_atalho", "Atalho mostrar/minimizar", "Ex.: ctrl+shift+h", "texto"]]],
+  ["Jogos", "", [
+    ["modo_jogo_automatico", "Modo jogo automático", "Libera memória quando um jogo abre.", "chave"],
+    ["modo_jogo_tela_cheia", "Tela cheia conta como jogo", "", "chave"],
+    ["overlay_fps", "Overlay de FPS no jogo", "", "chave"],
+    ["jogos", "Lista de jogos", "Um executável por linha.", "linhas"]]] ];
+
+const api = () => window.pywebview && pywebview.api;
+let cfg = {}, listas = {};
+
+function campo([k, rot, dica, tipo, op]) {
+  const v = cfg[k], id = `c-${k}`;
+  let ctl;
+  if (tipo === "texto") ctl = `<input type="text" id="${id}" value="${(v ?? "").toString().replace(/"/g, "&quot;")}">`;
+  else if (tipo === "faixa") ctl = `<div class="faixa"><input type="range" id="${id}" min="${op[0]}" max="${op[1]}" step="${op[2]}" value="${v ?? op[0]}"
+      oninput="this.nextElementSibling.textContent=this.value"><span>${v ?? op[0]}</span></div>`;
+  else if (tipo === "chave") ctl = `<label class="chave"><input type="checkbox" id="${id}" ${v !== false ? "checked" : ""}><b></b></label>`;
+  else if (tipo === "linhas") ctl = `<textarea id="${id}">${(v || []).join("\n")}</textarea>`;
+  else {
+    const ops = typeof op === "string" ? listas[op] : op;
+    ctl = `<select id="${id}">${ops.map(([val, r]) => `<option value='${JSON.stringify(val)}' ${JSON.stringify(val) === JSON.stringify(v ?? null) ? "selected" : ""}>${r}</option>`).join("")}</select>`;
+  }
+  return `<div class="campo"><div><div class="rot">${rot}</div>${dica ? `<div class="dica">${dica}</div>` : ""}</div>${ctl}</div>`;
+}
+function mostrar(i) {
+  const [nome, , campos] = ABAS[i];
+  coletar();
+  document.getElementById("conteudo").innerHTML = `<h2>${nome}</h2>` + campos.map(campo).join("");
+  document.querySelectorAll("nav button").forEach((b, j) => b.classList.toggle("ativo", i === j));
+}
+function coletar() {  // guarda o que está na tela em cfg (troca de aba não perde nada)
+  for (const [, , campos] of ABAS) for (const [k, , , tipo] of campos) {
+    const el = document.getElementById(`c-${k}`);
+    if (!el) continue;
+    if (tipo === "faixa") cfg[k] = Number(el.value);
+    else if (tipo === "chave") cfg[k] = el.checked;
+    else if (tipo === "linhas") cfg[k] = el.value.split("\n").map(s => s.trim()).filter(Boolean);
+    else if (tipo === "lista") cfg[k] = JSON.parse(el.value);
+    else cfg[k] = k === "cidade" || k === "voz_elevenlabs" ? (el.value.trim() || null) : el.value.trim();
+  }
+}
+async function salvar(reiniciar) {
+  coletar();
+  const r = await pywebview.api.salvar(cfg, reiniciar);
+  document.getElementById("msg").textContent = r;
+}
+ABAS.forEach(([nome, ico], i) => {
+  const b = document.createElement("button");
+  b.innerHTML = `<i>${ico}</i>${nome}`;
+  b.onclick = () => mostrar(i);
+  document.getElementById("abas").appendChild(b);
+});
+document.getElementById("salvar").onclick = () => salvar(false);
+document.getElementById("reiniciar").onclick = () => salvar(true);
+async function iniciar() {
+  if (iniciar.feito) return;
+  iniciar.feito = true;
+  const d = await pywebview.api.dados();
+  cfg = d.cfg; listas = { mics: d.mics, saidas: d.saidas };
+  mostrar(0);
+}
+window.addEventListener("pywebviewready", iniciar);
+if (api()) iniciar();
+</script>
+</body>
+</html>

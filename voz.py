@@ -1,0 +1,377 @@
+"""Microfone, "hey Jarvis", fala->texto (Whisper) e texto->fala (Edge TTS online ou Piper offline)."""
+import collections, os, queue, sys, threading, time
+from pathlib import Path
+import numpy as np
+
+TAXA, BLOCO = 16000, 1280  # 80 ms
+
+
+def _dlls_nvidia():
+    if sys.platform != "win32":
+        return
+    for base in map(Path, sys.path):
+        for d in base.glob("nvidia/*/bin"):
+            os.add_dll_directory(str(d))
+            os.environ["PATH"] = str(d) + os.pathsep + os.environ["PATH"]
+
+
+class Ouvido:
+    def __init__(self, cfg, carregar=True):
+        _dlls_nvidia()
+        self.cfg, self.modelo, self.trava, self.na_gpu = cfg, None, threading.Lock(), False
+        if carregar:
+            self.carregar()
+
+    def carregar(self):
+        from faster_whisper import WhisperModel
+        cfg = self.cfg
+        with self.trava:
+            if self.modelo is not None:
+                return
+            self.na_gpu = False
+            # "auto" (ou true): usa a placa se ela estiver ligada agora; false: sempre o processador
+            if cfg.get("usar_gpu_na_fala", "auto") and self._placa_ligada():
+                try:
+                    self.modelo = WhisperModel(cfg["modelo_fala"], device="cuda", compute_type="float16")
+                    self._transcrever(np.zeros(TAXA, np.int16), vad=False)  # aquece e testa a placa
+                    self.na_gpu = True
+                except Exception as e:
+                    print(f"   Placa de vídeo indisponível para a fala ({e}); usando o processador.")
+                    self.modelo = None
+            if self.modelo is None:
+                self.modelo = WhisperModel(cfg["modelo_fala"], device="cpu", compute_type="int8",
+                                           cpu_threads=cfg.get("threads_da_fala", 6))
+            print("   Reconhecimento de voz na", "placa de vídeo." if self.na_gpu else "CPU.")
+
+    @staticmethod
+    def _placa_ligada():
+        try:
+            import ctranslate2
+            return ctranslate2.get_cuda_device_count() > 0
+        except Exception:
+            return False
+
+    def descarregar(self):
+        """Modo jogo: solta o modelo de reconhecimento (~1,5 GB de RAM)."""
+        import gc
+        with self.trava:
+            self.modelo = None
+        gc.collect()
+
+    def transcrever(self, audio, vad=True):
+        self.carregar()
+        try:
+            with self.trava:
+                return self._transcrever(audio, vad)
+        except Exception as e:
+            if not self.na_gpu:
+                raise
+            # a placa foi desligada com o Jarvis aberto: recarrega no processador e tenta de novo
+            print(f"   A placa de vídeo parou de responder ({type(e).__name__}); passando a fala para a CPU.")
+            cfg, self.cfg = self.cfg, dict(self.cfg, usar_gpu_na_fala=False)
+            self.descarregar()
+            self.carregar()
+            self.cfg = cfg  # na próxima recarga (ex.: saída do modo jogo) tenta a placa de novo
+            with self.trava:
+                return self._transcrever(audio, vad)
+
+    def _transcrever(self, audio, vad=True):
+        seg, _ = self.modelo.transcribe(audio.astype(np.float32) / 32768, language="pt", beam_size=3,
+                                        vad_filter=vad, condition_on_previous_text=False,
+                                        hotwords="Jarvis Spotify WhatsApp YouTube Discord Steam Chrome")
+        return " ".join(s.text.strip() for s in seg if s.no_speech_prob < 0.8).strip()
+
+
+_UN = "zero um dois três quatro cinco seis sete oito nove dez onze doze treze quatorze quinze dezesseis dezessete dezoito dezenove".split()
+_DZ = "_ _ vinte trinta quarenta cinquenta sessenta setenta oitenta noventa".split()
+_CT = "_ cento duzentos trezentos quatrocentos quinhentos seiscentos setecentos oitocentos novecentos".split()
+
+
+def _extenso(n):
+    """Número inteiro por extenso em português (até 999.999; acima disso devolve os algarismos)."""
+    if n < 20:
+        return _UN[n]
+    if n < 100:
+        return _DZ[n // 10] + ("" if n % 10 == 0 else " e " + _UN[n % 10])
+    if n < 1000:
+        return "cem" if n == 100 else _CT[n // 100] + ("" if n % 100 == 0 else " e " + _extenso(n % 100))
+    if n < 1_000_000:
+        m, r = divmod(n, 1000)
+        txt = "mil" if m == 1 else _extenso(m) + " mil"
+        return txt if r == 0 else txt + (" e " if r < 100 or r % 100 == 0 else " ") + _extenso(r)
+    return str(n)
+
+
+_CANCELADO = threading.Event()
+_CANCELADO.set()
+
+
+def _para_fala(t):
+    """Escreve do jeito que se fala: as vozes (principalmente as em inglês, como o Brian) leem mal algarismos.
+    19h09 / 19:09 -> dezenove e nove, 25°C -> vinte e cinco graus, 3,5 -> três vírgula cinco."""
+    import re
+    fem = lambda n: _extenso(n).replace("um", "uma").replace("dois", "duas")  # "uma hora", "vinte e duas"
+    hora = lambda m: fem(int(m[1])) + ("" if int(m[2]) == 0 else " e " + _extenso(int(m[2])))
+    t = re.sub(r"\b(\d{1,2})[h:](\d{2})(?:min)?\b", hora, t)
+    t = re.sub(r"\b(\d{1,2})h\b", lambda m: fem(int(m[1])) + (" hora" if int(m[1]) == 1 else " horas"), t)
+    t = re.sub(r"°\s?C\b|º\s?C\b|°|º(?=\s|$)", " graus", t)
+    t = re.sub(r"(\d)\s?%", r"\1 por cento", t)
+    t = re.sub(r"(\d)\s?km/h", r"\1 quilômetros por hora", t)
+    t = re.sub(r"(\d)\s?km\b", r"\1 quilômetros", t)
+    t = re.sub(r"\bR\$\s?(\d[\d.]*)(?:,(\d{2}))?",
+               lambda m: m[1] + " reais" + (f" e {int(m[2])} centavos" if m[2] and int(m[2]) else ""), t)
+    t = re.sub(r"(\d)\.(\d{3})\b", r"\1\2", t)  # 1.500 -> 1500
+    t = re.sub(r"(\d+),(\d+)", lambda m: _extenso(int(m[1])) + " vírgula " + " ".join(_extenso(int(c)) for c in m[2]), t)
+    t = re.sub(r"\d+", lambda m: _extenso(int(m[0])), t)
+    return re.sub(r"  +", " ", t)
+
+
+class Boca:
+    """Texto->fala. Usa a voz neural online da Microsoft (Edge TTS) se "voz_online" estiver no config;
+    sem internet, cai sozinha para o Piper (offline). Enquanto uma frase toca, a próxima já é preparada."""
+
+    def __init__(self, cfg, pasta):
+        import sounddevice as sd
+        self.sd, self.saida, self.pasta = sd, cfg["alto_falante"], Path(pasta)
+        self.velocidade = cfg["velocidade_da_voz"]
+        self.voz_online = cfg.get("voz_online")
+        self.offline_ate, self.piper = 0.0, None
+        # ElevenLabs (opcional): voz principal se houver chave e voz escolhida; o Antonio fica de reserva
+        chave = Path(pasta) / "chave_elevenlabs.txt"
+        self.eleven_voz = cfg.get("voz_elevenlabs")
+        self.eleven_chave = chave.read_text(encoding="utf-8").strip() if chave.exists() and self.eleven_voz else None
+        self.eleven_ate = 0.0
+        if not self.voz_online:
+            self._carregar_piper()
+        self.textos, self.audios = queue.Queue(), queue.Queue()
+        self.pendentes, self.trava = 0, threading.Lock()
+        self.nome_ate = 0.0  # até quando o alto-falante está dizendo "Jarvis" (o microfone não pode achar que é o usuário)
+        self.cortado = 0.0   # calar(): tudo o que foi pedido até este instante é descartado
+        self.tocando = None  # frase (como foi escrita) que está saindo no alto-falante agora; a apresentação acompanha
+        self.niveis = collections.deque(maxlen=60)  # (instante, volume) do que foi tocado: separa o eco da voz do usuário
+        threading.Thread(target=self._sintetizar, daemon=True).start()
+        threading.Thread(target=self._tocar, daemon=True).start()
+
+    def falar(self, texto, cancelar):
+        print("JARVIS:", texto)
+        original, texto = texto, _para_fala(texto)
+        with self.trava:
+            self.pendentes += 1
+        self.textos.put((texto, cancelar, time.time(), original))
+
+    def calar(self):
+        """Para de falar agora e descarta as frases que já estavam na fila."""
+        self.cortado = time.time()
+
+    def nivel_saida(self, janela=0.6):
+        """Volume mais alto tocado nos últimos `janela` s (o eco chega ao microfone com atraso)."""
+        agora = time.time()
+        return max((v for t, v in list(self.niveis) if agora - t < janela), default=0.0)
+
+    def ocupada(self):
+        return self.pendentes > 0
+
+    def _terminou(self):
+        with self.trava:
+            self.pendentes -= 1
+
+    def esperar(self, limite=20):
+        fim = time.time() + limite
+        while self.ocupada() and time.time() < fim:
+            time.sleep(0.1)
+
+    def descarregar(self):
+        """Modo jogo: solta a voz offline, se ela estiver carregada (a online não ocupa RAM)."""
+        if self.voz_online:
+            self.piper = None
+
+    # ---------- texto -> áudio ----------
+    def _carregar_piper(self):
+        if self.piper is None:
+            from piper import PiperVoice, SynthesisConfig
+            self.piper = (PiperVoice.load(str(self.pasta / "vozes" / "pt_BR-faber-medium.onnx")),
+                          SynthesisConfig(length_scale=1 / self.velocidade))
+        return self.piper
+
+    def _por_piper(self, texto):
+        voz, ajuste = self._carregar_piper()
+        pedacos = list(voz.synthesize(texto, ajuste))
+        if not pedacos:
+            return np.zeros(0, np.int16), 22050
+        return np.concatenate([p.audio_int16_array for p in pedacos]), pedacos[0].sample_rate
+
+    def _por_edge(self, texto):
+        import asyncio, edge_tts, miniaudio
+        taxa = f"{round((self.velocidade - 1) * 100):+d}%"
+
+        async def baixar():
+            mp3 = bytearray()
+            async for c in edge_tts.Communicate(texto, self.voz_online, rate=taxa).stream():
+                if c["type"] == "audio":
+                    mp3 += c["data"]
+            return bytes(mp3)
+
+        mp3 = asyncio.run(asyncio.wait_for(baixar(), 12))  # o serviço às vezes leva 3–5 s; 12 s só estoura se a rede caiu
+        d = miniaudio.decode(mp3, output_format=miniaudio.SampleFormat.SIGNED16, nchannels=1, sample_rate=24000)
+        return np.array(d.samples, dtype=np.int16), 24000
+
+    def _por_eleven(self, texto):
+        import json, urllib.request, miniaudio
+        req = urllib.request.Request(
+            f"https://api.elevenlabs.io/v1/text-to-speech/{self.eleven_voz}?output_format=mp3_44100_128",
+            # language_code: sem ele, frases curtas ("Pronto.") às vezes saem com sotaque de outro idioma
+            data=json.dumps({"text": texto, "model_id": "eleven_flash_v2_5", "language_code": "pt"}).encode(),
+            headers={"xi-api-key": self.eleven_chave, "Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=10) as r:
+            mp3 = r.read()
+        d = miniaudio.decode(mp3, output_format=miniaudio.SampleFormat.SIGNED16, nchannels=1, sample_rate=24000)
+        return np.array(d.samples, dtype=np.int16), 24000
+
+    def _sintetizar(self):
+        while True:
+            texto, cancelar, quando, original = self.textos.get()
+            if quando <= self.cortado:
+                cancelar = _CANCELADO
+            self.audios.put((self._gerar(texto, cancelar), cancelar, quando, original))
+
+    def gerar(self, texto):
+        """Áudio (int16, taxa) de um texto, sem tocar: usado nas respostas em áudio do Telegram."""
+        return self._gerar(_para_fala(texto), threading.Event())
+
+    def _gerar(self, texto, cancelar):
+        """ElevenLabs -> voz da Microsoft -> Piper offline, o primeiro que funcionar."""
+        import urllib.error
+        audio = None
+        if not cancelar.is_set() and self.eleven_chave and time.time() > self.eleven_ate:
+            try:
+                audio = self._por_eleven(texto)
+            except Exception as e:
+                # sem crédito / chave recusada / limite: 30 min no Antonio; falha de rede: 2 min
+                cota = isinstance(e, urllib.error.HTTPError) and e.code in (401, 402, 429)
+                print(f"   ElevenLabs indisponível ({getattr(e, 'code', type(e).__name__)}); "
+                      f"usando o Antonio por {30 if cota else 2} min.")
+                self.eleven_ate = time.time() + (1800 if cota else 120)
+        if audio is None and not cancelar.is_set():
+            if self.voz_online and time.time() > self.offline_ate:
+                for tentativa in (1, 2):  # falhas soltas são comuns: tenta de novo antes de desistir
+                    try:
+                        audio = self._por_edge(texto)
+                        break
+                    except Exception as e:
+                        erro = type(e).__name__
+                        if isinstance(e, TimeoutError):  # já esperou 12 s: não dobra a espera
+                            break
+                if audio is None:
+                    print(f"   Voz online indisponível ({erro}); usando a voz offline por 20 s.")
+                    self.offline_ate = time.time() + 20
+            if audio is None:
+                try:
+                    audio = self._por_piper(texto)
+                except Exception as e:
+                    print("   Erro na voz:", e)
+        return audio
+
+    # ---------- áudio -> alto-falante ----------
+    def _tocar(self):
+        while True:
+            audio, cancelar, quando, original = self.audios.get()
+            try:
+                if audio is not None and len(audio[0]) and not cancelar.is_set() and quando > self.cortado:
+                    dados, taxa = audio
+                    self.tocando = original
+                    if "jarvis" in original.lower():  # duração da frase + folga do buffer de áudio e do eco
+                        self.nome_ate = time.time() + len(dados) / taxa + 1.2
+                    passo = taxa // 20
+                    # latency="high": buffer maior, não picota quando a CPU/placa está ocupada
+                    with self.sd.OutputStream(samplerate=taxa, channels=1, dtype="int16", device=self.saida,
+                                              latency="high") as s:
+                        for i in range(0, len(dados), passo):
+                            if cancelar.is_set() or quando <= self.cortado:
+                                s.abort()
+                                break
+                            pedaco = dados[i:i + passo]
+                            self.niveis.append((time.time(), float(np.sqrt(np.mean(pedaco.astype(np.float32) ** 2)))))
+                            s.write(pedaco.reshape(-1, 1))
+            except Exception as e:
+                print("   Erro no áudio:", e)
+            finally:
+                self.tocando = None
+                self._terminou()
+
+    def bipe(self, freq=880):
+        t = np.arange(int(24000 * 0.12)) / 24000
+        onda = np.sin(2 * np.pi * freq * t) * np.hanning(len(t)) * 0.25
+        try:
+            self.sd.play(onda.astype(np.float32), 24000, device=self.saida)
+        except Exception as e:
+            print("   Erro no bipe:", e)
+
+
+class Gravador:
+    """Junta os blocos de uma fala e avisa quando ela terminou (função pura, fácil de testar)."""
+    def __init__(self, silencio, espera):
+        self.silencio, self.espera = silencio, espera
+        self.antes = collections.deque(maxlen=6)
+        self.blocos, self.quieto, self.total, self.voz = [], 0.0, 0.0, 0
+
+    def por(self, bloco, prob):
+        dt = len(bloco) / TAXA
+        self.total += dt
+        fala = prob > 0.5
+        self.quieto = 0.0 if fala else self.quieto + dt
+        if not self.blocos:
+            self.antes.append(bloco)
+            self.voz = self.voz + 1 if fala else 0
+            if self.voz >= 2:
+                self.blocos = list(self.antes)
+            return "nada" if not self.blocos and self.total >= self.espera else None
+        self.blocos.append(bloco)
+        return "pronto" if self.quieto >= self.silencio or self.total > 30 else None
+
+    def audio(self):
+        return np.concatenate(self.blocos)
+
+
+class Interrupcao:
+    """Percebe o usuário falando por cima do Jarvis. O microfone também capta a voz dele pelo alto-falante (eco),
+    mas o eco acompanha o volume do que está tocando; a voz do usuário não. Compara microfone / saída com o
+    normal dos últimos ~3 s e só dispara com fala (VAD) bem acima disso por `blocos` seguidos (4 = 320 ms)."""
+
+    def __init__(self, fator=3.0, blocos=4):
+        self.fator, self.blocos = fator, blocos
+        self.razoes = collections.deque(maxlen=40)
+        self.recentes = collections.deque(maxlen=6)  # começo da fala do usuário, para não perder a primeira palavra
+        self.seguidos = 0
+
+    def por(self, bloco, prob, saida):
+        self.recentes.append(bloco)
+        mic = float(np.sqrt(np.mean(bloco.astype(np.float32) ** 2)))
+        r = mic / (saida + 300)
+        base = float(np.median(self.razoes)) if len(self.razoes) >= 10 else None
+        alto = base is not None and prob > 0.6 and mic > 300 and r > self.fator * max(base, 0.02)
+        self.seguidos = self.seguidos + 1 if alto else 0
+        if not alto:
+            self.razoes.append(r)
+        if self.seguidos >= self.blocos:
+            self.seguidos = 0
+            return True
+        return False
+
+
+class Vigia:
+    def __init__(self):
+        from openwakeword.model import Model
+        from openwakeword.vad import VAD
+        self.oww = Model(wakeword_models=["hey_jarvis"], inference_framework="onnx")
+        self.vad, self.mudo_ate = VAD(), 0
+
+    def acordou(self, bloco, limite):
+        nota = max(self.oww.predict(bloco).values())
+        if nota < limite or time.time() < self.mudo_ate:
+            return False
+        self.mudo_ate = time.time() + 2
+        self.oww.reset()
+        return True
+
+    def voz(self, bloco):
+        return float(self.vad.predict(bloco, 640))
