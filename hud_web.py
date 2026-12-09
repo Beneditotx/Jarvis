@@ -39,20 +39,12 @@ FRASES = {  # botões da roda que viram um pedido para a IA, como se fossem fala
     "noticias": "Quais são as principais notícias de hoje?", "lembretes": "Quais são os meus lembretes?",
     "jogo": "Ative o modo jogo."}
 FUNDO = "#050d14"
-# overlay de jogo estilo RivaTuner (caixa escura levemente translúcida, sem fundo transparente)
-OVERLAY = """<!DOCTYPE html><html><head><meta charset="utf-8"><style>
-html,body{margin:0;background:#050d14;overflow:hidden;font:600 15px Bahnschrift,'Segoe UI',sans-serif;color:#e1f5ff}
-#o{padding:6px 10px;line-height:1.35} b{color:#00d8ff;font-weight:600;display:inline-block;width:44px}
-.g{font-size:22px;color:#fff} .c{color:#8aa}
-</style></head><body><div id="o"></div><script>
-function f(v,d){return v==null?'--':v.toFixed(d||0)}
-function atualizar(p){const d=p.d||{},q=p.fps,g=d.gpu;document.getElementById('o').innerHTML=
-`<b>FPS</b><span class="g">${q?f(q.fps):'--'}</span> <span class="c">${q?f(q.ms,1)+' ms · 1% '+f(q.low1):(p.erro||'')}</span><br>`+
-`<b>CPU</b>${f(d.cpu)}% <span class="c">${d.cpu_temp!=null?f(d.cpu_temp)+'°C':''} ${d.cpu_watts?f(d.cpu_watts)+' W':''}</span><br>`+
-`<b>GPU</b>${g?f(g.uso)+'% <span class="c">'+f(g.temp)+'°C · '+f(g.vram,1)+' GB</span>':'<span class="c">desligada</span>'}<br>`+
-`<b>RAM</b>${f(d.ram_pct)}% <span class="c">${f(d.ram,1)} GB</span>`}
-</script></body></html>"""
+OVERLAY_W, OVERLAY_H = 280, 172  # hud_overlay.html (overlay do jogo)
 u32, gdi = ctypes.windll.user32, ctypes.windll.gdi32
+u32.MonitorFromWindow.restype = u32.MonitorFromPoint.restype = ctypes.c_void_p  # HMONITOR (64 bits)
+u32.MonitorFromWindow.argtypes = [wt.HWND, wt.DWORD]
+u32.MonitorFromPoint.argtypes = [wt.POINT, wt.DWORD]
+u32.GetMonitorInfoW.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
 ICONE = PASTA / "jarvis.ico"
 ATIVOS = {"ouvindo", "pensando", "falando", "carregando", "iniciando"}  # estados que trazem o HUD à frente
 TITULO_NOTCH, TITULO_AJ = "Jarvis Notch", "Ajustes do Jarvis"
@@ -268,9 +260,11 @@ class HUD(hud.HUD):
         self.janela = webview.create_window(TITULO, url=HTML.as_uri(), x=x, y=y, width=largura, height=altura,
                                             frameless=True, on_top=True, easy_drag=False, focus=False, shadow=False,
                                             background_color=FUNDO, hidden=True, js_api=_Api(self))
-        self.overlay = webview.create_window(TITULO_FPS, html=OVERLAY, x=8, y=8, width=round(300 * k),
-                                             height=round(112 * k), frameless=True, on_top=True, easy_drag=False,
-                                             focus=False, shadow=False, background_color=FUNDO, hidden=True)
+        ow, oh = round(OVERLAY_W * k), round(OVERLAY_H * k)
+        self.overlay = webview.create_window(TITULO_FPS, url=(PASTA / "hud_overlay.html").as_uri(), x=12, y=12,
+                                             width=ow, height=oh, frameless=True, on_top=True, easy_drag=False,
+                                             focus=False, shadow=False, background_color="#04080d", hidden=True,
+                                             min_size=(50, 20))
         nw, nh, nx = round(NOTCH_W * k), round(NOTCH_H * k), lw // 2 - round(NOTCH_W * k / 2)
         self.notch = webview.create_window(TITULO_NOTCH, url=(PASTA / "hud_notch.html").as_uri(), x=nx, y=0,
                                            width=nw, height=nh, frameless=True, on_top=True, easy_drag=False,
@@ -292,11 +286,15 @@ class HUD(hud.HUD):
             u32.SetWindowPos(self.hwnd, 0, x, y, largura, altura, 0x0010 | 0x0004)  # NOACTIVATE | NOZORDER
         if self.hwnd_notch:
             u32.SetWindowPos(self.hwnd_notch, 0, nx, 0, nw, nh, 0x0010 | 0x0004)
+        if self.hwnd_fps:  # tamanho exato e cantos arredondados (o recorte acompanha o raio do CSS)
+            u32.SetWindowPos(self.hwnd_fps, 0, 12, 12, ow, oh, 0x0010 | 0x0004)
+            u32.SetWindowRgn(self.hwnd_fps, gdi.CreateRoundRectRgn(0, 0, ow + 1, oh + 1, round(28 * k), round(28 * k)), True)
         self._forma(False, False)
         self._notch(False)
         self.visivel, notch_visivel = False, False
         self._bandeja()
         from fps import FPS
+        from modo_jogo import tela_cheia
         self.fps, no_jogo = FPS(), False
         while True:
             self._atender_pedidos()
@@ -310,8 +308,9 @@ class HUD(hud.HUD):
                 if self.visivel:
                     self._mostrar(self.janela, TITULO, False)
             no_jogo = bool(jogo)
-            if self.usar_notch and notch_visivel == no_jogo:
-                notch_visivel = not no_jogo
+            esconder = no_jogo or tela_cheia() or self._ocupa_tela()  # tela cheia ou janela sem bordas
+            if self.usar_notch and notch_visivel == esconder:
+                notch_visivel = not esconder
                 self._mostrar(self.notch, TITULO_NOTCH, False) if notch_visivel else self.notch.hide()
             if notch_visivel:
                 aberto = self.estado in ATIVOS or self._mouse_notch
@@ -436,7 +435,32 @@ class HUD(hud.HUD):
             return None
         if nome in ("explorer.exe", "python.exe", "pythonw.exe"):
             return None
-        return pid.value if nome in self.jogos or tela_cheia() else None
+        return pid.value if nome in self.jogos or tela_cheia() or self._ocupa_tela() else None
+
+    @staticmethod
+    def _ocupa_tela():
+        """True se a janela da frente cobre o monitor principal inteiro (tela cheia ou sem bordas).
+        Janela maximizada normal não conta: deixa a barra de tarefas de fora e tem barra de título."""
+        h = u32.GetForegroundWindow()
+        if not h:
+            return False
+        classe = ctypes.create_unicode_buffer(64)
+        u32.GetClassNameW(h, classe, 64)
+        if classe.value in ("Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd"):
+            return False
+        pid = wt.DWORD()
+        u32.GetWindowThreadProcessId(h, ctypes.byref(pid))
+        if pid.value == os.getpid() or u32.IsZoomed(h) or (u32.GetWindowLongW(h, -16) & 0x00C00000) == 0x00C00000:
+            # próprio Jarvis, janela maximizada (com a barra de tarefas escondida ela cobre a tela) ou com barra de título
+            return False
+        mon = u32.MonitorFromWindow(h, 0)  # 0 = nenhum se a janela não estiver em monitor algum
+        if not mon or mon != u32.MonitorFromPoint(wt.POINT(0, 0), 1):  # a pílula fica no monitor principal
+            return False
+        info = (ctypes.c_long * 10)(40)  # MONITORINFO: cbSize, rcMonitor(4), rcWork(4), dwFlags
+        u32.GetMonitorInfoW(mon, info)
+        r = wt.RECT()
+        u32.GetWindowRect(h, ctypes.byref(r))
+        return r.left <= info[1] and r.top <= info[2] and r.right >= info[3] and r.bottom >= info[4]
 
 
 def rodar_janelas(thread_voz):

@@ -58,7 +58,13 @@ class CerebroClaude(Cerebro):
         pos = [i for i, m in enumerate(self.hist) if m["role"] == "user" and isinstance(m["content"], str)]
         if len(pos) > 6:
             self.hist = self.hist[pos[-6]:]
-        for m in self.hist:  # prints antigos saem do histórico: cada um custaria ~1500 tokens por pedido
+        for m in self.hist:
+            # o raciocínio só vale dentro do pedido em que nasceu; depois de cortar o histórico a API o recusa
+            # ("bound to a different conversation") e o Jarvis caía para a IA local
+            if m["role"] == "assistant" and isinstance(m["content"], list):
+                m["content"] = [b for b in m["content"]
+                                if getattr(b, "type", None) not in ("thinking", "redacted_thinking")] or "Certo."
+            # prints antigos saem do histórico: cada um custaria ~1500 tokens por pedido
             if m["role"] == "user" and isinstance(m["content"], list):
                 for b in m["content"]:
                     if b.get("type") == "tool_result" and isinstance(b.get("content"), list):
@@ -81,11 +87,13 @@ class CerebroClaude(Cerebro):
                 self.hist += [{"role": "user", "content": fala}, {"role": "assistant", "content": pend}]
                 dizer(pend)
                 return True
+            self._aparar_hist()  # pedidos que terminaram por confirmação, recusa ou cancelamento não passaram por ele
+            sistema = self._sistema()  # o mesmo texto no pedido inteiro (memorizar no meio não o troca)
             inicio = len(self.hist)
             self.hist.append({"role": "user", "content": self._com_hora(fala)})
             try:
                 for _ in range(5):
-                    msg = self._gerar_claude(cancelar, dizer)
+                    msg = self._gerar_claude(cancelar, dizer, sistema)
                     if msg is None:  # cancelado no meio
                         return True
                     self.hist.append({"role": "assistant", "content": msg.content})
@@ -126,12 +134,12 @@ class CerebroClaude(Cerebro):
                 print(f"   Claude falhou ({type(e).__name__}: {getattr(e, 'message', e)}); usando a IA local.")
                 return bool(falou)
 
-    def _gerar_claude(self, cancelar, dizer):
+    def _gerar_claude(self, cancelar, dizer, sistema):
         buf = ""
         # shortcut: sem eager_input_streaming; as entradas das ferramentas são poucas palavras, chegam de uma vez
         with self.claude.messages.stream(
                 model=self.modelo, max_tokens=2048, tools=FERRAMENTAS, messages=self.hist,
-                system=[{"type": "text", "text": self._sistema(), "cache_control": {"type": "ephemeral"}}],
+                system=[{"type": "text", "text": sistema, "cache_control": {"type": "ephemeral"}}],
                 output_config={"effort": "low"}) as fluxo:  # low: respostas rápidas e curtas
             for t in fluxo.text_stream:
                 if cancelar.is_set():
