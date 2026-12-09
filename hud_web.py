@@ -176,9 +176,28 @@ class HUD(hud.HUD):
                                             fullscreen=True, on_top=True, frameless=True, background_color="#02060a",
                                             js_api=api)
         self._apres.events.closed += self._fechar_apres  # Esc, duplo clique, Alt+F4 ou fim
+        self._apres.events.shown += self._prender_mouse
+
+    def _prender_mouse(self):
+        """Leva o mouse para o meio da apresentação e o prende lá: o CSS (cursor:none) o esconde.
+        Sem isso o ponteiro fica visível até mexer, ou em outro monitor."""
+        time.sleep(0.3)  # espera a janela ir para tela cheia
+        h = u32.FindWindowW(None, "Jarvis - Apresentação")
+        if not h or not getattr(self, "_apres", None):
+            return
+        p, r = wt.POINT(), wt.RECT()
+        u32.GetCursorPos(ctypes.byref(p))
+        self._mouse_antes = (p.x, p.y)
+        u32.GetWindowRect(h, ctypes.byref(r))
+        u32.SetCursorPos((r.left + r.right) // 2, r.bottom - 2)
+        u32.ClipCursor(ctypes.byref(r))
 
     def _fechar_apres(self):
         janela, self._apres = getattr(self, "_apres", None), None
+        u32.ClipCursor(None)  # solta o mouse e devolve onde estava
+        if getattr(self, "_mouse_antes", None):
+            u32.SetCursorPos(*self._mouse_antes)
+            self._mouse_antes = None
         if not janela:
             return
         boca = getattr(self, "boca", None)
@@ -208,6 +227,7 @@ class HUD(hud.HUD):
 
     def _sair(self, reiniciar=False):
         import subprocess, sys
+        u32.ClipCursor(None)  # se sair no meio da apresentação, o mouse não fica preso
         try:
             self.fps.parar()
             self.icone.Visible = False

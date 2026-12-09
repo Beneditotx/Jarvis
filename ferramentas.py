@@ -282,14 +282,15 @@ class Ferramentas:
         s = self.cfg.get("como_te_chamar", "senhor")
         # a tela troca de assunto no ritmo destas frases; por isso o texto é fixo
         return ("DIZER: "  # o cérebro fala este texto direto, sem a IA resumir
-                f"Permita que eu me apresente, {s}. Eu sou o Jarvis, seu assistente pessoal de voz, "
+                f"Permita que eu me apresente, {s}. Eu sou o Jarvis, seu assistente pessoal, "
                 "rodando aqui mesmo no seu computador. "
-                "Abro e fecho programas, toco suas músicas, controlo o volume e digito por você. "
-                "Pesquiso na internet e trago as notícias e o clima de agora. "
-                "Crio lembretes, alarmes e notas, e leio suas notificações e o que aparece na tela. "
-                "Envio mensagens no WhatsApp, sempre com a sua confirmação. "
-                "Monitoro o computador e, quando você joga, entro em modo jogo para liberar memória. "
-                "É só dizer hey Jarvis. Às suas ordens.")
+                "Todos os sistemas estão online. "
+                "Assumo o controle do computador: abro programas, toco suas músicas, ajusto o volume e digito por você. "
+                "Pesquiso na internet e trago as notícias e o clima em tempo real. "
+                "Cuido dos seus lembretes, alarmes, notas e rotinas, e consigo ver o que está na sua tela. "
+                "Envio mensagens no WhatsApp com a sua autorização, e atendo você pelo Telegram, de onde estiver. "
+                "Monitoro o hardware e, quando você joga, entro em modo jogo e mostro o desempenho em tempo real. "
+                "Basta dizer hey Jarvis. Às suas ordens.")
 
     def sensores_detalhados(self):
         return self.sensores.resumo_sensores()

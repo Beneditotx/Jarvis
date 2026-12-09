@@ -4,184 +4,287 @@
 <meta charset="utf-8">
 <title>Jarvis</title>
 <style>
-  :root { --ciano:#00d8ff; --claro:#a0f0ff; --fundo:#02060a; }
-  * { box-sizing:border-box; margin:0; padding:0; }
-  html, body { width:100%; height:100%; background:var(--fundo); color:#e6f8ff; overflow:hidden; cursor:none;
+  /* Apresentação: sequência de inicialização de um HUD holográfico, depois os módulos, no ritmo da fala. */
+  :root { --c:#3ad7ff; --c2:#9feeff; --branco:#eafcff; --ambar:#ffb347; --fundo:#010509; --fino:rgba(58,215,255,.32); }
+  * { box-sizing:border-box; margin:0; padding:0; cursor:none !important; }
+  html, body { width:100%; height:100%; background:var(--fundo); color:var(--branco); overflow:hidden; user-select:none;
                font-family:"Bahnschrift","Segoe UI",sans-serif; }
+  .mono { font-family:"Cascadia Mono","Consolas",monospace; }
   canvas { position:fixed; inset:0; }
-  .grade { position:fixed; inset:-50%; background-image:linear-gradient(rgba(0,216,255,.06) 1px, transparent 1px),
-           linear-gradient(90deg, rgba(0,216,255,.06) 1px, transparent 1px); background-size:60px 60px;
-           transform:perspective(600px) rotateX(62deg) translateY(10%); animation:andar 6s linear infinite;
-           mask-image:radial-gradient(ellipse at 50% 40%, #000 20%, transparent 70%); }
-  @keyframes andar { to { background-position:0 60px, 0 0; } }
-  .vinheta { position:fixed; inset:0; background:radial-gradient(ellipse at center, transparent 40%, rgba(0,0,0,.85)); pointer-events:none; }
+  .vinheta { position:fixed; inset:0; pointer-events:none;
+             background:radial-gradient(ellipse at center, transparent 35%, rgba(0,0,0,.9)),
+                        repeating-linear-gradient(0deg, rgba(58,215,255,.025) 0 1px, transparent 1px 3px); }
+  .varre { position:fixed; left:0; right:0; height:22vh; top:-22vh; pointer-events:none;
+           background:linear-gradient(180deg, transparent, rgba(58,215,255,.05), transparent); animation:varrer 6s linear infinite; }
+  @keyframes varrer { to { transform:translateY(130vh); } }
+  @keyframes piscar { 0%,100% { opacity:1 } 8% { opacity:.2 } 12% { opacity:1 } 18% { opacity:.5 } 22% { opacity:1 } }
+  @keyframes surgir { from { opacity:0; transform:scale(.7) rotate(-20deg); } to { opacity:1; transform:none; } }
 
-  /* orbe */
-  #orbe { position:fixed; left:50%; top:50%; width:340px; height:340px; transform:translate(-50%,-50%) scale(0);
-          transition:all 1.4s cubic-bezier(.2,.9,.2,1); color:var(--ciano);
-          filter:drop-shadow(0 0 12px var(--ciano)) drop-shadow(0 0 40px rgba(0,216,255,.5)); }
-  body.ini #orbe { transform:translate(-50%,-50%) scale(1); }
-  body.lado #orbe { left:22%; transform:translate(-50%,-50%) scale(.82); }
-  body.fim #orbe { left:50%; transform:translate(-50%,-62%) scale(.9); }
-  #orbe svg { width:100%; height:100%; overflow:visible; }
-  .g { transform-origin:50px 50px; animation:girar 14s linear infinite; }
-  .g.r { animation-duration:7s; animation-direction:reverse; } .g.m { animation-duration:3.5s; }
+  /* moldura da tela */
+  .canto { position:fixed; width:6vmin; height:6vmin; border:0 solid var(--c); opacity:0; transition:opacity .6s; }
+  body.ligado .canto { opacity:.7; }
+  .k1 { left:2.5vmin; top:2.5vmin; border-left-width:2px; border-top-width:2px; }
+  .k2 { right:2.5vmin; top:2.5vmin; border-right-width:2px; border-top-width:2px; }
+  .k3 { left:2.5vmin; bottom:2.5vmin; border-left-width:2px; border-bottom-width:2px; }
+  .k4 { right:2.5vmin; bottom:2.5vmin; border-right-width:2px; border-bottom-width:2px; }
+
+  /* reator central */
+  #reator { position:fixed; left:50%; top:50%; width:82vmin; height:82vmin; transform:translate(-50%,-50%) scale(.001);
+            transition:transform 1.6s cubic-bezier(.2,.9,.2,1), left 1.2s cubic-bezier(.6,0,.2,1); color:var(--c); }
+  body.ligado #reator { transform:translate(-50%,-50%) scale(1); }
+  body.modulos #reator { left:27%; transform:translate(-50%,-50%) scale(.72); }
+  body.fim #reator { left:50%; transform:translate(-50%,-58%) scale(.78); }
+  #reator svg { width:100%; height:100%; overflow:visible; filter:drop-shadow(0 0 6px rgba(58,215,255,.55)); }
+  .anel { opacity:0; transform-origin:0 0; }
+  body.ligado .anel { animation:surgir .9s cubic-bezier(.2,.9,.2,1) forwards; }
+  .gira { transform-origin:0 0; animation:girar 40s linear infinite; }
+  .gira.r { animation-direction:reverse; } .gira.v { animation-duration:16s; } .gira.vv { animation-duration:7s; }
+  body.fim .gira { animation-duration:5s; }
   @keyframes girar { to { transform:rotate(360deg); } }
-  .nucleo { transform-origin:50px 50px; animation:pulso 1.6s ease-in-out infinite; }
-  @keyframes pulso { 50% { transform:scale(1.12); opacity:.75; } }
+  #nome { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; pointer-events:none;
+          opacity:0; transition:opacity 1s .6s; }
+  body.ligado #nome { opacity:1; }
+  #nome b { font-size:3.9vmin; font-weight:600; letter-spacing:.7vmin; padding-left:.7vmin; text-shadow:0 0 2vmin var(--c); }
+  #nome span { margin-top:1vmin; font-size:1.1vmin; letter-spacing:.3vmin; color:var(--c2); opacity:.85; }
+  #nome i { margin-top:1.6vmin; font-style:normal; font-size:1.1vmin; letter-spacing:.3vmin; color:var(--ambar); transition:color .6s; }
+  body.online #nome i { color:var(--c); }
 
-  /* abertura */
-  #abre { position:fixed; left:0; right:0; top:calc(50% + 200px); text-align:center; opacity:0; transition:opacity .8s; }
-  body.ini #abre { opacity:1; } body.lado #abre, body.fim #abre { opacity:0; }
-  #titulo { font-size:64px; letter-spacing:22px; font-weight:600; text-shadow:0 0 24px rgba(0,216,255,.8); min-height:78px; padding-left:22px; }
-  #sub { margin-top:10px; font-size:18px; letter-spacing:8px; color:var(--claro); opacity:.8; }
+  /* registro de inicialização (esquerda) e leituras (direita) */
+  #log { position:fixed; left:5vmin; top:7vmin; width:46vmin; font-size:1.45vmin; line-height:2.5vmin; color:var(--c2);
+         opacity:1; transition:opacity .8s; }
+  #log .ok { color:var(--c); float:right; } #log .t { color:#4f7584; }
+  #leit { position:fixed; right:5vmin; top:7vmin; text-align:right; opacity:0; transition:opacity .8s .4s; }
+  body.ligado #leit { opacity:1; }
+  #hora { font-size:6vmin; font-weight:300; letter-spacing:.3vmin; text-shadow:0 0 2vmin rgba(58,215,255,.6); font-variant-numeric:tabular-nums; }
+  #data { font-size:1.4vmin; letter-spacing:.45vmin; color:#7fa6b5; text-transform:uppercase; }
+  #leit .dados { margin-top:2vmin; font-size:1.3vmin; line-height:2.3vmin; color:#7fa6b5; }
+  #leit .dados b { color:var(--c); font-weight:400; }
+  body.modulos #log, body.fim #log { opacity:0; }
 
-  /* slides de recursos */
-  .slide { position:fixed; left:40%; right:6%; top:50%; transform:translateY(-50%); opacity:0; pointer-events:none; transition:opacity .5s; }
-  .slide.ativo { opacity:1; }
-  .slide .num { font-size:14px; letter-spacing:6px; color:var(--ciano); opacity:0; transform:translateY(20px); transition:all .6s; }
-  .slide h2 { font-size:56px; font-weight:600; letter-spacing:2px; margin:10px 0 14px; opacity:0; transform:translateX(-40px);
-              transition:all .8s cubic-bezier(.2,.9,.2,1) .1s; }
-  .slide h2 b { color:var(--ciano); font-weight:600; text-shadow:0 0 20px rgba(0,216,255,.7); }
-  .slide p { font-size:21px; color:#a9c7d4; max-width:760px; line-height:1.5; opacity:0; transition:opacity .8s .3s; }
-  .cards { display:flex; flex-wrap:wrap; gap:16px; margin-top:34px; }
-  .card { flex:1 1 0; min-width:170px; max-width:260px; padding:20px 20px 18px; border-radius:16px; position:relative; overflow:hidden;
-          background:linear-gradient(150deg, rgba(10,40,58,.75), rgba(4,14,22,.75)); border:1px solid rgba(0,216,255,.25);
-          box-shadow:0 0 30px rgba(0,216,255,.08), inset 0 0 30px rgba(0,216,255,.04);
-          opacity:0; transform:translateY(40px) scale(.95); transition:all .7s cubic-bezier(.2,.9,.2,1); }
-  .card::after { content:""; position:absolute; inset:0; background:linear-gradient(110deg, transparent 30%, rgba(160,240,255,.12) 50%, transparent 70%);
-                 transform:translateX(-100%); }
-  .slide.ativo .card::after { animation:brilho 2.4s ease-in-out 1s; }
-  @keyframes brilho { to { transform:translateX(100%); } }
-  .card i { font:normal 30px "Segoe Fluent Icons","Segoe MDL2 Assets"; color:var(--ciano); text-shadow:0 0 14px var(--ciano); }
-  .card div { margin-top:12px; font-size:17px; font-weight:600; }
-  .card span { display:block; margin-top:4px; font-size:13.5px; color:#86a8b6; font-family:"Segoe UI",sans-serif; line-height:1.35; }
-  .slide.ativo .num { opacity:1; transform:none; }
-  .slide.ativo h2 { opacity:1; transform:none; }
-  .slide.ativo p { opacity:1; }
-  .slide.ativo .card { opacity:1; transform:none; }
+  /* módulo (direita) */
+  #ligacao { position:fixed; inset:0; width:100%; height:100%; pointer-events:none; }
+  #ligacao path { fill:none; stroke:var(--c); stroke-width:1.2; stroke-dasharray:1; stroke-dashoffset:1; opacity:.8;
+                  filter:drop-shadow(0 0 4px var(--c)); }
+  #ligacao circle { fill:var(--c); opacity:0; }
+  body.modulos #ligacao path.on { transition:stroke-dashoffset .7s ease-out; stroke-dashoffset:0; }
+  body.modulos #ligacao circle.on { opacity:1; transition:opacity .2s .7s; }
+  .mod { position:fixed; left:47%; right:5%; top:50%; transform:translateY(-50%); opacity:0; pointer-events:none; }
+  .mod.ativo { opacity:1; animation:piscar .5s .55s both; }
+  .mod .cab { display:flex; align-items:baseline; gap:2vmin; font-size:1.5vmin; letter-spacing:.6vmin; color:var(--c); }
+  .mod .cab::after { content:""; flex:1; height:1px; background:linear-gradient(90deg, var(--fino), transparent); }
+  .mod h2 { margin:1.6vmin 0 1.2vmin; font-size:5.6vmin; font-weight:300; letter-spacing:.4vmin; text-transform:uppercase; }
+  .mod h2 b { font-weight:600; color:var(--c); text-shadow:0 0 2.4vmin rgba(58,215,255,.7); }
+  .mod p { font-size:2vmin; line-height:1.55; color:#a5c6d3; max-width:80vmin; }
+  .itens { display:grid; grid-template-columns:1fr 1fr; gap:1.8vmin; margin-top:4vmin; max-width:84vmin; }
+  .item { position:relative; display:flex; align-items:center; gap:2vmin; padding:1.8vmin 2vmin;
+          background:linear-gradient(100deg, rgba(58,215,255,.09), rgba(58,215,255,.015));
+          border:1px solid var(--fino); clip-path:polygon(0 0, calc(100% - 1.6vmin) 0, 100% 1.6vmin, 100% 100%, 1.6vmin 100%, 0 calc(100% - 1.6vmin));
+          opacity:0; transform:translateX(4vmin); transition:opacity .5s, transform .6s cubic-bezier(.2,.9,.2,1); }
+  .mod.ativo .item { opacity:1; transform:none; }
+  .hex { flex:none; width:6vmin; height:6.6vmin; display:grid; place-items:center; color:var(--c);
+         background:rgba(58,215,255,.12); clip-path:polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+         font:normal 2.7vmin "Segoe MDL2 Assets","Segoe Fluent Icons","Segoe MDL2 Assets"; text-shadow:0 0 1.4vmin var(--c); }
+  .item div { font-size:1.95vmin; font-weight:600; letter-spacing:.15vmin; }
+  .item span { display:block; margin-top:.4vmin; font-size:1.45vmin; color:#7fa6b5; font-family:"Segoe UI",sans-serif; }
+  .item em { position:absolute; right:1.6vmin; bottom:.9vmin; font-style:normal; font-size:1vmin; letter-spacing:.3vmin; color:var(--c); opacity:.75; }
+
+  /* linha do tempo dos módulos (embaixo) */
+  #linha { position:fixed; left:8%; right:8%; bottom:6vmin; display:flex; gap:1.2vmin; opacity:0; transition:opacity .8s; }
+  body.ligado #linha { opacity:1; }
+  #linha div { flex:1; font-size:1.15vmin; letter-spacing:.35vmin; color:#3f6070; transition:color .4s; }
+  #linha div::before { content:""; display:block; height:3px; margin-bottom:1vmin; background:rgba(58,215,255,.13); transition:all .4s; }
+  #linha div.feito { color:#7fa6b5; } #linha div.feito::before { background:rgba(58,215,255,.5); }
+  #linha div.ativo { color:var(--c); } #linha div.ativo::before { background:var(--c); box-shadow:0 0 1.2vmin var(--c); }
 
   /* encerramento */
-  #fim { position:fixed; left:0; right:0; top:calc(50% + 120px); text-align:center; opacity:0; transition:opacity 1s; }
+  #fim { position:fixed; left:0; right:0; top:calc(50% + 27vmin); text-align:center; opacity:0; transition:opacity 1s .4s; }
   body.fim #fim { opacity:1; }
-  #fim h3 { font-size:22px; letter-spacing:8px; color:var(--claro); font-weight:400; }
-  #fim h1 { font-size:58px; letter-spacing:6px; margin-top:12px; font-weight:600; text-shadow:0 0 30px rgba(0,216,255,.8); }
-  #fim h1 b { color:var(--ciano); }
-
-  #barra { position:fixed; left:0; bottom:0; height:3px; width:0; background:var(--ciano); box-shadow:0 0 12px var(--ciano); transition:width .4s linear; }
-  #pular { position:fixed; right:28px; bottom:20px; font-size:12px; letter-spacing:2px; color:#4d6b78; }
+  #fim h3 { font-size:2vmin; letter-spacing:1vmin; color:var(--c2); font-weight:300; }
+  #fim h1 { margin-top:1.4vmin; font-size:5.4vmin; letter-spacing:.8vmin; font-weight:600; text-shadow:0 0 3vmin rgba(58,215,255,.8); }
+  #fim h1 b { color:var(--c); }
+  #pular { position:fixed; right:5vmin; bottom:2.4vmin; font-size:1.1vmin; letter-spacing:.3vmin; color:#34525f; }
   body.sair { opacity:0; transition:opacity 1s; }
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
-<div class="grade"></div>
+<div class="varre"></div>
 <div class="vinheta"></div>
+<span class="canto k1"></span><span class="canto k2"></span><span class="canto k3"></span><span class="canto k4"></span>
 
-<div id="orbe"><svg viewBox="0 0 100 100">
-  <circle cx="50" cy="50" r="48" fill="rgba(2,12,20,.8)" stroke="rgba(0,216,255,.15)" stroke-width=".6"/>
-  <g class="g"><circle cx="50" cy="50" r="46" fill="none" stroke="currentColor" stroke-width=".6" stroke-dasharray="1 3"/></g>
-  <g class="g m"><circle cx="50" cy="50" r="40" fill="none" stroke="currentColor" stroke-width="3.5" stroke-dasharray="16 9"/></g>
-  <g class="g r"><circle cx="50" cy="50" r="32" fill="none" stroke="#a0f0ff" stroke-width="1.2" stroke-dasharray="44 20"/></g>
-  <g class="g"><circle cx="50" cy="50" r="27" fill="none" stroke="currentColor" stroke-width=".5" stroke-dasharray="2 2"/></g>
-  <circle id="onda" cx="50" cy="50" r="22" fill="none" stroke="#a0f0ff" stroke-width=".8" opacity="0"/>
-  <circle id="onda2" cx="50" cy="50" r="22" fill="none" stroke="currentColor" stroke-width=".5" opacity="0"/>
-  <g id="vz" style="transform-origin:50px 50px"><g class="nucleo"><circle cx="50" cy="50" r="20" fill="currentColor" opacity=".25"/><circle cx="50" cy="50" r="20" fill="none" stroke="currentColor" stroke-width="1"/>
-    <circle cx="50" cy="50" r="7" fill="#e6fbff"/></g></g>
-</svg></div>
+<div id="reator"><svg viewBox="-300 -300 600 600" id="sv"></svg>
+  <div id="nome"><b>J.A.R.V.I.S.</b><span>ASSISTENTE PESSOAL DE VOZ</span><i id="status">INICIALIZANDO</i></div>
+</div>
 
-<div id="abre"><div id="titulo"></div><div id="sub">ASSISTENTE PESSOAL DE VOZ</div></div>
-<div id="slides"></div>
-<div id="fim"><h3>É SÓ CHAMAR</h3><h1>"HEY <b>JARVIS</b>"</h1></div>
-<div id="barra"></div>
-<div id="pular">ESC PARA FECHAR</div>
+<div id="log" class="mono"></div>
+<div id="leit"><div id="hora">--:--</div><div id="data"></div><div class="dados mono" id="dados"></div></div>
+<svg id="ligacao"><path id="lig" pathLength="1"/><circle id="lig-p" r="4"/></svg>
+<div id="mods"></div>
+<div id="linha"></div>
+<div id="fim"><h3>ÀS SUAS ORDENS</h3><h1>DIGA "HEY <b>JARVIS</b>"</h1></div>
+<div id="pular" class="mono">ESC PARA FECHAR</div>
 
 <script>
-// cada slide fica na tela o tempo aproximado da frase que o Jarvis fala sobre ele
-const SLIDES = [
-  ["01", "Controle do <b>PC</b>", "Abro e fecho programas, toco suas músicas, controlo o volume e digito por você.", 7.5, [
-    ["","Programas","Abre e fecha qualquer app"], ["","Música","Spotify, YouTube e mídia"],
-    ["","Volume","Sobe, baixa, pausa e pula"], ["","Digitação","Escreve na janela ativa"]]],
-  ["02", "Conectado à <b>internet</b>", "Pesquiso o que você precisar e trago as notícias e o clima de agora.", 6.5, [
+// cada módulo: número, nome curto, título, frase, segundos (sem voz), itens [ícone, nome, detalhe]
+const MODS = [
+  ["01", "CONTROLE", "Controle do <b>sistema</b>", "Abro programas, toco suas músicas, ajusto o volume e digito por você.", 7.5, [
+    ["","Programas","Abre e fecha qualquer app"], ["","Música","Spotify, YouTube e mídia"],
+    ["","Volume","Sobe, baixa, pausa e pula"], ["","Ditado","Escreve na janela ativa"]]],
+  ["02", "REDE", "Acesso à <b>rede</b>", "Pesquiso na internet e trago as notícias e o clima em tempo real.", 6.5, [
     ["","Pesquisa","Respostas atualizadas da web"], ["","Notícias","As manchetes do momento"],
-    ["","Clima","Agora e próximos três dias"], ["","Sites","Abre qualquer endereço"]]],
-  ["03", "Sua <b>organização</b>", "Crio lembretes, alarmes e notas, e leio as notificações e o que está na sua tela.", 8, [
+    ["","Clima","Agora e próximos dias"], ["","Sites","Abre qualquer endereço"]]],
+  ["03", "AGENDA", "Agenda e <b>visão</b>", "Cuido dos seus lembretes, alarmes, notas e rotinas, e consigo ver o que está na sua tela.", 8, [
     ["","Lembretes","Alarmes, timers e avisos"], ["","Notas","Cria, lê e edita"],
-    ["","Notificações","WhatsApp, Discord e mais"], ["","Tela","Lê o que aparece no PC"]]],
-  ["04", "<b>Comunicação</b>", "Envio mensagens no WhatsApp para seus contatos, sempre com a sua confirmação.", 6.5, [
-    ["","WhatsApp","Mensagens por voz"], ["","Confirmação","Nada sai sem o seu sim"],
-    ["","Memória","Lembra o que você me contar"]]],
-  ["05", "Desempenho e <b>jogos</b>", "Monitoro o seu computador e, quando você joga, entro em modo jogo para liberar memória.", 8, [
+    ["","Rotinas","Vários passos num comando"], ["","Visão","Entende o que está na tela"]]],
+  ["04", "COMUNICAÇÃO", "<b>Comunicação</b>", "Envio mensagens no WhatsApp com a sua autorização, e atendo você pelo Telegram, de onde estiver.", 8, [
+    ["","WhatsApp","Mensagens por voz"], ["","Autorização","Nada sai sem o seu sim"],
+    ["","Telegram","Controle o PC pelo celular"], ["","Memória","Lembra o que você contar"]]],
+  ["05", "DESEMPENHO", "Desempenho e <b>jogos</b>", "Monitoro o hardware e, quando você joga, entro em modo jogo e mostro o desempenho em tempo real.", 8.5, [
     ["","Monitoramento","CPU, placa de vídeo e RAM"], ["","Modo jogo","Libera memória sozinho"],
-    ["","Overlay de FPS","Desempenho durante o jogo"], ["","GPU híbrida","Se adapta à placa ligada ou não"]]],
+    ["","Overlay de FPS","Desempenho durante o jogo"], ["","Alertas","Bateria e temperatura"]]],
 ];
-const INTRO = 9, FIM = 6;  // segundos da abertura e do encerramento
+// início da frase falada que liga cada etapa (ferramentas.py → apresentar_se)
+const CHAVES = ["Assumo", "Pesquiso", "Cuido", "Envio", "Monitoro"];
+const INTRO = 10, FIM = 6;  // segundos da abertura e do encerramento quando não há voz
 
-const caixa = document.getElementById("slides");
-SLIDES.forEach(([n, t, p, , cards]) => {
-  const s = document.createElement("div");
-  s.className = "slide";
-  s.innerHTML = `<div class="num">${n} / 0${SLIDES.length}</div><h2>${t}</h2><p>${p}</p><div class="cards">` +
-    cards.map(([i, a, b], k) => `<div class="card" style="transition-delay:${.35 + k * .12}s"><i>${i}</i><div>${a}</div><span>${b}</span></div>`).join("") + "</div>";
-  caixa.appendChild(s);
+// ---------- monta o reator ----------
+const NS = "http://www.w3.org/2000/svg", sv = document.getElementById("sv");
+const p = (r, a) => [(r * Math.cos(a * Math.PI / 180)).toFixed(2), (r * Math.sin(a * Math.PI / 180)).toFixed(2)];
+const arco = (r, a0, a1) => { const [x0, y0] = p(r, a0), [x1, y1] = p(r, a1); return `M${x0} ${y0} A${r} ${r} 0 ${a1 - a0 > 180 ? 1 : 0} 1 ${x1} ${y1}`; };
+let atraso = 0;
+function anel(cls, html) {
+  const g = document.createElementNS(NS, "g"), h = document.createElementNS(NS, "g");
+  g.setAttribute("class", "anel"); g.style.animationDelay = `${(atraso += .18).toFixed(2)}s`;
+  h.setAttribute("class", cls); h.innerHTML = html; g.appendChild(h); sv.appendChild(g); return h;
+}
+let marcas = "";
+for (let a = 0; a < 360; a += 2) { const [x0, y0] = p(a % 30 ? 284 : 274, a), [x1, y1] = p(290, a); marcas += `<line x1="${x0}" y1="${y0}" x2="${x1}" y2="${y1}"/>`; }
+anel("gira", `<g stroke="currentColor" stroke-width="1" opacity=".55">${marcas}</g>`);
+anel("gira r v", `<circle r="258" fill="none" stroke="currentColor" stroke-width="1" stroke-dasharray="40 6 4 6" opacity=".6"/>`);
+anel("gira v", [[10, 80], [130, 205], [250, 320]].map(([a, b]) => `<path d="${arco(234, a, b)}" fill="none" stroke="currentColor" stroke-width="7" opacity=".9"/>`).join("")
+  + `<path d="${arco(234, 84, 126)}" fill="none" stroke="var(--ambar)" stroke-width="2" opacity=".7"/>`);
+let nums = "";
+for (let a = 0; a < 360; a += 15) { const [x, y] = p(206, a - 90); nums += `<text x="${x}" y="${y}" transform="rotate(${a} ${x} ${y})">${String(a).padStart(3, "0")}</text>`; }
+anel("gira r", `<circle r="216" fill="none" stroke="currentColor" stroke-width=".6" opacity=".5"/>
+  <g fill="currentColor" font-size="8" font-family="Consolas" text-anchor="middle" dominant-baseline="middle" opacity=".55">${nums}</g>`);
+let segs = "";
+for (let i = 0; i < 36; i++) segs += `<path class="sg" d="${arco(176, i * 10 + 1, i * 10 + 9)}" fill="none" stroke="currentColor" stroke-width="14" opacity=".12"/>`;
+anel("", segs);
+anel("gira vv", `<circle r="152" fill="none" stroke="var(--c2)" stroke-width="1.2" stroke-dasharray="90 40 10 40" opacity=".7"/>`);
+const barras = anel("", Array.from({ length: 90 }, (_, i) => `<line x1="0" y1="-112" x2="0" y2="-116" transform="rotate(${i * 4})"/>`).join(""));
+barras.setAttribute("stroke", "currentColor"); barras.setAttribute("stroke-width", "2.2"); barras.setAttribute("stroke-linecap", "round");
+anel("", `<circle r="104" fill="#020a10" stroke="currentColor" stroke-width="1" opacity=".95"/><circle id="brilho" r="104" fill="currentColor" opacity=".05"/>`);
+const SG = [...sv.querySelectorAll(".sg")], LB = [...barras.children];
+
+// ---------- registro de inicialização ----------
+const LOG = [["INICIALIZANDO NÚCLEO", "OK"], ["CARREGANDO MÓDULOS DE VOZ", "OK"], ["CALIBRANDO RECONHECIMENTO", "OK"],
+  ["SENSORES DE HARDWARE", "OK"], ["CONEXÃO DE REDE", "OK"], ["SÍNTESE DE VOZ", "OK"], ["PROTOCOLOS DE SEGURANÇA", "OK"],
+  ["INTERFACE HOLOGRÁFICA", "OK"]];
+const espera = s => new Promise(r => setTimeout(r, s * 1000));
+let carga = 0;  // 0..1: quantos segmentos do anel estão acesos
+async function inicializar() {
+  const log = document.getElementById("log"), t0 = performance.now();
+  for (const [txt, ok] of LOG) {
+    if (etapa !== "intro") return;
+    const l = document.createElement("div"), t = ((performance.now() - t0) / 1000).toFixed(3).padStart(7, "0");
+    l.innerHTML = `<span class="t">[${t}]</span> ${txt} <span class="ok"></span>`;
+    log.appendChild(l);
+    await espera(.5 + Math.random() * .4);
+    l.querySelector(".ok").textContent = ok;
+    carga = Math.min(.9, carga + .11);
+  }
+}
+function online() {
+  carga = 1;
+  document.body.classList.add("online");
+  document.getElementById("status").textContent = "TODOS OS SISTEMAS ONLINE";
+}
+
+// leituras reais do navegador (as do hardware ficam no HUD)
+const dados = document.getElementById("dados");
+dados.innerHTML = [["TELA", `${screen.width * devicePixelRatio | 0} × ${screen.height * devicePixelRatio | 0}`],
+  ["NÚCLEOS LÓGICOS", navigator.hardwareConcurrency || "--"], ["IDIOMA", navigator.language.toUpperCase()],
+  ["CONEXÃO", navigator.onLine ? "ATIVA" : "OFFLINE"]].map(([a, b]) => `${a} <b>${b}</b>`).join("<br>");
+
+// ---------- módulos ----------
+const caixa = document.getElementById("mods"), linha = document.getElementById("linha");
+MODS.forEach(([n, curto, t, frase, , itens]) => {
+  const m = document.createElement("div");
+  m.className = "mod";
+  m.innerHTML = `<div class="cab mono">MÓDULO ${n} // ${curto}</div><h2>${t}</h2><p>${frase}</p><div class="itens">` +
+    itens.map(([i, a, b], k) => `<div class="item" style="transition-delay:${.7 + k * .12}s"><i class="hex">${i}</i><div>${a}<span>${b}</span></div><em class="mono">ATIVO</em></div>`).join("") + "</div>";
+  caixa.appendChild(m);
+  const d = document.createElement("div"); d.className = "mono"; d.textContent = `${n} ${curto}`; linha.appendChild(d);
 });
+const mods = [...caixa.children], marcos = [...linha.children];
 
-// fundo: partículas ligadas por linhas
-const cv = document.getElementById("c"), cx = cv.getContext("2d");
+function ligar(i) {  // linha do reator até o painel do módulo
+  const r = document.getElementById("reator").getBoundingClientRect(), alvo = mods[i].querySelector("h2").getBoundingClientRect();
+  const ang = (-50 + i * 25) * Math.PI / 180, raio = r.width * .72 * .5 * .9;  // ponto na borda do reator
+  const cx = innerWidth * .27, cy = innerHeight / 2, x0 = cx + raio * Math.cos(ang), y0 = cy + raio * Math.sin(ang);
+  const x2 = alvo.left - 18, y2 = alvo.top + alvo.height / 2, x1 = x0 + (x2 - x0) * .35;
+  const lig = document.getElementById("lig"), ponto = document.getElementById("lig-p");
+  lig.classList.remove("on"); ponto.classList.remove("on");
+  lig.setAttribute("d", `M${x0} ${y0} L${x1} ${y2} L${x2} ${y2}`); ponto.setAttribute("cx", x0); ponto.setAttribute("cy", y0);
+  void lig.getBoundingClientRect();
+  lig.classList.add("on"); ponto.classList.add("on");
+}
+
+// ---------- fundo: poeira holográfica ----------
+const cv = document.getElementById("c"), g2 = cv.getContext("2d");
 let P = [];
 function medir() { cv.width = innerWidth; cv.height = innerHeight;
-  P = Array.from({ length: 90 }, () => ({ x: Math.random() * cv.width, y: Math.random() * cv.height, vx: (Math.random() - .5) * .3, vy: (Math.random() - .5) * .3 })); }
+  P = Array.from({ length: 140 }, () => ({ x: Math.random() * cv.width, y: Math.random() * cv.height, v: .1 + Math.random() * .4, s: Math.random() * 1.8 })); }
 medir(); addEventListener("resize", medir);
-(function desenhar() {
-  cx.clearRect(0, 0, cv.width, cv.height);
+
+// ---------- quadro a quadro: anel de carga, barras da voz e poeira ----------
+let alvoVoz = 0, voz = 0, t = 0;
+function nivel(x) { alvoVoz = x; }  // o Jarvis manda o volume do que está tocando (0..1)
+const brilho = document.getElementById("brilho");
+(function quadro() {
+  t += 1 / 60;
+  voz += (alvoVoz - voz) * (alvoVoz > voz ? .45 : .1);
+  const acesos = Math.round(carga * SG.length);
+  SG.forEach((s, i) => s.setAttribute("opacity", i < acesos ? (.55 + .35 * Math.sin(t * 3 - i * .3)).toFixed(2) : ".12"));
+  LB.forEach((l, i) => {
+    const onda = .5 + .5 * Math.sin(t * 7 + i * .55) * Math.sin(t * 2.3 + i * .21);
+    l.setAttribute("y2", (-116 - 3 * Math.sin(t * 1.5 + i * .3) - voz * 46 * onda).toFixed(1));
+  });
+  brilho.setAttribute("opacity", (.05 + voz * .25).toFixed(3));
+  g2.clearRect(0, 0, cv.width, cv.height);
   for (const a of P) {
-    a.x = (a.x + a.vx + cv.width) % cv.width; a.y = (a.y + a.vy + cv.height) % cv.height;
-    cx.fillStyle = "rgba(0,216,255,.6)"; cx.fillRect(a.x, a.y, 1.6, 1.6);
-    for (const b of P) { const d = Math.hypot(a.x - b.x, a.y - b.y);
-      if (d < 120 && a !== b) { cx.strokeStyle = `rgba(0,216,255,${.12 * (1 - d / 120)})`; cx.beginPath(); cx.moveTo(a.x, a.y); cx.lineTo(b.x, b.y); cx.stroke(); } }
+    a.y -= a.v; if (a.y < 0) { a.y = cv.height; a.x = Math.random() * cv.width; }
+    g2.fillStyle = `rgba(58,215,255,${.15 + a.s * .2})`; g2.fillRect(a.x, a.y, a.s, a.s);
   }
-  requestAnimationFrame(desenhar);
+  const d = new Date();
+  document.getElementById("hora").textContent = d.toLocaleTimeString("pt-BR", { hour12: false });
+  document.getElementById("data").textContent = d.toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+  requestAnimationFrame(quadro);
 })();
 
-// orbe reage à voz: o Jarvis manda nivel(0..1) com o volume do que está tocando
-let alvoVoz = 0, voz = 0, fase = 0;
-function nivel(x) { alvoVoz = x; }
-const vz = document.getElementById("vz"), onda = document.getElementById("onda"), onda2 = document.getElementById("onda2"),
-      orbe = document.getElementById("orbe");
-(function reagir() {
-  voz += (alvoVoz - voz) * (alvoVoz > voz ? .45 : .12);  // sobe rápido, desce suave
-  fase = (fase + .02 + voz * .05) % 1;
-  vz.style.transform = `scale(${1 + voz * .5})`;
-  onda.setAttribute("r", 22 + fase * 26); onda.setAttribute("opacity", (1 - fase) * voz * 1.2);
-  const f2 = (fase + .5) % 1;
-  onda2.setAttribute("r", 22 + f2 * 26); onda2.setAttribute("opacity", (1 - f2) * voz);
-  orbe.style.filter = `drop-shadow(0 0 ${12 + voz * 18}px var(--ciano)) drop-shadow(0 0 ${40 + voz * 60}px rgba(0,216,255,${.5 + voz * .4}))`;
-  requestAnimationFrame(reagir);
-})();
-
-const espera = s => new Promise(r => setTimeout(r, s * 1000));
-const els = [...document.querySelectorAll(".slide")];
-const CHAVES = ["Abro", "Pesquiso", "Crio", "Envio", "Monitoro"];  // início da frase falada sobre cada slide
-const PASSOS = SLIDES.length + 2;
+// ---------- etapas ----------
 let etapa = "intro", porVoz = false, timerFim = null;
-
-function progresso(n) { document.getElementById("barra").style.width = `${n / PASSOS * 100}%`; }
-function slide(i) {
+function modulo(i) {
   if (etapa === i) return;
+  online();
   etapa = i;
-  document.body.classList.add("lado");
-  els.forEach((s, j) => s.classList.toggle("ativo", i === j));
-  progresso(i + 2);
+  document.body.classList.add("modulos");
+  mods.forEach((m, j) => m.classList.toggle("ativo", i === j));
+  marcos.forEach((m, j) => { m.classList.toggle("ativo", i === j); m.classList.toggle("feito", j < i); });
+  setTimeout(() => etapa === i && ligar(i), document.body.dataset.jaLado ? 50 : 1200);  // espera o reator ir para o lado
+  document.body.dataset.jaLado = 1;
 }
 function final() {
   if (etapa === "fim") return;
+  online();
   etapa = "fim";
-  els.forEach(s => s.classList.remove("ativo"));
-  document.body.classList.remove("lado");
+  mods.forEach(m => m.classList.remove("ativo"));
+  marcos.forEach(m => { m.classList.remove("ativo"); m.classList.add("feito"); });
+  document.getElementById("lig").classList.remove("on"); document.getElementById("lig-p").classList.remove("on");
+  document.body.classList.remove("modulos");
   document.body.classList.add("fim");
-  progresso(PASSOS);
+  document.getElementById("status").textContent = "AGUARDANDO COMANDO";
 }
-async function digitar(el, txt) { for (const c of txt) { el.textContent += c; await espera(.09); } }
 let fechando = false;
 function fechar() {
   if (fechando) return;
@@ -193,28 +296,29 @@ addEventListener("keydown", e => { if (e.key === "Escape") fechar(); });
 addEventListener("dblclick", fechar);
 
 // o Jarvis chama falando(frase) quando uma frase começa a tocar, e falando(null) quando para
-function falando(t) {
+function falando(txt) {
   clearTimeout(timerFim);
-  if (t) {
+  if (txt) {
     porVoz = true;
-    const i = CHAVES.findIndex(k => t.startsWith(k));
-    if (i >= 0) slide(i);
-    else if (/^(É só|Às suas)/.test(t)) final();
-    else if (etapa === "intro") progresso(1);
+    const i = CHAVES.findIndex(k => txt.startsWith(k));
+    if (i >= 0) modulo(i);
+    else if (/^(Basta|Às suas)/.test(txt)) final();
+    else if (/^Todos os sistemas/.test(txt)) online();
     return;
   }
   if (porVoz)  // silêncio: no fim, fecha; no meio, a fala foi interrompida e a apresentação também fecha
-    timerFim = setTimeout(fechar, etapa === "fim" ? 2200 : 5000);
+    timerFim = setTimeout(fechar, etapa === "fim" ? 2500 : 5000);
 }
 
 (async () => {
-  await espera(.3);
-  document.body.classList.add("ini");
-  await espera(1.2);
-  await digitar(document.getElementById("titulo"), "J.A.R.V.I.S.");
-  await espera(6);
+  await espera(.4);
+  document.body.classList.add("ligado");
+  await inicializar();
+  if (etapa === "intro") await espera(Math.max(0, INTRO - 6));
   if (porVoz) return;  // sem a voz (aberta no navegador): segue pelo relógio
-  for (let i = 0; i < els.length; i++) { slide(i); await espera(SLIDES[i][3]); }
+  online();
+  await espera(1.5);
+  for (let i = 0; i < mods.length; i++) { modulo(i); await espera(MODS[i][4]); }
   final();
   await espera(FIM);
   fechar();
