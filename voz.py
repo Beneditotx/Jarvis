@@ -220,7 +220,9 @@ class Boca:
         req = urllib.request.Request(
             f"https://api.elevenlabs.io/v1/text-to-speech/{self.eleven_voz}?output_format=mp3_44100_128",
             # language_code: sem ele, frases curtas ("Pronto.") às vezes saem com sotaque de outro idioma
-            data=json.dumps({"text": texto, "model_id": "eleven_flash_v2_5", "language_code": "pt"}).encode(),
+            data=json.dumps({"text": texto, "model_id": "eleven_flash_v2_5", "language_code": "pt",
+                             # o ElevenLabs só aceita velocidade entre 0.7 e 1.2
+                             "voice_settings": {"speed": min(1.2, max(0.7, self.velocidade))}}).encode(),
             headers={"xi-api-key": self.eleven_chave, "Content-Type": "application/json"})
         with urllib.request.urlopen(req, timeout=10) as r:
             mp3 = r.read()
