@@ -235,7 +235,7 @@ class Ferramentas:
         for p in psutil.process_iter(["name"]):
             try:
                 nome = re.sub(r"\.exe$", "", p.info["name"] or "?", flags=re.I)
-                uso[nome] = uso.get(nome, 0) + p.memory_info().private
+                uso[nome] = uso.get(nome, 0) + p.memory_info().rss  # RAM em uso (a privada inclui reservas da placa)
             except (psutil.Error, AttributeError):
                 pass
         top = sorted(uso.items(), key=lambda x: -x[1])[:3]

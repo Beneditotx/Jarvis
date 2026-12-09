@@ -12,6 +12,7 @@ import psutil
 
 GB = 1024 ** 3
 USO_DO_JARVIS_GB = 5.0   # IA (~3,2 GB) + reconhecimento turbo (~1,5 GB) + resto, medido neste PC
+USO_ONLINE_GB = 1.5      # com o Claude a IA não ocupa RAM: só o reconhecimento (~0,6 GB na placa, ~1 GB na CPU)
 ENTRAR_APOS, SAIR_APOS = 10, 60  # segundos com o gatilho ligado/desligado antes de mudar
 
 
@@ -37,7 +38,7 @@ def ram_do_jarvis_gb():
         try:
             nome = (p.info["name"] or "").lower()
             if p.info["pid"] == os.getpid() or nome.startswith("ollama"):
-                total += p.memory_info().private
+                total += p.memory_info().rss  # a "privada" conta ~3 GB reservados pela placa de vídeo
         except (psutil.Error, AttributeError):
             pass
     return total / GB
@@ -49,6 +50,8 @@ class Vigilante:
         self.jogos = {j.lower() for j in cfg.get("jogos", [])}
         self.usar_tela_cheia = cfg.get("modo_jogo_tela_cheia", True)
         self.ram_minima = cfg.get("ram_livre_minima_gb", 1.5)
+        self.online = bool(cfg.get("cerebro_online"))
+        self.uso = USO_ONLINE_GB if self.online else USO_DO_JARVIS_GB
         self.desde, self.ultimo, self.suprimido = None, None, False
 
     def motivo(self, em_jogo):
@@ -60,9 +63,10 @@ class Vigilante:
         if self.usar_tela_cheia and tela_cheia():
             return "programa em tela cheia"
         livre = ram_disponivel_gb()
-        if not em_jogo and livre < self.ram_minima:
+        # com o cérebro online, dormir solta menos de 1 GB: não vale ficar surdo por falta de RAM
+        if not em_jogo and not self.online and livre < self.ram_minima:
             return f"pouca RAM livre ({livre:.1f} GB)"
-        if em_jogo and livre < self.ram_minima + USO_DO_JARVIS_GB:
+        if em_jogo and livre < self.ram_minima + self.uso:
             return f"RAM insuficiente para recarregar ({livre:.1f} GB livres)"
         return None
 

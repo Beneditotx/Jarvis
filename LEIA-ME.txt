@@ -91,6 +91,25 @@ TELEGRAM (falar com o Jarvis pelo celular)
      Mande o código pelo Telegram e pronto: só a sua conta é atendida.
   Aceita texto e mensagens de voz. Para trocar de conta, apague "telegram_usuario" do config.json.
 
+WHATSAPP (API oficial da Meta)
+  1. Em developers.facebook.com crie um app do tipo "Empresa" e adicione o produto WhatsApp.
+     A Meta dá um número de teste grátis; em "API Setup" cadastre o SEU celular como destinatário.
+  2. Anote o "Phone number ID" e o "App secret" (Configurações do app > Básico). Crie um token
+     permanente: Business Settings > Usuários do sistema > gerar token com whatsapp_business_messaging.
+  3. Crie chave_whatsapp.txt nesta pasta, uma linha cada (verificacao = uma senha que você inventa):
+       token=...
+       numero_id=...
+       app_secret=...
+       verificacao=...
+  4. Túnel (a Meta precisa de um endereço público): com o ngrok, crie conta, pegue o domínio grátis e
+     ponha no config.json:  "whatsapp_tunel": "ngrok http --url=SEU-DOMINIO.ngrok-free.app 8787"
+     O Jarvis abre o túnel sozinho. (cloudflared também serve: o comando é o que estiver nesse campo.)
+  5. No app da Meta, WhatsApp > Configuração > Webhook: URL https://SEU-DOMINIO.ngrok-free.app/ ,
+     verify token = a mesma "verificacao"; depois assine o campo "messages".
+  6. Mande uma mensagem para o número do Jarvis: ele fala um código no PC; mande o código e pronto.
+  Texto e áudio, como no Telegram. Os avisos continuam pelo Telegram: a Meta só deixa o Jarvis
+  escrever primeiro com modelos aprovados. Para trocar de número, apague "whatsapp_usuario" do config.json.
+
 
 NOVIDADES (dez/2026)
 - Ver a tela: "Jarvis, o que é isso na tela?" / "o download terminou?" (tira um print e a IA olha).

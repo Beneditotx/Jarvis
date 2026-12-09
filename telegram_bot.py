@@ -19,12 +19,15 @@ except Exception:
 
 
 class BotTelegram:
+    NOME, ARQ, CAMPO_DONO = "Telegram", "chave_telegram.txt", "telegram_usuario"
+    DICA = "; para mostrar a tela a ele, use enviar_print_telegram"
+
     def __init__(self, pasta, cfg, cer, fer, ouvido=None, boca=None):
         self.pasta, self.cfg, self.cer, self.fer = Path(pasta), cfg, cer, fer
         self.ouvido, self.boca = ouvido, boca
-        arq = self.pasta / "chave_telegram.txt"
+        arq = self.pasta / self.ARQ
         self.token = arq.read_text(encoding="utf-8-sig").strip() if arq.exists() else ""  # -sig: Bloco de Notas pode pôr BOM
-        self.dono = cfg.get("telegram_usuario")  # id numérico da conta autorizada
+        self.dono = cfg.get(self.CAMPO_DONO)  # id numérico da conta autorizada
         self.codigo, self.codigo_ate, self.erros = None, 0.0, 0
         self.trava = threading.Lock()  # uma mensagem por vez
 
@@ -134,8 +137,7 @@ class BotTelegram:
                                              "Peça o que quiser, por texto ou áudio.")
                 self._api("sendChatAction", chat_id=chat, action="typing")
                 partes = []
-                self.cer.responder("(mensagem pelo Telegram, o usuário está longe do PC; para mostrar a tela a ele, "
-                                   "use enviar_print_telegram) " + texto,
+                self.cer.responder(f"(mensagem pelo {self.NOME}, o usuário está longe do PC{self.DICA}) " + texto,
                                    threading.Event(), partes.append)
                 resposta = " ".join(partes) or "Feito."
                 if veio_audio and self.boca and self.cfg.get("telegram_responder_em_audio", True):
@@ -144,10 +146,10 @@ class BotTelegram:
                         dados, taxa = self.boca.gerar(resposta)
                         return self.enviar_voz(chat, _ogg(dados, taxa), resposta)
                     except Exception as e:
-                        print(f"   Telegram: resposta em áudio falhou ({e}); mandando texto.")
+                        print(f"   {self.NOME}: resposta em áudio falhou ({e}); mandando texto.")
                 self.enviar(chat, resposta)
             except Exception as e:
-                print(f"   Telegram: erro ao responder: {e}")
+                print(f"   {self.NOME}: erro ao responder: {e}")
                 try:
                     self.enviar(chat, "Tive um problema técnico com esse pedido.")
                 except Exception:
@@ -159,11 +161,11 @@ class BotTelegram:
             self.dono, self.codigo = quem, None
             arq = self.pasta / "config.json"
             cfg = json.loads(arq.read_text(encoding="utf-8"))
-            cfg["telegram_usuario"] = quem
+            cfg[self.CAMPO_DONO] = quem
             arq.write_text(json.dumps(cfg, indent=2, ensure_ascii=False), encoding="utf-8")
-            print("   Telegram: pareado.")
+            print(f"   {self.NOME}: pareado.")
             if self.boca:
-                self.boca.falar("Telegram pareado.", threading.Event())
+                self.boca.falar(f"{self.NOME} pareado.", threading.Event())
             return self.enviar(chat, "Pareado. Agora só esta conta fala comigo. Peça o que quiser, por texto ou áudio.")
         if self.codigo and agora < self.codigo_ate:
             self.erros += 1
@@ -172,10 +174,10 @@ class BotTelegram:
         if agora < self.codigo_ate + 60 and self.erros >= 3:
             return  # muitas tentativas: espera 1 min antes de um código novo
         self.codigo, self.codigo_ate, self.erros = f"{random.SystemRandom().randrange(10**6):06d}", agora + 300, 0
-        print("   Telegram: pedido de pareamento; código falado em voz alta.")
+        print(f"   {self.NOME}: pedido de pareamento; código falado em voz alta.")
         if self.boca:
             digitos = " ".join(self.codigo)
-            self.boca.falar(f"Pedido de pareamento do Telegram. O código é: {digitos}. Repetindo: {digitos}.",
+            self.boca.falar(f"Pedido de pareamento do {self.NOME}. O código é: {digitos}. Repetindo: {digitos}.",
                             threading.Event())
         self.enviar(chat, "Para parear, mande o código de 6 dígitos que eu acabei de falar no computador. "
                           "Ele vale por 5 minutos.")

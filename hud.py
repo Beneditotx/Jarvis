@@ -201,7 +201,12 @@ class HUD:
         tecla = partes[-1].upper()
         vk = ord(tecla) if len(tecla) == 1 else {"F" + str(i): 0x6F + i for i in range(1, 13)}.get(tecla)
         user32 = ctypes.windll.user32
-        if not vk or not user32.RegisterHotKey(None, 1, mods, vk):
+        # ao reiniciar, o Jarvis antigo ainda segura o atalho por alguns segundos: tenta por até 15 s
+        for _ in range(15):
+            if vk and user32.RegisterHotKey(None, 1, mods, vk):
+                break
+            time.sleep(1)
+        else:
             print(f"   HUD: não consegui registrar o atalho {self.atalho} (talvez outro programa use).")
             return
         msg = w.MSG()

@@ -4,6 +4,10 @@ from pathlib import Path
 
 PASTA = Path(__file__).resolve().parent
 if sys.stdout is None:  # aberto sem janela (pythonw): tudo vai para jarvis.log
+    try:  # guarda o log da vez anterior: os problemas costumam ser notados depois de reiniciar
+        (PASTA / "jarvis.log").replace(PASTA / "jarvis.anterior.log")
+    except OSError:
+        pass
     sys.stdout = sys.stderr = open(PASTA / "jarvis.log", "w", encoding="utf-8", errors="replace", buffering=1)
 else:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -129,6 +133,11 @@ def modo_voz():
     except Exception as e:
         print(f"   Telegram: não iniciou ({e}).")
     fer.bot = bot
+    try:  # WhatsApp oficial (só liga se existir chave_whatsapp.txt completo)
+        from whatsapp_bot import BotWhatsApp
+        BotWhatsApp(PASTA, CFG, cer, fer, ouvido, boca).iniciar()
+    except Exception as e:
+        print(f"   WhatsApp: não iniciou ({e}).")
     from avisos import Avisos
     Avisos(CFG, fer.sensores, lambda t: boca.falar(t, threading.Event()),
            (lambda t: bot.avisar(t, "⚠️", forcar=True)) if bot else None).iniciar()
@@ -259,7 +268,10 @@ def modo_voz():
             # ---------- modo normal ----------
             # enquanto ele fala, o microfone também capta a voz dele e abafa o "hey Jarvis": limite mais baixo
             limite = CFG.get("sensibilidade_interromper", 0.3) if boca.ocupada() else CFG["sensibilidade_hey_jarvis"]
-            if time.time() < boca.nome_ate:  # a frase tocando agora tem "Jarvis": não se interrompe com a própria voz
+            # na apresentação o eco da própria voz chegava a disparar o "hey Jarvis" (limite baixo) e a cortava;
+            # ela só para com Esc / duplo clique
+            apres = bool(hud and getattr(hud, "_apres", None))
+            if time.time() < boca.nome_ate or apres:  # a frase tocando agora tem "Jarvis": não se interrompe com a própria voz
                 limite = 1.01
             pelo_hud = bool(hud and getattr(hud, "pedido_ouvir", False))  # "FALAR" na roda / clique no orbe
             if pelo_hud:
@@ -293,7 +305,7 @@ def modo_voz():
                     grav = None
                     if fim == "nada":
                         print("   ...em espera")
-            elif boca.ocupada() and CFG.get("interromper_falando", True) and \
+            elif boca.ocupada() and not apres and CFG.get("interromper_falando", True) and \
                     barge.por(bloco, vigia.voz(bloco), boca.nivel_saida()):
                 # falou por cima dele: para a fala e já grava o pedido novo, desde o começo da frase
                 cancelar.set()

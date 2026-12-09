@@ -246,14 +246,29 @@ class Boca:
         import urllib.error
         audio = None
         if not cancelar.is_set() and self.eleven_chave and time.time() > self.eleven_ate:
-            try:
-                audio = self._por_eleven(texto)
-            except Exception as e:
-                # sem crédito / chave recusada / limite: 30 min no Antonio; falha de rede: 2 min
-                cota = isinstance(e, urllib.error.HTTPError) and e.code in (401, 402, 429)
-                print(f"   ElevenLabs indisponível ({getattr(e, 'code', type(e).__name__)}); "
-                      f"usando o Antonio por {30 if cota else 2} min.")
-                self.eleven_ate = time.time() + (1800 if cota else 120)
+            for tentativa in (1, 2):
+                try:
+                    audio = self._por_eleven(texto)
+                    break
+                except Exception as e:
+                    http = isinstance(e, urllib.error.HTTPError)
+                    detalhe = ""
+                    if http:
+                        try:
+                            detalhe = e.read().decode("utf-8", "replace")[:200]
+                        except Exception:
+                            pass
+                    # 429 sem ser cota = servidor ocupado ou pedidos demais ao mesmo tempo (Telegram + voz): passa logo
+                    if http and e.code == 429 and "quota" not in detalhe and tentativa == 1:
+                        time.sleep(1)
+                        continue
+                    cota = http and (e.code in (401, 402) or "quota" in detalhe)
+                    # sem crédito: 30 min no Antonio; sem internet: 1 min; erro só desta frase: só ela vai no Antonio
+                    pausa = 1800 if cota else 0 if http else 60
+                    print(f"   ElevenLabs falhou ({getattr(e, 'code', type(e).__name__)} {detalhe}); "
+                          + (f"usando o Antonio por {pausa // 60} min." if pausa else "esta frase vai no Antonio."))
+                    self.eleven_ate = time.time() + pausa
+                    break
         if audio is None and not cancelar.is_set():
             if self.voz_online and time.time() > self.offline_ate:
                 for tentativa in (1, 2):  # falhas soltas são comuns: tenta de novo antes de desistir
