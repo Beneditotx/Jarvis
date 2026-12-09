@@ -454,6 +454,19 @@ class Ferramentas:
         return "Tela bloqueada."
 
     def energia(self, acao):
+        if acao in ("suspender", "hibernar"):
+            import threading
+            cap = (ctypes.c_ubyte * 76)()  # SYSTEM_POWER_CAPABILITIES: [8] arquivo de hibernação, [20] espera moderna
+            ctypes.windll.powrprof.GetPwrCapabilities(cap)
+            if acao == "hibernar" and not cap[8]:
+                return "ERRO: a hibernação está desligada no Windows (ligue com: powercfg /hibernate on, como administrador)."
+            if acao == "suspender" and cap[20]:
+                # espera moderna (S0): o Windows entra nela quando a tela apaga; SetSuspendState hibernaria
+                fazer = lambda: ctypes.windll.user32.PostMessageW(0xFFFF, 0x0112, 0xF170, 2)  # SC_MONITORPOWER: desligar
+            else:
+                fazer = lambda: ctypes.windll.powrprof.SetSuspendState(acao == "hibernar", False, False)
+            threading.Timer(6, fazer).start()  # dá tempo de ele responder antes
+            return f"Vou {acao} o computador em alguns segundos."
         flag = {"desligar": "/s", "reiniciar": "/r"}.get(acao)
         if not flag:
             return "ERRO: ação inválida."
@@ -553,8 +566,8 @@ ESQUEMAS = [
                         "Use quando pedirem para você se apresentar, dizer quem é ou o que sabe fazer. "
                         "Chame sem dizer nada antes: o texto da apresentação é falado automaticamente"),
     _f("bloquear_tela", "Bloqueia a tela do Windows"),
-    _f("energia", "Desliga ou reinicia o computador", ["acao"],
-       acao={"type": "string", "enum": ["desligar", "reiniciar"]}),
+    _f("energia", "Desliga, reinicia, suspende (modo de espera) ou hiberna o computador", ["acao"],
+       acao={"type": "string", "enum": ["desligar", "reiniciar", "suspender", "hibernar"]}),
     _f("cancelar_desligamento", "Cancela um desligamento agendado"),
     _f("criar_lembrete", "Cria lembrete, alarme ou timer. Use em_minutos OU data_hora", ["texto"],
        texto="o que lembrar", em_minutos={"type": "number", "description": "daqui a quantos minutos"},
