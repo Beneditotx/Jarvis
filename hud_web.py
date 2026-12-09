@@ -116,6 +116,7 @@ class HUD(hud.HUD):
         self._ativo_ate = 0.0          # até quando fica à mostra depois de falar (só sem a pílula)
         self.usar_notch = cfg.get("hud_notch", True)
         self.hwnd_notch, self._mouse_notch, self._pilula, self.ajustes = None, False, None, None
+        self._no_jogo = False
         super().__init__(cfg, sensores)
 
     # ---------- comandos vindos do HTML (thread do pywebview) ----------
@@ -129,6 +130,8 @@ class HUD(hud.HUD):
             self.mostrar()
         elif nome == "ajustes":
             self._abrir_ajustes()
+        elif nome == "overlay":
+            self.alternar_overlay()
         elif nome in FRASES:
             self.comandos.put(FRASES[nome])
 
@@ -265,7 +268,8 @@ class HUD(hud.HUD):
                                              width=ow, height=oh, frameless=True, on_top=True, easy_drag=False,
                                              focus=False, shadow=False, background_color="#04080d", hidden=True,
                                              min_size=(50, 20))
-        nw, nh, nx = round(NOTCH_W * k), round(NOTCH_H * k), lw // 2 - round(NOTCH_W * k / 2)
+        nw, nh = round(NOTCH_W * k), round(NOTCH_H * k)
+        nx = lw // 2 - nw // 2  # mesma conta de _notch_fora_do_lugar
         self.notch = webview.create_window(TITULO_NOTCH, url=(PASTA / "hud_notch.html").as_uri(), x=nx, y=0,
                                            width=nw, height=nh, frameless=True, on_top=True, easy_drag=False,
                                            focus=False, shadow=False, background_color="#000000", hidden=True,
@@ -296,22 +300,30 @@ class HUD(hud.HUD):
         from fps import FPS
         from modo_jogo import tela_cheia
         self.fps, no_jogo = FPS(), False
+        ov_visivel = False
         while True:
             self._atender_pedidos()
-            jogo = self._jogo_na_frente() if self.estado == "jogo" and self.cfg_overlay else None
-            if jogo and not no_jogo:  # entrou no jogo: some o HUD e a pílula, aparece o overlay
+            jogo = self._jogo_na_frente() if self.estado == "jogo" else None
+            if jogo and not no_jogo:  # entrou no jogo: some o HUD e a pílula
                 self.janela.hide()
-                self._mostrar(self.overlay, TITULO_FPS, True)
-            elif no_jogo and not jogo:
-                self.fps.parar()
-                self.overlay.hide()
-                if self.visivel:
-                    self._mostrar(self.janela, TITULO, False)
-            no_jogo = bool(jogo)
+            elif no_jogo and not jogo and self.visivel:
+                self._mostrar(self.janela, TITULO, False)
+            no_jogo = self._no_jogo = bool(jogo)
+            if (no_jogo and self.cfg_overlay) != ov_visivel:  # overlay: no jogo e ligado (atalho/bandeja alternam)
+                ov_visivel = not ov_visivel
+                if ov_visivel:
+                    self._mostrar(self.overlay, TITULO_FPS, True)
+                else:
+                    self.fps.parar()
+                    self.overlay.hide()
             esconder = no_jogo or tela_cheia() or self._ocupa_tela()  # tela cheia ou janela sem bordas
             if self.usar_notch and notch_visivel == esconder:
                 notch_visivel = not esconder
                 self._mostrar(self.notch, TITULO_NOTCH, False) if notch_visivel else self.notch.hide()
+            if notch_visivel and self._notch_fora_do_lugar():  # trocou/ligou monitor ou mudou a resolução
+                self._pilula = None  # refaz o recorte no tamanho novo
+                self.notch.hide()
+                self._mostrar(self.notch, TITULO_NOTCH, False)
             if notch_visivel:
                 aberto = self.estado in ATIVOS or self._mouse_notch
                 self._notch(aberto)
@@ -324,8 +336,9 @@ class HUD(hud.HUD):
                 self.visivel = quer
                 self._mostrar(self.janela, TITULO, False) if quer else self.janela.hide()
             if no_jogo:
-                self.fps.acompanhar(jogo)
-                self._js(self.overlay, {"d": self.dados, "fps": self.fps.leitura(), "erro": self.fps.erro})
+                if ov_visivel:
+                    self.fps.acompanhar(jogo)
+                    self._js(self.overlay, {"d": self.dados, "fps": self.fps.leitura(), "erro": self.fps.erro})
                 time.sleep(0.5)
                 continue
             if self.visivel:
@@ -350,9 +363,34 @@ class HUD(hud.HUD):
         except Exception as e:
             print("   HUD: erro ao atualizar:", e)
 
+    def alternar_overlay(self):
+        self.pedidos.put("overlay")
+
+    def _notch_fora_do_lugar(self):
+        """Recoloca a pílula no topo/centro do monitor principal se ela não estiver lá. True se mexeu."""
+        k = self.k
+        nw, nh = round(NOTCH_W * k), round(NOTCH_H * k)
+        nx = u32.GetSystemMetrics(0) // 2 - nw // 2
+        r = wt.RECT()
+        u32.GetWindowRect(self.hwnd_notch, ctypes.byref(r))
+        if (r.left, r.top, r.right - r.left, r.bottom - r.top) == (nx, 0, nw, nh):
+            return False
+        u32.SetWindowPos(self.hwnd_notch, 0, nx, 0, nw, nh, 0x0010 | 0x0004)  # NOACTIVATE | NOZORDER
+        return True
+
     def _atender_pedidos(self):
         while not self.pedidos.empty():
             p = self.pedidos.get()
+            if p == "overlay" or (p is None and self._no_jogo):  # no jogo o atalho do HUD liga/desliga o overlay
+                self.cfg_overlay = not self.cfg_overlay
+                try:  # guarda a escolha (a chave dos Ajustes acompanha)
+                    arq = PASTA / "config.json"
+                    cfg = json.loads(arq.read_text(encoding="utf-8"))
+                    cfg["overlay_fps"] = self.cfg_overlay
+                    arq.write_text(json.dumps(cfg, indent=2, ensure_ascii=False), encoding="utf-8")
+                except (OSError, ValueError) as e:
+                    print("   HUD: não salvei o overlay:", e)
+                continue
             self.fixo = (not self.visivel) if p is None else p  # o laço mostra/esconde
             if not self.fixo:
                 self._ativo_ate = 0.0
@@ -382,7 +420,9 @@ class HUD(hud.HUD):
             self.icone.Icon = Icon(str(ICONE))
             self.icone.Text = "Jarvis (clique: mostrar/minimizar)"
             menu = WF.ContextMenuStrip()
-            for texto, acao in (("Mostrar / minimizar HUD", self.alternar), ("Ajustes", self._abrir_ajustes),
+            for texto, acao in (("Mostrar / minimizar HUD", self.alternar),
+                                (f"Mostrar / ocultar overlay de FPS ({self.atalho} no jogo)", self.alternar_overlay),
+                                ("Ajustes", self._abrir_ajustes),
                                 ("Reiniciar o Jarvis", lambda: self._sair(True)), ("Sair do Jarvis", self._sair)):
                 item = WF.ToolStripMenuItem(texto)
                 item.Click += lambda s, e, a=acao: a()
