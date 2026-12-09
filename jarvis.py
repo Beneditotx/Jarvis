@@ -194,6 +194,11 @@ def modo_voz():
             cer.descarregar()
         except Exception as e:
             print("   Não consegui descarregar a IA:", e)
+        try:  # devolve ao jogo a RAM que as bibliotecas da placa ainda seguram (~0,6 GB); volta sozinha se precisar
+            import ctypes
+            ctypes.windll.kernel32.K32EmptyWorkingSet(ctypes.c_void_p(-1))
+        except Exception:
+            pass
         estado["jogo"] = tipo
         marcar("jogo")
         print('   Dormindo. Diga "hey Jarvis" para voltar.')
@@ -346,11 +351,22 @@ def modo_voz():
 
 
 def _voz_em_thread():
-    import os, traceback
+    import os, subprocess, traceback
+    import psutil
     try:
         modo_voz()
     except Exception:
-        traceback.print_exc()
+        erro = traceback.format_exc()
+        print(erro)
+        with open(PASTA / "jarvis.erro.log", "a", encoding="utf-8") as f:  # não é sobrescrito ao reiniciar
+            f.write(f"--- {time.strftime('%d/%m/%Y %H:%M:%S')}\n{erro}\n")
+        # logo após ligar o PC o microfone/rede podem ainda não estar prontos: tenta de novo uma vez
+        if time.time() - psutil.boot_time() < 15 * 60 and not os.environ.get("JARVIS_REINICIO"):
+            print("Falhou logo após ligar o PC; tentando de novo em 30 s.")
+            time.sleep(30)
+            exe = PASTA / "venv" / "Scripts" / os.path.basename(sys.executable)  # o do venv, com as bibliotecas
+            subprocess.Popen([str(exe if exe.exists() else sys.executable), *sys.argv], cwd=PASTA,
+                             env={**os.environ, "JARVIS_REINICIO": "1"})
     finally:
         os._exit(0)  # a voz parou: fecha também a janela do HUD
 
