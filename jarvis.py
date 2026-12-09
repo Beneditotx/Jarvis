@@ -220,23 +220,57 @@ def modo_voz():
     cancelar, tarefa, grav, conversa = threading.Event(), None, None, False
     proxima_checagem = 0.0
 
-    mic = CFG["microfone"]
-    try:
-        sd.query_devices(mic, "input")
-    except Exception:  # microfone do config desconectado: usa o padrão do Windows
-        print(f"   Microfone '{mic}' não encontrado; usando o padrão do Windows.")
-        mic = None
-    with sd.InputStream(samplerate=TAXA, channels=1, dtype="int16", blocksize=BLOCO, device=mic,
-                        callback=lambda d, *_: fila.put(d[:, 0].copy())):
+    def abrir_mic(reiniciar=False):
+        if reiniciar:  # depois de hibernar/suspender o Windows recria os dispositivos: o PortAudio relê a lista
+            sd._terminate()
+            sd._initialize()
+        mic = CFG["microfone"]
+        try:
+            sd.query_devices(mic, "input")
+        except Exception:  # microfone do config desconectado: usa o padrão do Windows
+            print(f"   Microfone '{mic}' não encontrado; usando o padrão do Windows.")
+            mic = None
+        return sd.InputStream(samplerate=TAXA, channels=1, dtype="int16", blocksize=BLOCO, device=mic,
+                              callback=lambda d, *_: fila.put(d[:, 0].copy()))
+
+    def reabrir_mic(antigo):
+        antigo.close()
+        try:
+            novo = abrir_mic(reiniciar=True)
+            novo.start()
+            print("   Microfone reaberto.")
+            return novo
+        except Exception as e:
+            print("   Microfone ainda indisponível:", e)
+            return antigo  # tenta de novo daqui a pouco
+
+    def tempo_dormindo():  # segundos que o PC passou suspenso/hibernado desde que ligou
+        import ctypes
+        k = ctypes.windll.kernel32
+        k.GetTickCount64.restype = ctypes.c_ulonglong
+        sem_sono = ctypes.c_ulonglong()
+        k.QueryUnbiasedInterruptTime(ctypes.byref(sem_sono))  # não conta o tempo dormindo
+        return k.GetTickCount64() / 1000 - sem_sono.value / 1e7
+
+    sem_audio, ultimo = 0, tempo_dormindo()
+    with abrir_mic() as stream:
         if estado["jogo"]:
             print('\nModo jogo: diga "hey Jarvis" para acordar. Ctrl+C para sair.')
         else:
             boca.falar(f"Sistemas online. Às suas ordens, {CFG['como_te_chamar']}.", cancelar)
             print('\nDiga "hey Jarvis" e o seu pedido. Ctrl+C para sair.')
         while True:
+            # o PC voltou da hibernação/suspensão ou o microfone parou de mandar som: reabre
+            dormiu = tempo_dormindo()
+            if dormiu - ultimo > 2 or sem_audio >= 5:
+                stream, sem_audio = reabrir_mic(stream), 0
+                esvaziar()
+            ultimo = dormiu
             try:
                 bloco = fila.get(timeout=1)
+                sem_audio = 0
             except queue.Empty:
+                sem_audio += 1
                 continue
             if hud:  # o que o HUD mostra na linha JARVIS
                 hud.estado = ("jogo" if estado["jogo"] else "ouvindo" if grav else "falando" if boca.ocupada()
