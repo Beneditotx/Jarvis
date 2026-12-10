@@ -90,7 +90,16 @@ class Ouvido:
         seg, _ = self.modelo.transcribe(audio.astype(np.float32) / 32768, language="pt",
                                         beam_size=5 if self.na_gpu else 3,  # na placa sobra tempo para ouvir melhor
                                         vad_filter=vad, condition_on_previous_text=False, hotwords=self._palavras())
-        return " ".join(s.text.strip() for s in seg if s.no_speech_prob < 0.8).strip()
+        # sem fala de verdade o Whisper inventa texto (muitas vezes repetindo as dicas): descarta trechos incertos
+        texto = " ".join(s.text.strip() for s in seg if s.no_speech_prob < 0.6 and s.avg_logprob > -1.0
+                         and s.compression_ratio < 2.2).strip()
+        return "" if alucinacao(texto) else texto
+
+
+def alucinacao(texto):
+    """Texto em loop ("o WhatsApp, o WhatsApp, o WhatsApp...") é invenção do Whisper, não fala de alguém."""
+    p = re.findall(r"\w+", texto.lower())
+    return len(p) >= 8 and len(set(p)) / len(p) < 0.5
 
 
 _UN = "zero um dois três quatro cinco seis sete oito nove dez onze doze treze quatorze quinze dezesseis dezessete dezoito dezenove".split()
@@ -421,9 +430,9 @@ class Gravador:
 class Interrupcao:
     """Percebe o usuário falando por cima do Jarvis. O microfone também capta a voz dele pelo alto-falante (eco),
     mas o eco acompanha o volume do que está tocando; a voz do usuário não. Compara microfone / saída com o
-    normal dos últimos ~3 s e só dispara com fala (VAD) bem acima disso por `blocos` seguidos (4 = 320 ms)."""
+    normal dos últimos ~3 s e só dispara com fala (VAD) bem acima disso por `blocos` seguidos (8 = 640 ms)."""
 
-    def __init__(self, fator=3.0, blocos=4):
+    def __init__(self, fator=5.0, blocos=8):
         self.fator, self.blocos = fator, blocos
         self.razoes = collections.deque(maxlen=40)
         self.recentes = collections.deque(maxlen=6)  # começo da fala do usuário, para não perder a primeira palavra
