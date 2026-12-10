@@ -1,6 +1,7 @@
-"""Conversão de arquivos: imagens (Pillow), áudio e vídeo (ffmpeg) e documentos do Office (Word/Excel/PowerPoint).
+"""Conversão de arquivos: imagens (Pillow), áudio e vídeo (ffmpeg), PDF para Markdown (pymupdf4llm)
+e documentos do Office (Word/Excel/PowerPoint).
 Só oferece o que este PC consegue fazer; o arquivo novo fica ao lado do original e nunca substitui nada."""
-import os, shutil, subprocess
+import importlib.util, os, shutil, subprocess
 from pathlib import Path
 
 SEM_JANELA = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -33,6 +34,10 @@ def _ffmpeg():
     return shutil.which("ffmpeg")
 
 
+def _tem_pdf_md():
+    return importlib.util.find_spec("pymupdf4llm") is not None
+
+
 def formatos(origem):
     """Formatos para os quais este arquivo pode ser convertido, neste PC."""
     ext = Path(origem).suffix.lower().lstrip(".")
@@ -44,6 +49,8 @@ def formatos(origem):
         saida = VIDEO_SAI
     else:
         saida = next((list(t["sai"]) for p, t in OFFICE.items() if ext in t["entra"] and _tem_office(p)), [])
+    if ext == "pdf" and _tem_pdf_md():
+        saida = saida + ["md"]
     return [f for f in saida if f != ext and not (ext in ("jpg", "jpeg") and f == "jpg")]
 
 
@@ -52,6 +59,8 @@ def tabela():
     linhas = [("Imagens", sorted(IMAGENS), IMAGEM_SAI)]
     if _ffmpeg():
         linhas += [("Áudio", sorted(AUDIOS), AUDIO_SAI), ("Vídeo", sorted(VIDEOS), VIDEO_SAI)]
+    if _tem_pdf_md():
+        linhas.append(("PDF", ["pdf"], ["md"]))
     for progid, nome in (("Word.Application", "Documentos (Word)"), ("Excel.Application", "Planilhas (Excel)"),
                          ("PowerPoint.Application", "Apresentações (PowerPoint)")):
         if _tem_office(progid):
@@ -79,6 +88,9 @@ def converter(origem, formato):
     ext = origem.suffix.lower().lstrip(".")
     if ext in IMAGENS:
         _imagem(origem, destino, formato)
+    elif ext == "pdf" and formato == "md":
+        import pymupdf4llm
+        destino.write_text(pymupdf4llm.to_markdown(str(origem)), encoding="utf-8")
     elif ext in AUDIOS or ext in VIDEOS:
         _midia(origem, destino, formato, ext in VIDEOS)
     else:

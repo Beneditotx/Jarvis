@@ -48,7 +48,7 @@ frase a frase, enquanto ainda está pensando, e você pode interromper a qualque
 | ⚡ | **Energia** | *"Desliga / reinicia / suspende / hiberna o PC"* (sempre pede confirmação) |
 | 🔁 | **Rotinas** | *"Cria a rotina estudo: abrir Notion e tocar lofi"*, depois *"modo estudo"* |
 | ☀️ | **Bom dia** | Na primeira conversa da manhã: lembretes, clima e notícias |
-| 🔄 | **Conversor de arquivos** | *"Converte o relatório para PDF"*, ou pela aba **Conversor**: documentos, planilhas, apresentações, imagens, áudio e vídeo |
+| 🔄 | **Conversor de arquivos** | *"Converte o relatório para PDF"*, ou pela aba **Conversor**: documentos, planilhas, apresentações, imagens, áudio, vídeo e PDF para Markdown (.md) |
 | 🛡️ | **Segurança sob controle** | Aba **Segurança**: bloqueie ações, exija confirmação e veja o histórico de tudo o que ele fez |
 | 🎭 | **Emoções na voz** | Fica animado com boas notícias e preocupado com a CPU quente |
 | 📱 | **Pelo celular** | Converse por texto ou áudio via **Telegram** ou **WhatsApp** |
