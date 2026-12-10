@@ -82,10 +82,27 @@ class _Api:  # o que o HTML pode chamar: window.pywebview.api.<método>
     def passou(self, sim):  # mouse sobre a pílula
         self._hud._mouse_notch = bool(sim)
 
+    # ---------- conversor (roda do HUD e aba dos ajustes) ----------
+    def _janela(self):
+        return self._hud.janela
 
-class _ApiAjustes:  # janela de ajustes
-    def __init__(self, hud_):
-        self._hud = hud_
+    def escolher_arquivos(self):
+        import webview
+        r = self._janela().create_file_dialog(webview.FileDialog.OPEN, allow_multiple=True)
+        import conversor
+        return [[str(p), Path(p).name, conversor.formatos(p)] for p in (r or [])]
+
+    def converter(self, caminho, formato):
+        import conversor
+        try:
+            return {"ok": True, "msg": f"Pronto: {conversor.converter(caminho, formato).name}"}
+        except Exception as e:  # ValueError explica o motivo; o resto é falha inesperada
+            return {"ok": False, "msg": f"Não deu: {e}"}
+
+
+class _ApiAjustes(_Api):  # janela de ajustes
+    def _janela(self):
+        return self._hud.ajustes
 
     def dados(self):
         import sounddevice as sd
@@ -130,18 +147,6 @@ class _ApiAjustes:  # janela de ajustes
         os.startfile(arq)
         return "Histórico aberto."
 
-    def escolher_arquivos(self):
-        import webview
-        r = self._hud.ajustes.create_file_dialog(webview.FileDialog.OPEN, allow_multiple=True)
-        import conversor
-        return [[str(p), Path(p).name, conversor.formatos(p)] for p in (r or [])]
-
-    def converter(self, caminho, formato):
-        import conversor
-        try:
-            return {"ok": True, "msg": f"Pronto: {conversor.converter(caminho, formato).name}"}
-        except Exception as e:  # ValueError explica o motivo; o resto é falha inesperada
-            return {"ok": False, "msg": f"Não deu: {e}"}
 
     def tabela_conversao(self):
         import conversor
@@ -180,8 +185,6 @@ class HUD(hud.HUD):
             self.mostrar()
         elif nome == "ajustes":
             self._abrir_ajustes()
-        elif nome == "conversor":
-            self._abrir_ajustes("conversor")
         elif nome == "overlay":
             self.alternar_overlay()
         elif nome in FRASES:
@@ -203,19 +206,17 @@ class HUD(hud.HUD):
             gdi.DeleteObject(p)
         u32.SetWindowRgn(self.hwnd, rgn, True)  # o Windows passa a ser dono da região
 
-    def _abrir_ajustes(self, aba=""):
+    def _abrir_ajustes(self):
         if self.ajustes:
             try:
                 self.ajustes.restore()
                 self.ajustes.show()
-                if aba:
-                    self.ajustes.evaluate_js(f"abrirAba({aba!r})")
                 return
             except Exception:
                 self.ajustes = None
         k = u32.GetDpiForSystem() / 96
         w, h = round(760 * k), round(560 * k)
-        self.ajustes = webview.create_window(TITULO_AJ, url=(PASTA / "hud_ajustes.html").as_uri() + (f"#{aba}" if aba else ""), width=w, height=h,
+        self.ajustes = webview.create_window(TITULO_AJ, url=(PASTA / "hud_ajustes.html").as_uri(), width=w, height=h,
                                              background_color="#070f16", js_api=_ApiAjustes(self), min_size=(600, 420))
         self.ajustes.events.closed += lambda: setattr(self, "ajustes", None)
         self.ajustes.events.shown += lambda: _por_icone(TITULO_AJ)

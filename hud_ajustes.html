@@ -214,11 +214,7 @@ async function iniciar() {
   iniciar.feito = true;
   const d = await pywebview.api.dados();
   cfg = d.cfg; listas = { mics: d.mics, saidas: d.saidas, acoes: d.acoes };
-  mostrar(Math.max(0, ABAS.findIndex(a => a[0].toLowerCase() === decodeURIComponent(location.hash.slice(1)))));
-}
-function abrirAba(nome) {  // roda do HUD com os Ajustes já abertos
-  const i = ABAS.findIndex(a => a[0].toLowerCase() === nome);
-  if (i >= 0 && iniciar.feito) mostrar(i);
+  mostrar(0);
 }
 window.addEventListener("pywebviewready", iniciar);
 if (api()) iniciar();

@@ -45,7 +45,8 @@
   .ponto { width:5px; height:5px; border-radius:50%; background:var(--cor); box-shadow:0 0 6px var(--cor);
            animation:pulsar var(--pulso) ease-in-out infinite; }
   #aviso { position:absolute; left:0; width:340px; top:306px; text-align:center; font-size:10px; letter-spacing:2px;
-           color:var(--claro); opacity:0; transition:opacity .3s; }
+           color:var(--claro); opacity:0; transition:opacity .3s;
+           white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 
   /* ---------- painel (direita) ---------- */
   .painel { opacity:0; transform:translateX(-24px); pointer-events:none; transition:opacity .35s, transform .35s;
@@ -146,18 +147,55 @@ const CMDS = [  // id, rótulo, ícone (Segoe MDL2 Assets)
   ["monitor","MONITOR",""], ["diagnostico","DIAGNÓSTICO",""], ["clima","CLIMA",""],
   ["noticias","NOTÍCIAS",""], ["ajustes","AJUSTES",""], ["lembretes","LEMBRETES",""],
   ["jogo","MODO JOGO",""], ["overlay","OVERLAY FPS",""], ["conversor","CONVERSOR",""], ["voz","FALAR",""], ["minimizar","MINIMIZAR",""] ];
-const C = 170, R1 = 80, R2 = 150, N = CMDS.length;
+const C = 170, R1 = 80, R2 = 150;
 const pt = (r, a) => [C + r * Math.cos(a), C + r * Math.sin(a)];
-CMDS.forEach(([id, rot, ico], i) => {
-  const passo = 2 * Math.PI / N, a0 = -Math.PI / 2 - passo / 2 + i * passo + .02, a1 = a0 + passo - .04, meio = (a0 + a1) / 2;
-  const [x0,y0] = pt(R2,a0), [x1,y1] = pt(R2,a1), [x2,y2] = pt(R1,a1), [x3,y3] = pt(R1,a0), [tx,ty] = pt((R1 + R2) / 2, meio);
-  const g = document.createElementNS("http://www.w3.org/2000/svg", "g");
-  g.setAttribute("class", "seg");
-  g.innerHTML = `<path d="M${x0} ${y0} A${R2} ${R2} 0 0 1 ${x1} ${y1} L${x2} ${y2} A${R1} ${R1} 0 0 0 ${x3} ${y3} Z"/>` +
-    `<text class="ico" x="${tx}" y="${ty - 1}">${ico}</text><text x="${tx}" y="${ty + 14}">${rot}</text>`;
-  g.addEventListener("click", () => comando(id, rot));
-  document.getElementById("segs").appendChild(g);
-});
+function desenharRoda(lista) {  // fatias da roda: o menu padrão (CMDS) ou o do conversor
+  const segs = document.getElementById("segs"), N = lista.length;
+  segs.innerHTML = "";
+  lista.forEach(([id, rot, ico], i) => {
+    const passo = 2 * Math.PI / N, a0 = -Math.PI / 2 - passo / 2 + i * passo + .02, a1 = a0 + passo - .04, meio = (a0 + a1) / 2;
+    const [x0,y0] = pt(R2,a0), [x1,y1] = pt(R2,a1), [x2,y2] = pt(R1,a1), [x3,y3] = pt(R1,a0), [tx,ty] = pt((R1 + R2) / 2, meio);
+    const g = document.createElementNS("http://www.w3.org/2000/svg", "g");
+    g.setAttribute("class", "seg");
+    g.innerHTML = `<path d="M${x0} ${y0} A${R2} ${R2} 0 ${passo > Math.PI ? 1 : 0} 1 ${x1} ${y1} L${x2} ${y2} ` +
+      `A${R1} ${R1} 0 ${passo > Math.PI ? 1 : 0} 0 ${x3} ${y3} Z"/>` +
+      `<text class="ico" x="${tx}" y="${ty - 1}">${ico}</text><text x="${tx}" y="${ty + 14}">${rot}</text>`;
+    g.addEventListener("click", () => comando(id, rot));
+    segs.appendChild(g);
+  });
+}
+desenharRoda(CMDS);
+
+// ---------- conversor na roda: escolhe arquivos, a roda mostra os formatos possíveis, clica e converte ----------
+let arquivos = [];  // [caminho, nome, formatos]
+function menuConversor() {
+  const comuns = arquivos.length ? arquivos[0][2].filter(f => arquivos.every(a => a[2].includes(f))) : [];
+  desenharRoda([["arquivo", arquivos.length ? "OUTRO ARQUIVO" : "ESCOLHER ARQUIVO", ""],
+                ...comuns.slice(0, 8).map(f => ["fmt:" + f, f.toUpperCase(), ""]),
+                ["voltar", "VOLTAR", ""]]);
+  return comuns.length;
+}
+async function conversor(id) {
+  if (id === "conversor") { arquivos = []; menuConversor(); return; }
+  if (id === "voltar") { arquivos = []; desenharRoda(CMDS); return; }
+  if (!api()) return;
+  if (id === "arquivo") {
+    arquivos = await pywebview.api.escolher_arquivos();
+    const n = menuConversor();
+    if (arquivos.length) avisar(!n ? "SEM CONVERSÃO PARA ESSE ARQUIVO" :
+                                arquivos.length > 1 ? `${arquivos.length} ARQUIVOS` : arquivos[0][1], 3000);
+    return;
+  }
+  const fmt = id.slice(4);
+  let ok = 0, ultima = "";
+  for (const [caminho, nome] of arquivos) {
+    avisar(`CONVERTENDO ${nome}...`, 600000);
+    const r = await pywebview.api.converter(caminho, fmt);
+    ok += r.ok; ultima = r.msg;
+  }
+  avisar(arquivos.length > 1 ? `${ok} DE ${arquivos.length} CONVERTIDOS` : ultima, 5000);
+}
+
 document.getElementById("nucleo").addEventListener("click", () => comando("voz", "FALAR"));
 // botão direito no núcleo: manda o HUD para segundo plano
 document.addEventListener("contextmenu", e => {
@@ -176,11 +214,17 @@ function abrirRoda(sim) {
 }
 document.getElementById("nucleo").addEventListener("mouseenter", () => abrirRoda(true));
 document.getElementById("zona").addEventListener("mouseleave", () => abrirRoda(false));
+function avisar(texto, ms = 1500) {
+  const av = document.getElementById("aviso");
+  av.textContent = `▸ ${texto}`; av.style.opacity = 1;
+  clearTimeout(avisar.t); avisar.t = setTimeout(() => av.style.opacity = 0, ms);
+}
+const DO_CONVERSOR = new Set(["conversor", "voltar", "arquivo"]);
 function comando(id, rot) {
+  if (DO_CONVERSOR.has(id) || id.startsWith("fmt:")) { conversor(id); return; }
   if (id === "monitor") { document.body.classList.toggle("monitor"); forma(); }
   if (id === "minimizar") abrirRoda(false);
-  const av = document.getElementById("aviso");
-  av.textContent = `▸ ${rot}`; av.style.opacity = 1; setTimeout(() => av.style.opacity = 0, 1500);
+  avisar(rot);
   if (id !== "monitor" && api()) pywebview.api.comando(id);
 }
 
