@@ -603,7 +603,8 @@ ESQUEMAS = [
        consulta="o que pesquisar", onde={"type": "string", "enum": ["google", "youtube", "maps"]}),
     _f("pesquisar_web", "Busca na internet e devolve trechos para você responder perguntas atuais "
                         "(preços, resultados, fatos)", ["consulta"], consulta="o que buscar"),
-    _f("noticias", "Manchetes de agora", tema="assunto opcional, ex: tecnologia",
+    _f("noticias", "Manchetes de agora; com tema, as últimas notícias sobre qualquer assunto (empresa, app, jogo, "
+                   "pessoa). Use esta, não pesquisar_web, para notícias e novidades", tema="assunto opcional, ex: Discord",
        quantidade={"type": "integer", "description": "de 1 a 8"}),
     _f("clima", "Tempo agora e previsão de 3 dias", cidade="cidade; omita para usar a do usuário"),
     _f("tocar_musica", "Toca uma música ou artista", ["nome"], nome="música e/ou artista",

@@ -180,6 +180,8 @@ class HUD(hud.HUD):
             self.mostrar()
         elif nome == "ajustes":
             self._abrir_ajustes()
+        elif nome == "conversor":
+            self._abrir_ajustes("conversor")
         elif nome == "overlay":
             self.alternar_overlay()
         elif nome in FRASES:
@@ -201,17 +203,19 @@ class HUD(hud.HUD):
             gdi.DeleteObject(p)
         u32.SetWindowRgn(self.hwnd, rgn, True)  # o Windows passa a ser dono da região
 
-    def _abrir_ajustes(self):
+    def _abrir_ajustes(self, aba=""):
         if self.ajustes:
             try:
                 self.ajustes.restore()
                 self.ajustes.show()
+                if aba:
+                    self.ajustes.evaluate_js(f"abrirAba({aba!r})")
                 return
             except Exception:
                 self.ajustes = None
         k = u32.GetDpiForSystem() / 96
         w, h = round(760 * k), round(560 * k)
-        self.ajustes = webview.create_window(TITULO_AJ, url=(PASTA / "hud_ajustes.html").as_uri(), width=w, height=h,
+        self.ajustes = webview.create_window(TITULO_AJ, url=(PASTA / "hud_ajustes.html").as_uri() + (f"#{aba}" if aba else ""), width=w, height=h,
                                              background_color="#070f16", js_api=_ApiAjustes(self), min_size=(600, 420))
         self.ajustes.events.closed += lambda: setattr(self, "ajustes", None)
         self.ajustes.events.shown += lambda: _por_icone(TITULO_AJ)

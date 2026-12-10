@@ -106,7 +106,7 @@ def cotacao(consulta):
 
 
 def pesquisar_web(consulta):
-    """Devolve trechos dos primeiros resultados para a IA resumir (Bing; reservas: DuckDuckGo e Wikipédia)."""
+    """Devolve trechos dos primeiros resultados para a IA resumir (DuckDuckGo; reservas: Bing e Wikipédia)."""
     try:
         moeda = cotacao(consulta)
         if moeda:
@@ -121,7 +121,7 @@ def pesquisar_web(consulta):
         return not chaves or sum(any(k in r.lower() for k in chaves) for r in res) >= 2
 
     reserva = None
-    for buscar in (_bing, lambda c: _ddg_lite(c)[0]):
+    for buscar in (lambda c: _ddg_lite(c)[0], _bing):  # o Bing, lido por programa, ignora quase toda a pergunta
         try:
             res = buscar(consulta)
         except Exception:
