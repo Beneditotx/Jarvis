@@ -36,6 +36,25 @@
   footer button { all:unset; padding:8px 16px; border-radius:8px; cursor:pointer; font-weight:600; }
   #salvar { background:#0d2a38; color:#00d8ff; } #salvar:hover { background:#123a4d; }
   #reiniciar { background:#00a8cc; color:#021; } #reiniciar:hover { background:#00c4ee; }
+  .campo.largo { flex-direction:column; align-items:stretch; }
+  .marcas { display:grid; grid-template-columns:repeat(auto-fill, minmax(190px, 1fr)); gap:6px; margin-top:4px; }
+  .marca { display:flex; gap:8px; align-items:center; padding:6px 9px; border-radius:7px; background:#050d14;
+           border:1px solid #12293a; cursor:pointer; font-size:12.5px; }
+  .marca:hover { border-color:#1f4a60; } .marca input { accent-color:#00d8ff; }
+  .marca:has(input:checked) { border-color:#00a8cc; background:#0a2230; color:#bff4ff; }
+  .botao { all:unset; padding:8px 14px; border-radius:8px; cursor:pointer; font-weight:600; background:#0d2a38; color:#00d8ff; }
+  .botao:hover { background:#123a4d; } .botao.forte { background:#00a8cc; color:#021; } .botao.forte:hover { background:#00c4ee; }
+  .botao[disabled] { opacity:.45; pointer-events:none; }
+  .arq { display:flex; align-items:center; gap:12px; background:#0a1720; border:1px solid #12293a; border-radius:10px;
+         padding:10px 14px; margin-bottom:8px; }
+  .arq .nome { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:600; }
+  .arq select { width:110px; } .arq .st { width:230px; font-size:12px; color:#6f8c99; }
+  .arq .st.ok { color:#5fe0a0; cursor:pointer; } .arq .st.erro { color:#ff8a7a; }
+  .tabconv { width:100%; border-collapse:collapse; font-size:12.5px; margin-top:6px; }
+  .tabconv td { padding:8px 10px; border-bottom:1px solid #10242f; vertical-align:top; color:#a5c6d3; }
+  .tabconv td:first-child { color:#e1f5ff; font-weight:600; width:150px; }
+  .tabconv b { color:#00d8ff; font-weight:600; }
+  h3 { font:600 14px Bahnschrift,sans-serif; letter-spacing:1px; margin:22px 0 4px; color:#9fbac6; }
 </style>
 </head>
 <body>
@@ -87,7 +106,15 @@ const ABAS = [
     ["modo_jogo_automatico", "Modo jogo automático", "Libera memória quando um jogo abre.", "chave"],
     ["modo_jogo_tela_cheia", "Tela cheia conta como jogo", "", "chave"],
     ["overlay_fps", "Overlay de FPS no jogo", "", "chave"],
-    ["jogos", "Lista de jogos", "Um executável por linha.", "linhas"]]] ];
+    ["jogos", "Lista de jogos", "Um executável por linha.", "linhas"]]],
+  ["Segurança", "", [
+    ["acoes_confirmar", "Sempre pedir confirmação", "O Jarvis pergunta antes e só faz se você disser \"sim\". Desligar o PC e mandar WhatsApp já pedem sempre; e qualquer ação depois de ele ler um site, a tela ou uma notificação também.", "marcas", "acoes"],
+    ["acoes_bloqueadas", "Ações bloqueadas", "O Jarvis nunca faz estas, nem por voz, nem pelo celular, nem em rotinas.", "marcas", "acoes"]],
+    () => `<div class="campo"><div><div class="rot">Histórico de ações</div><div class="dica">Tudo o que o Jarvis fez, com data e hora (fica só neste PC).</div></div>
+      <button class="botao" onclick="pywebview.api.abrir_historico().then(m => document.getElementById('msg').textContent = m)">Abrir</button></div>
+      <div class="dica" style="margin-top:14px">Proteções fixas: ele nunca digita em terminais nem na caixa Executar, não abre programas executáveis
+      por arquivo, não fecha processos do sistema e só atende o celular pareado. Bloquear e confirmar valem na hora, sem reiniciar.</div>`],
+  ["Conversor", "", [], conversor] ];
 
 const api = () => window.pywebview && pywebview.api;
 let cfg = {}, listas = {};
@@ -100,6 +127,9 @@ function campo([k, rot, dica, tipo, op]) {
       oninput="this.nextElementSibling.textContent=this.value"><span>${v ?? op[0]}</span></div>`;
   else if (tipo === "chave") ctl = `<label class="chave"><input type="checkbox" id="${id}" ${v !== false ? "checked" : ""}><b></b></label>`;
   else if (tipo === "linhas") ctl = `<textarea id="${id}">${(v || []).join("\n")}</textarea>`;
+  else if (tipo === "marcas") return `<div class="campo largo" id="${id}"><div><div class="rot">${rot}</div><div class="dica">${dica}</div></div>
+      <div class="marcas">${listas[op].map(([val, r, d]) => `<label class="marca" title="${d.replace(/"/g, "&quot;")}"><input type="checkbox"
+      data-k="${k}" value="${val}" ${(v || []).includes(val) ? "checked" : ""}>${r}</label>`).join("")}</div></div>`;
   else {
     const ops = typeof op === "string" ? listas[op] : op;
     ctl = `<select id="${id}">${ops.map(([val, r]) => `<option value='${JSON.stringify(val)}' ${JSON.stringify(val) === JSON.stringify(v ?? null) ? "selected" : ""}>${r}</option>`).join("")}</select>`;
@@ -107,9 +137,9 @@ function campo([k, rot, dica, tipo, op]) {
   return `<div class="campo"><div><div class="rot">${rot}</div>${dica ? `<div class="dica">${dica}</div>` : ""}</div>${ctl}</div>`;
 }
 function mostrar(i) {
-  const [nome, , campos] = ABAS[i];
+  const [nome, , campos, extra] = ABAS[i];
   coletar();
-  document.getElementById("conteudo").innerHTML = `<h2>${nome}</h2>` + campos.map(campo).join("");
+  document.getElementById("conteudo").innerHTML = `<h2>${nome}</h2>` + campos.map(campo).join("") + (extra ? extra() : "");
   document.querySelectorAll("nav button").forEach((b, j) => b.classList.toggle("ativo", i === j));
 }
 function coletar() {  // guarda o que está na tela em cfg (troca de aba não perde nada)
@@ -119,6 +149,7 @@ function coletar() {  // guarda o que está na tela em cfg (troca de aba não pe
     if (tipo === "faixa") cfg[k] = Number(el.value);
     else if (tipo === "chave") cfg[k] = el.checked;
     else if (tipo === "linhas") cfg[k] = el.value.split("\n").map(s => s.trim()).filter(Boolean);
+    else if (tipo === "marcas") cfg[k] = [...el.querySelectorAll("input:checked")].map(e => e.value);
     else if (tipo === "lista") cfg[k] = JSON.parse(el.value);
     else cfg[k] = k === "cidade" || k === "voz_elevenlabs" ? (el.value.trim() || null) : el.value.trim();
   }
@@ -128,6 +159,48 @@ async function salvar(reiniciar) {
   const r = await pywebview.api.salvar(cfg, reiniciar);
   document.getElementById("msg").textContent = r;
 }
+// ---------- conversor: escolhe arquivos, escolhe o formato e converte (o novo fica ao lado do original) ----------
+let arquivos = [];
+function conversor() {
+  setTimeout(desenharTabela, 0);
+  return `<div class="dica" style="margin:-8px 0 14px">Escolha um ou mais arquivos e o formato novo. O arquivo convertido fica na mesma pasta, com o mesmo nome; nada é substituído.</div>
+    <div style="display:flex;gap:10px;margin-bottom:14px"><button class="botao" onclick="escolher()">Escolher arquivos</button>
+    <button class="botao forte" id="conv-tudo" onclick="converterTudo()" ${arquivos.length ? "" : "disabled"}>Converter tudo</button></div>
+    <div id="fila">${arquivos.map(linhaArq).join("")}</div>
+    <h3>O QUE ESTE PC CONVERTE</h3><table class="tabconv" id="tabconv"><tr><td>Carregando...</td></tr></table>`;
+}
+const esc = t => String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+function linhaArq([cam, nome, fmts, st, cls], i) {
+  const ops = fmts.length ? fmts.map(f => `<option ${f === (arquivos[i][5] || "pdf") ? "selected" : ""}>${f}</option>`).join("") : "";
+  return `<div class="arq"><div class="nome" title="${esc(cam)}">${esc(nome)}</div>
+    ${fmts.length ? `<select onchange="arquivos[${i}][5]=this.value">${ops}</select>` : ""}
+    <div class="st ${cls || ""}" ${cls === "ok" ? `onclick="pywebview.api.abrir_pasta(arquivos[${i}][0])" title="Abrir a pasta"` : ""}>${esc(st || (fmts.length ? "" : "Formato não suportado neste PC"))}</div></div>`;
+}
+function redesenharFila() {
+  document.getElementById("fila").innerHTML = arquivos.map(linhaArq).join("");
+  document.getElementById("conv-tudo").toggleAttribute("disabled", !arquivos.some(a => a[2].length));
+}
+async function escolher() {
+  const novos = await pywebview.api.escolher_arquivos();
+  arquivos = novos.map(([c, n, f]) => [c, n, f, "", "", f.includes("pdf") ? "pdf" : f[0]]);
+  redesenharFila();
+}
+async function converterTudo() {
+  document.getElementById("conv-tudo").setAttribute("disabled", "");
+  for (const a of arquivos) {
+    if (!a[2].length) continue;
+    a[3] = `Convertendo para ${a[5]}...`; a[4] = ""; redesenharFila();
+    const r = await pywebview.api.converter(a[0], a[5]);
+    a[3] = r.msg; a[4] = r.ok ? "ok" : "erro"; redesenharFila();
+  }
+}
+async function desenharTabela() {
+  const t = document.getElementById("tabconv");
+  if (!t) return;
+  const linhas = await pywebview.api.tabela_conversao();
+  t.innerHTML = linhas.map(([g, ent, sai]) => `<tr><td>${g}</td><td>${ent.join(", ")}<br>→ <b>${sai.join(", ")}</b></td></tr>`).join("");
+}
+
 ABAS.forEach(([nome, ico], i) => {
   const b = document.createElement("button");
   b.innerHTML = `<i>${ico}</i>${nome}`;
@@ -140,7 +213,7 @@ async function iniciar() {
   if (iniciar.feito) return;
   iniciar.feito = true;
   const d = await pywebview.api.dados();
-  cfg = d.cfg; listas = { mics: d.mics, saidas: d.saidas };
+  cfg = d.cfg; listas = { mics: d.mics, saidas: d.saidas, acoes: d.acoes };
   mostrar(0);
 }
 window.addEventListener("pywebviewready", iniciar);

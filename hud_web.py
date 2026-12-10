@@ -64,7 +64,9 @@ CAMPOS_AJ = {"como_te_chamar", "cidade", "cerebro_online", "voz_elevenlabs", "vo
              "microfone", "alto_falante", "sensibilidade_hey_jarvis", "sensibilidade_interromper",
              "silencio_para_terminar", "interromper_falando", "telegram_responder_em_audio", "telegram_lembretes", "segundos_de_conversa_aberta", "usar_gpu_na_fala", "hud_notch", "hud_escala",
              "hud_posicao", "hud_atalho", "modo_jogo_automatico", "modo_jogo_tela_cheia", "overlay_fps", "jogos",
-             "rotinas", "bom_dia", "avisos_bateria", "avisos_temperatura", "limite_temp_cpu", "limite_temp_gpu"}
+             "rotinas", "bom_dia", "avisos_bateria", "avisos_temperatura", "limite_temp_cpu", "limite_temp_gpu",
+             "acoes_bloqueadas", "acoes_confirmar"}
+SEGURANCA = {"acoes_bloqueadas", "acoes_confirmar"}  # valem na hora, sem reiniciar
 
 
 class _Api:  # o que o HTML pode chamar: window.pywebview.api.<método>
@@ -101,17 +103,54 @@ class _ApiAjustes:  # janela de ajustes
         for lista, k in ((ent, "microfone"), (sai, "alto_falante")):  # mantém o atual mesmo se desconectado
             if cfg.get(k) and all(cfg[k] != n for n, _ in lista):
                 lista.append([cfg[k], f"{cfg[k]} (desconectado)"])
-        return {"cfg": cfg, "mics": ent, "saidas": sai}
+        from ferramentas import ESQUEMAS
+        acoes = [[e["function"]["name"], e["function"]["name"].replace("_", " ").capitalize(),
+                  e["function"]["description"][:90]] for e in ESQUEMAS]
+        cfg.setdefault("acoes_bloqueadas", [])
+        cfg.setdefault("acoes_confirmar", [])
+        return {"cfg": cfg, "mics": ent, "saidas": sai, "acoes": acoes}
 
     def salvar(self, novos, reiniciar):
         arq = PASTA / "config.json"
         cfg = json.loads(arq.read_text(encoding="utf-8"))
-        cfg.update({k: v for k, v in dict(novos).items() if k in CAMPOS_AJ})
+        novos = {k: v for k, v in dict(novos).items() if k in CAMPOS_AJ}
+        cfg.update(novos)
         arq.write_text(json.dumps(cfg, indent=2, ensure_ascii=False), encoding="utf-8")
+        self._hud.cfg_vivo.update({k: list(v) for k, v in novos.items() if k in SEGURANCA})
         if reiniciar:
             threading.Timer(0.3, self._hud._sair, kwargs={"reiniciar": True}).start()
             return "Salvo. Reiniciando o Jarvis..."
-        return "Salvo. Reinicie o Jarvis para aplicar."
+        return "Salvo. Reinicie o Jarvis para aplicar (a aba Segurança já vale agora)."
+
+    # ---------- histórico e conversor ----------
+    def abrir_historico(self):
+        arq = PASTA / "jarvis.acoes.log"
+        if not arq.exists():
+            return "Ainda não há ações registradas."
+        os.startfile(arq)
+        return "Histórico aberto."
+
+    def escolher_arquivos(self):
+        import webview
+        r = self._hud.ajustes.create_file_dialog(webview.FileDialog.OPEN, allow_multiple=True)
+        import conversor
+        return [[str(p), Path(p).name, conversor.formatos(p)] for p in (r or [])]
+
+    def converter(self, caminho, formato):
+        import conversor
+        try:
+            return {"ok": True, "msg": f"Pronto: {conversor.converter(caminho, formato).name}"}
+        except Exception as e:  # ValueError explica o motivo; o resto é falha inesperada
+            return {"ok": False, "msg": f"Não deu: {e}"}
+
+    def tabela_conversao(self):
+        import conversor
+        return conversor.tabela()
+
+    def abrir_pasta(self, caminho):
+        p = Path(caminho).parent
+        if p.is_dir():
+            os.startfile(p)
 
 
 class HUD(hud.HUD):
@@ -127,6 +166,7 @@ class HUD(hud.HUD):
         self.usar_notch = cfg.get("hud_notch", True)
         self.hwnd_notch, self._mouse_notch, self._pilula, self.ajustes = None, False, None, None
         self._no_jogo = False
+        self.cfg_vivo = cfg            # o mesmo dicionário que as ferramentas usam (a aba Segurança vale na hora)
         super().__init__(cfg, sensores)
 
     # ---------- comandos vindos do HTML (thread do pywebview) ----------
@@ -293,36 +333,26 @@ class HUD(hud.HUD):
         self.janela = webview.create_window(TITULO, url=HTML.as_uri(), x=x, y=y, width=largura, height=altura,
                                             frameless=True, on_top=True, easy_drag=False, focus=False, shadow=False,
                                             background_color=FUNDO, hidden=True, js_api=_Api(self))
-        ow, oh = round(OVERLAY_W * k), round(OVERLAY_H * k)
-        self.overlay = webview.create_window(TITULO_FPS, url=(PASTA / "hud_overlay.html").as_uri(), x=12, y=12,
-                                             width=ow, height=oh, frameless=True, on_top=True, easy_drag=False,
-                                             focus=False, shadow=False, background_color="#04080d", hidden=True,
-                                             min_size=(50, 20))
+        self.overlay = None  # criado só no primeiro jogo (_criar_overlay)
         nw, nh = round(NOTCH_W * k), round(NOTCH_H * k)
         nx = lw // 2 - nw // 2  # mesma conta de _notch_fora_do_lugar
         self.notch = webview.create_window(TITULO_NOTCH, url=(PASTA / "hud_notch.html").as_uri(), x=nx, y=0,
                                            width=nw, height=nh, frameless=True, on_top=True, easy_drag=False,
                                            focus=False, shadow=False, background_color="#000000", hidden=True,
                                            js_api=_Api(self), min_size=(50, 20))  # padrão 200x100 esticava a pílula
-        ok, ok2, ok3 = threading.Event(), threading.Event(), threading.Event()
+        ok, ok3 = threading.Event(), threading.Event()
         self.janela.events.loaded += ok.set
-        self.overlay.events.loaded += ok2.set
         self.notch.events.loaded += ok3.set
         PRONTO.set()
         ok.wait()
-        ok2.wait(15)  # janela escondida: não deixa travar se o evento não vier
-        ok3.wait(15)
+        ok3.wait(15)  # janela escondida: não deixa travar se o evento não vier
         self.janela.evaluate_js(f"document.body.style.zoom = {z}")
         self.hwnd = self._preparar(TITULO, atravessar=False)
-        self.hwnd_fps = self._preparar(TITULO_FPS, atravessar=True)
         self.hwnd_notch = self._preparar(TITULO_NOTCH, atravessar=False)
         if self.hwnd:  # o pywebview desconta borda/barra de título que a janela sem moldura não tem
             u32.SetWindowPos(self.hwnd, 0, x, y, largura, altura, 0x0010 | 0x0004)  # NOACTIVATE | NOZORDER
         if self.hwnd_notch:
             u32.SetWindowPos(self.hwnd_notch, 0, nx, 0, nw, nh, 0x0010 | 0x0004)
-        if self.hwnd_fps:  # tamanho exato e cantos arredondados (o recorte acompanha o raio do CSS)
-            u32.SetWindowPos(self.hwnd_fps, 0, 12, 12, ow, oh, 0x0010 | 0x0004)
-            u32.SetWindowRgn(self.hwnd_fps, gdi.CreateRoundRectRgn(0, 0, ow + 1, oh + 1, round(28 * k), round(28 * k)), True)
         self._forma(False, False)
         self._notch(False)
         self.visivel, notch_visivel = False, False
@@ -335,7 +365,7 @@ class HUD(hud.HUD):
             self._atender_pedidos()
             for h in (self.hwnd, self.hwnd_fps, self.hwnd_notch):  # ao voltar da hibernação o Windows religa o Mica
                 _sem_mica(h)
-            jogo =self._jogo_na_frente() if self.estado == "jogo" else None
+            jogo = self._jogo_na_frente() if self.estado == "jogo" else None
             if jogo and not no_jogo:  # entrou no jogo: some o HUD e a pílula
                 self.janela.hide()
             elif no_jogo and not jogo and self.visivel:
@@ -344,10 +374,13 @@ class HUD(hud.HUD):
             if (no_jogo and self.cfg_overlay) != ov_visivel:  # overlay: no jogo e ligado (atalho/bandeja alternam)
                 ov_visivel = not ov_visivel
                 if ov_visivel:
+                    if self.overlay is None:
+                        self._criar_overlay()
                     self._mostrar(self.overlay, TITULO_FPS, True)
                 else:
                     self.fps.parar()
-                    self.overlay.hide()
+                    if self.overlay:
+                        self.overlay.hide()
             esconder = no_jogo or tela_cheia() or self._ocupa_tela()  # tela cheia ou janela sem bordas
             if self.usar_notch and notch_visivel == esconder:
                 notch_visivel = not esconder
@@ -387,6 +420,22 @@ class HUD(hud.HUD):
                     time.sleep(0.08)
             self._sincronizar_apres()
             time.sleep(1.0 if self.estado == "jogo" else 0.08 if getattr(self, "_apres", None) else 0.25)
+
+    def _criar_overlay(self):
+        """Overlay de FPS do jogo. Só nasce no primeiro jogo: escondido ele ocupava ~50 MB e um processo à toa."""
+        k = self.k
+        ow, oh = round(OVERLAY_W * k), round(OVERLAY_H * k)
+        pronto = threading.Event()
+        self.overlay = webview.create_window(TITULO_FPS, url=(PASTA / "hud_overlay.html").as_uri(), x=12, y=12,
+                                             width=ow, height=oh, frameless=True, on_top=True, easy_drag=False,
+                                             focus=False, shadow=False, background_color="#04080d", hidden=True,
+                                             min_size=(50, 20))
+        self.overlay.events.loaded += pronto.set
+        pronto.wait(15)
+        self.hwnd_fps = self._preparar(TITULO_FPS, atravessar=True)
+        if self.hwnd_fps:  # tamanho exato e cantos arredondados (o recorte acompanha o raio do CSS)
+            u32.SetWindowPos(self.hwnd_fps, 0, 12, 12, ow, oh, 0x0010 | 0x0004)
+            u32.SetWindowRgn(self.hwnd_fps, gdi.CreateRoundRectRgn(0, 0, ow + 1, oh + 1, round(28 * k), round(28 * k)), True)
 
     @staticmethod
     def _js(janela, pacote):

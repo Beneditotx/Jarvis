@@ -1,0 +1,159 @@
+"""Conversão de arquivos: imagens (Pillow), áudio e vídeo (ffmpeg) e documentos do Office (Word/Excel/PowerPoint).
+Só oferece o que este PC consegue fazer; o arquivo novo fica ao lado do original e nunca substitui nada."""
+import os, shutil, subprocess
+from pathlib import Path
+
+SEM_JANELA = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+IMAGENS = {"png", "jpg", "jpeg", "bmp", "gif", "tiff", "tif", "webp", "ico"}
+IMAGEM_SAI = ["png", "jpg", "webp", "bmp", "gif", "tiff", "ico", "pdf"]
+AUDIOS = {"mp3", "wav", "ogg", "flac", "m4a", "aac", "wma", "opus", "aiff"}
+AUDIO_SAI = ["mp3", "wav", "ogg", "flac", "m4a", "opus"]
+VIDEOS = {"mp4", "mkv", "avi", "mov", "webm", "wmv", "flv", "m4v", "mpeg", "mpg", "3gp"}
+VIDEO_SAI = ["mp4", "mkv", "avi", "mov", "webm", "gif", "mp3", "wav"]  # mp3/wav: só o som do vídeo
+# Office: formato de saída -> número do SaveAs (Word: WdSaveFormat; Excel: XlFileFormat; PowerPoint: PpSaveAsFileType)
+WORD = {"entra": {"docx", "doc", "rtf", "odt", "txt", "htm", "html", "pdf", "xml", "dotx"},
+        "sai": {"pdf": 17, "docx": 16, "doc": 0, "rtf": 6, "odt": 23, "txt": 2, "html": 10, "xps": 18}}
+EXCEL = {"entra": {"xlsx", "xls", "xlsm", "csv", "ods", "tsv"},
+         "sai": {"pdf": -1, "xlsx": 51, "xls": 56, "csv": 62, "ods": 60, "html": 44, "txt": 42}}
+POWERPOINT = {"entra": {"pptx", "ppt", "odp", "pps", "ppsx"},
+              "sai": {"pdf": 32, "pptx": 24, "ppt": 1, "odp": 35, "png": 18, "jpg": 17}}
+OFFICE = {"Word.Application": WORD, "Excel.Application": EXCEL, "PowerPoint.Application": POWERPOINT}
+
+
+def _tem_office(progid):
+    import winreg
+    try:
+        winreg.CloseKey(winreg.OpenKey(winreg.HKEY_CLASSES_ROOT, progid + "\\CLSID"))
+        return True
+    except OSError:
+        return False
+
+
+def _ffmpeg():
+    return shutil.which("ffmpeg")
+
+
+def formatos(origem):
+    """Formatos para os quais este arquivo pode ser convertido, neste PC."""
+    ext = Path(origem).suffix.lower().lstrip(".")
+    if ext in IMAGENS:
+        saida = IMAGEM_SAI
+    elif ext in AUDIOS and _ffmpeg():
+        saida = AUDIO_SAI
+    elif ext in VIDEOS and _ffmpeg():
+        saida = VIDEO_SAI
+    else:
+        saida = next((list(t["sai"]) for p, t in OFFICE.items() if ext in t["entra"] and _tem_office(p)), [])
+    return [f for f in saida if f != ext and not (ext in ("jpg", "jpeg") and f == "jpg")]
+
+
+def tabela():
+    """O que este PC converte, para mostrar na aba e no README: [(grupo, entradas, saídas)]."""
+    linhas = [("Imagens", sorted(IMAGENS), IMAGEM_SAI)]
+    if _ffmpeg():
+        linhas += [("Áudio", sorted(AUDIOS), AUDIO_SAI), ("Vídeo", sorted(VIDEOS), VIDEO_SAI)]
+    for progid, nome in (("Word.Application", "Documentos (Word)"), ("Excel.Application", "Planilhas (Excel)"),
+                         ("PowerPoint.Application", "Apresentações (PowerPoint)")):
+        if _tem_office(progid):
+            linhas.append((nome, sorted(OFFICE[progid]["entra"]), list(OFFICE[progid]["sai"])))
+    return linhas
+
+
+def _destino(origem, formato):
+    """Arquivo novo ao lado do original, sem nunca sobrescrever: foto.png, foto (1).png..."""
+    base, n = origem.with_suffix(f".{formato}"), 1
+    while base.exists():
+        base = origem.with_name(f"{origem.stem} ({n}).{formato}")
+        n += 1
+    return base
+
+
+def converter(origem, formato):
+    """Converte e devolve o caminho do arquivo novo; levanta ValueError com a explicação se não der."""
+    origem, formato = Path(origem), formato.lower().lstrip(".")
+    if not origem.is_file():
+        raise ValueError(f"o arquivo {origem.name} não existe")
+    if formato not in formatos(origem):
+        raise ValueError(f"não sei converter {origem.suffix or 'esse arquivo'} para {formato} neste PC")
+    destino = _destino(origem, formato)
+    ext = origem.suffix.lower().lstrip(".")
+    if ext in IMAGENS:
+        _imagem(origem, destino, formato)
+    elif ext in AUDIOS or ext in VIDEOS:
+        _midia(origem, destino, formato, ext in VIDEOS)
+    else:
+        _office(origem, destino, formato)
+    if not destino.exists():
+        raise ValueError("a conversão terminou sem gerar o arquivo")
+    return destino
+
+
+def _imagem(origem, destino, formato):
+    from PIL import Image
+    with Image.open(origem) as im:
+        im.load()
+        if formato in ("jpg", "pdf", "bmp") and im.mode not in ("RGB", "L"):  # sem transparência: fundo branco
+            fundo = Image.new("RGB", im.size, "white")
+            fundo.paste(im.convert("RGBA"), mask=im.convert("RGBA").split()[3])
+            im = fundo
+        elif formato == "ico":
+            im = im.convert("RGBA")
+            im.thumbnail((256, 256))
+        im.save(destino, {"jpg": "JPEG", "tif": "TIFF"}.get(formato, formato.upper()),
+                **({"quality": 92} if formato in ("jpg", "webp") else {}))
+
+
+def _midia(origem, destino, formato, video):
+    cmd = [_ffmpeg(), "-hide_banner", "-loglevel", "error", "-n", "-i", str(origem)]
+    if formato == "gif":  # gif leve: 12 quadros/s e no máximo 640 px de largura
+        cmd += ["-vf", "fps=12,scale='min(640,iw)':-2:flags=lanczos", "-loop", "0"]
+    elif video and formato in AUDIO_SAI:
+        cmd += ["-vn"]
+    elif formato == "webm":
+        cmd += ["-c:v", "libvpx-vp9", "-b:v", "0", "-crf", "32", "-c:a", "libopus"]
+    elif formato in ("mp4", "mov", "mkv") and video:
+        cmd += ["-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-c:a", "aac"]
+    r = subprocess.run(cmd + [str(destino)], capture_output=True, text=True, timeout=3600, creationflags=SEM_JANELA)
+    if r.returncode:
+        destino.unlink(missing_ok=True)
+        raise ValueError("o ffmpeg falhou: " + (r.stderr.strip().splitlines() or ["sem detalhes"])[-1][:200])
+
+
+# Os caminhos vão por variáveis de ambiente, nunca dentro do script (um nome de arquivo com aspas viraria comando).
+# Macros desligadas à força (AutomationSecurity = 3). O Office só é fechado se não houver outro documento aberto,
+# para nunca derrubar um trabalho do usuário.
+_PS = {
+    "Word.Application": r"""
+$a = New-Object -ComObject Word.Application; $a.DisplayAlerts = 0; $a.AutomationSecurity = 3
+try { $d = $a.Documents.Open($env:J_ORIGEM, $false, $true, $false)
+      $d.SaveAs2($env:J_DESTINO, [int]$env:J_FORMATO, $false, '', $false, '', $false, $false, $false, $false, $false, 65001)
+      $d.Close(0) }
+finally { if ($a.Documents.Count -eq 0) { $a.Quit(0) } }""",
+    "Excel.Application": r"""
+$a = New-Object -ComObject Excel.Application; $a.DisplayAlerts = $false; $a.AutomationSecurity = 3
+try { $w = $a.Workbooks.Open($env:J_ORIGEM, 0, $true)
+      if ($env:J_FORMATO -eq '-1') { $w.ExportAsFixedFormat(0, $env:J_DESTINO) } else { $w.SaveAs($env:J_DESTINO, [int]$env:J_FORMATO) }
+      $w.Close($false) }
+finally { if ($a.Workbooks.Count -eq 0) { $a.Quit() } }""",
+    "PowerPoint.Application": r"""
+$a = New-Object -ComObject PowerPoint.Application; $a.AutomationSecurity = 3
+try { $p = $a.Presentations.Open($env:J_ORIGEM, -1, 0, 0)
+      $p.SaveAs($env:J_DESTINO, [int]$env:J_FORMATO); $p.Close() }
+finally { if ($a.Presentations.Count -eq 0) { $a.Quit() } }""",
+}
+
+
+def _office(origem, destino, formato):
+    ext = origem.suffix.lower().lstrip(".")
+    progid = next(p for p, t in OFFICE.items() if ext in t["entra"])
+    env = {**os.environ, "J_ORIGEM": str(origem.resolve()), "J_DESTINO": str(destino.resolve()),
+           "J_FORMATO": str(OFFICE[progid]["sai"][formato])}
+    r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", _PS[progid]], env=env,
+                       capture_output=True, text=True, timeout=300, creationflags=SEM_JANELA)
+    if formato in ("png", "jpg") and destino.is_dir():  # PowerPoint salva uma imagem por slide numa pasta
+        return
+    if r.returncode or not destino.exists():
+        erro = (r.stderr.strip().splitlines() or ["sem detalhes"])[0][:200]
+        if "80080005" in r.stderr or "CLSID" in erro:
+            erro = "o Office não abriu: confira se ele está ativado e se o antivírus não bloqueou"
+        raise ValueError(f"o Office não conseguiu converter ({erro})")

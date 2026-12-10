@@ -51,6 +51,9 @@ sentence by sentence while he is still thinking. You can interrupt him at any ti
 | ⚡ | **Power** | Shut down / restart / sleep / hibernate the PC (always asks for confirmation) |
 | 🔁 | **Routines** | Create a "study mode" that opens your apps and music with one command |
 | ☀️ | **Good morning** | On the first chat of the day: reminders, weather and news |
+| 🔄 | **File converter** | *"Converte o relatório para PDF"* → convert the report to PDF, or use the **Conversor** tab: documents, spreadsheets, presentations, images, audio and video |
+| 🛡️ | **Security under your control** | **Segurança** tab: block actions, require confirmation and see a log of everything he did |
+| 🎭 | **Emotions in his voice** | Excited about good news, worried when the CPU runs hot |
 | 📱 | **From your phone** | Chat by text or voice message through **Telegram** or **WhatsApp** |
 
 > 💡 No memorized phrases: just talk naturally. Say **"dispensado"** (dismissed) to make him stop listening.
@@ -88,7 +91,9 @@ Almost everything can also be changed in the **Ajustes** (Settings) window, from
 - Keys, contacts, memory and reminders stay **only on your PC**.
 - Speech recognition runs **locally**: microphone audio never leaves your computer.
   Only the text of your request goes to the online AI (if you use Claude), and the spoken text to the voice service.
-- Risky actions (shutting down the PC, sending messages) **always ask for confirmation**.
+- Risky actions (shutting down the PC, sending messages) **always ask for confirmation**, and so does any action right after
+  reading a website, the screen or a notification: outside text never gives Jarvis orders.
+- He never types into terminals or the Run box, and every action is logged in `jarvis.acoes.log`.
 
 ---
 

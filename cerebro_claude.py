@@ -87,6 +87,7 @@ class CerebroClaude(Cerebro):
                 self.hist += [{"role": "user", "content": fala}, {"role": "assistant", "content": pend}]
                 dizer(pend)
                 return True
+            self.fer.novo_pedido()
             self._aparar_hist()  # pedidos que terminaram por confirmação, recusa ou cancelamento não passaram por ele
             sistema = self._sistema()  # o mesmo texto no pedido inteiro (memorizar no meio não o troca)
             inicio = len(self.hist)

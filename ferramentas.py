@@ -8,6 +8,12 @@ from urllib.parse import quote_plus, urlparse
 import psutil
 
 PERIGOSAS = {"energia", "enviar_whatsapp"}  # sempre pedem "sim" antes (fechar_app não: ele só pede para o app fechar)
+# trazem texto de fora (site, tela, notificação, área de transferência), que pode esconder ordens para a IA
+LEEM_DE_FORA = {"ler_tela", "ver_tela", "pesquisar_web", "noticias", "ler_notificacoes", "area_transferencia",
+                "resumo_do_dia"}
+# se algo de fora foi lido no mesmo pedido, estas ações pedem "sim": a ordem pode ter vindo do conteúdo, não do usuário
+SENSIVEIS = {"digitar", "memorizar", "esquecer", "criar_rotina", "rotina", "fechar_app", "abrir_site", "abrir_arquivo",
+             "abrir_app", "enviar_print_telegram", "escrever_nota", "apagar_nota", "converter_arquivo"}
 NAO_FECHAR = {"explorer", "svchost", "csrss", "winlogon", "wininit", "lsass", "services",
               "dwm", "system", "smss", "ollama", "ollama app", "python", "pythonw", "cmd",
               "windowsterminal", "conhost", "registry"}
@@ -62,6 +68,8 @@ class Ferramentas:
         self.imagem = None   # print da tela que o cérebro anexa ao resultado de ver_tela
         self.bot = None      # o jarvis.py coloca o bot do Telegram aqui
         self.ditando = False  # modo ditado: o jarvis.py digita cada fala em vez de mandar para a IA
+        self.avisar = None    # o jarvis.py coloca uma função que fala um aviso (conversões longas terminando)
+        self._desde_fora = 99  # pedidos desde que entrou texto de fora (ver LEEM_DE_FORA)
 
     @property
     def sensores(self):
@@ -71,10 +79,22 @@ class Ferramentas:
         return self._sensores
 
     # ---------- execução e confirmação ----------
+    @property
+    def leu_de_fora(self):
+        # o texto lido fica no histórico da IA pelos próximos ~6 pedidos: a ordem escondida pode agir depois
+        return self._desde_fora < 6
+
+    def novo_pedido(self):
+        """O cérebro chama no começo de cada pedido do usuário."""
+        self._desde_fora += 1
+
     def executar(self, nome, args):
         if nome not in NOMES:
             return "ERRO: ferramenta inexistente."
-        if nome in PERIGOSAS:
+        externo = self.leu_de_fora and nome in SENSIVEIS
+        if nome in PERIGOSAS or nome in self.cfg.get("acoes_confirmar", []) or externo:
+            if nome in self.cfg.get("acoes_bloqueadas", []):
+                return self._rodar(nome, args)  # bloqueada: nem pergunta (o _rodar recusa e registra)
             alvo = args.get("acao") or args.get("nome") or ""
             if nome == "enviar_whatsapp":
                 from mensagens import achar_contato
@@ -82,17 +102,45 @@ class Ferramentas:
                 if erro:
                     return erro
                 frase = f"enviar para {contato} no WhatsApp: {args.get('mensagem', '')}"
+            elif nome == "energia":
+                frase = f"{alvo} o computador"
             else:
-                frase = {"energia": f"{alvo} o computador", "fechar_app": f"fechar {alvo}"}[nome]
+                detalhe = ", ".join(str(v) for v in args.values())[:120]
+                frase = f"{nome.replace('_', ' ')}" + (f" ({detalhe})" if detalhe else "")
             self.pendente = (nome, args, time.time() + 40)
-            return f"CONFIRMAR: Confirma que devo {frase}?"
-        return self._rodar(nome, args)
+            aviso = "Isso veio de um conteúdo de fora. " if externo else ""
+            return f"CONFIRMAR: {aviso}Confirma que devo {frase}?"
+        r = self._rodar(nome, args)
+        if nome in LEEM_DE_FORA:
+            self._desde_fora = 0
+        return r
 
     def _rodar(self, nome, args):
+        if nome in self.cfg.get("acoes_bloqueadas", []):  # vale também para os passos de rotina
+            r = "ERRO: o usuário bloqueou esta ação nos Ajustes do Jarvis (aba Segurança)."
+        else:
+            try:
+                r = str(getattr(self, nome)(**args))
+            except Exception as e:
+                r = f"ERRO ao executar {nome}: {e}"
+        self._registrar(nome, args, r)
+        return r
+
+    def _registrar(self, nome, args, resultado):
+        """Histórico de tudo o que o Jarvis fez (jarvis.acoes.log, só neste PC)."""
         try:
-            return str(getattr(self, nome)(**args))
-        except Exception as e:
-            return f"ERRO ao executar {nome}: {e}"
+            arq = self.pasta / "jarvis.acoes.log"
+            if arq.exists() and arq.stat().st_size > 1_000_000:
+                arq.replace(self.pasta / "jarvis.acoes.anterior.log")
+            if nome in LEEM_DE_FORA:  # pode trazer senha copiada, código de notificação etc.: não guarda o conteúdo
+                resultado = f"[{len(resultado)} caracteres lidos]"
+            if "texto" in args and nome in ("digitar", "area_transferencia", "escrever_nota"):
+                args = {**args, "texto": f"[{len(str(args['texto']))} caracteres]"}
+            with open(arq, "a", encoding="utf-8") as f:
+                f.write(f"{datetime.now():%d/%m/%Y %H:%M:%S}  {nome} {json.dumps(args, ensure_ascii=False)[:200]}"
+                        f"  ->  {resultado[:150]}\n")
+        except OSError:
+            pass
 
     def resolver_pendente(self, fala):
         """Devolve o resultado se a fala respondeu a uma confirmação; senão None."""
@@ -185,6 +233,39 @@ class Ferramentas:
         return f"Abri a pesquisa por {consulta} no navegador. Você não vê os resultados."
 
     def abrir_arquivo(self, nome):
+        achado, caminho = self._achar_arquivo(nome)
+        if not achado:
+            return f"ERRO: não achei arquivo ou pasta parecido com {nome}."
+        os.startfile(caminho)
+        return f"Abrindo {achado}."
+
+    def converter_arquivo(self, nome, formato):
+        import conversor
+        achado, caminho = self._achar_arquivo(nome)
+        if not achado or not caminho.is_file():
+            return f"ERRO: não achei um arquivo parecido com {nome}."
+        possiveis = conversor.formatos(caminho)
+        if formato.lower().lstrip(".") not in possiveis:
+            return f"ERRO: não sei converter {achado} para {formato}. Formatos possíveis: {', '.join(possiveis) or 'nenhum'}."
+        ext = caminho.suffix.lower().lstrip(".")
+        if (ext in conversor.AUDIOS or ext in conversor.VIDEOS) and self.avisar:
+            import threading  # áudio e vídeo podem levar minutos: converte ao lado e avisa no fim
+
+            def fazer():
+                try:
+                    self.avisar(f"Terminei de converter {achado}: ficou {conversor.converter(caminho, formato).name}.")
+                except ValueError as e:
+                    self.avisar(f"Não consegui converter {achado}: {e}.")
+            threading.Thread(target=fazer, daemon=True).start()
+            return f"Convertendo {achado} para {formato} em segundo plano; aviso quando terminar."
+        try:
+            novo = conversor.converter(caminho, formato)
+        except ValueError as e:
+            return f"ERRO: {e}."
+        return f"Convertido: {novo.name}, na mesma pasta de {achado}."
+
+    def _achar_arquivo(self, nome):
+        """(nome achado, caminho) do arquivo ou pasta do usuário mais parecido; (None, None) se nada."""
         casa = Path.home()
         raizes = [p for b in (casa, casa / "OneDrive") for d in
                   ("Desktop", "Área de Trabalho", "Documents", "Documentos", "Downloads", "Pictures",
@@ -204,10 +285,7 @@ class Ferramentas:
                 if time.time() > limite:
                     break
         achado = melhor(nome, opcoes)
-        if not achado:
-            return f"ERRO: não achei arquivo ou pasta parecido com {nome}."
-        os.startfile(opcoes[achado])
-        return f"Abrindo {achado}."
+        return (achado, opcoes[achado]) if achado else (None, None)
 
     # ---------- computador ----------
     def midia(self, acao, vezes=1):
@@ -290,6 +368,7 @@ class Ferramentas:
                 "Cuido dos seus lembretes, alarmes, notas e rotinas, e consigo ver o que está na sua tela. "
                 "Envio mensagens no WhatsApp com a sua autorização, e atendo você pelo Telegram, de onde estiver. "
                 "Monitoro o hardware e, quando você joga, entro em modo jogo e mostro o desempenho em tempo real. "
+                "Converto seus arquivos e protejo o sistema: nada sensível acontece sem a sua autorização. "
                 "Basta dizer hey Jarvis. Às suas ordens.")
 
     def sensores_detalhados(self):
@@ -493,6 +572,9 @@ class Ferramentas:
         return json.loads(self.arq_memoria.read_text(encoding="utf-8"))
 
     def memorizar(self, fato):
+        fato = re.sub(r"\s+", " ", str(fato)).strip()
+        if len(fato) > 200:  # a memória vai nas instruções da IA: fatos curtos, nunca textos longos
+            return "ERRO: fato longo demais; guarde só uma frase curta."
         m = (self.memoria() + [fato])[-100:]
         self.arq_memoria.write_text(json.dumps(m, ensure_ascii=False, indent=1), encoding="utf-8")
         return "Memorizado."
@@ -553,6 +635,9 @@ ESQUEMAS = [
     _f("listar_notas", "Lista as notas"),
     _f("apagar_nota", "Apaga uma nota (vai para a lixeira do Jarvis)", ["titulo"], titulo="nome da nota"),
     _f("abrir_arquivo", "Abre um arquivo ou pasta do usuário", ["nome"], nome="nome do arquivo ou pasta"),
+    _f("converter_arquivo", "Converte um arquivo do usuário para outro formato (documentos, planilhas, apresentações, "
+                            "imagens, áudio e vídeo; ex.: docx para pdf, png para jpg, mp4 para mp3). O novo fica ao "
+                            "lado do original", ["nome", "formato"], nome="nome do arquivo", formato="extensão nova, ex: pdf"),
     _f("midia", "Controla volume e música", ["acao"], acao={"type": "string", "enum": list(TECLAS)},
        vezes={"type": "integer", "description": "só volume: cada vez muda 2%"}),
     _f("status_pc", "Status do PC: uso de processador, RAM (e quais programas mais gastam), placa de vídeo, "

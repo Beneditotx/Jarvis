@@ -121,3 +121,19 @@ NOVIDADES (dez/2026)
 - Memória: "lembra que eu..." (guarda até 100 fatos).
 - Ditado: "modo ditado" e tudo que você falar é digitado; "fim do ditado" para parar.
 - Copiados: "resume o que eu copiei", "traduz o que copiei", "copia isso pra mim".
+
+CONVERSOR DE ARQUIVOS
+  Ajustes > Conversor: escolha os arquivos e o formato novo. Ou por voz: "converte o relatório para PDF".
+  O arquivo novo fica na mesma pasta, com o mesmo nome; nada é substituído.
+  Imagens sempre; áudio e vídeo precisam do ffmpeg; documentos, planilhas e apresentações precisam do Office.
+  A própria aba mostra o que este PC consegue converter.
+
+SEGURANÇA
+  Ajustes > Segurança: marque as ações que ele nunca pode fazer e as que sempre pedem "sim". Vale na hora.
+  Depois de ler um site, a tela, uma notificação ou o que você copiou, ações que mudam algo pedem "sim":
+  o texto lido pode esconder ordens. Ele nunca digita em terminais nem na caixa Executar (Win+R).
+  Tudo o que ele faz fica em jarvis.acoes.log (botão "Histórico de ações" na mesma aba).
+
+EMOÇÕES
+  A IA escolhe uma emoção por resposta (feliz, animado, preocupado, triste, irônico, calmo ou neutro)
+  e a voz muda de leve. As frases seguem o tom da anterior, para a voz não "trocar de pessoa".

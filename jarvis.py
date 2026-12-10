@@ -138,6 +138,7 @@ def modo_voz():
         BotWhatsApp(PASTA, CFG, cer, fer, ouvido, boca).iniciar()
     except Exception as e:
         print(f"   WhatsApp: não iniciou ({e}).")
+    fer.avisar = lambda t: boca.falar(t, threading.Event())  # conversões longas avisam quando terminam
     from avisos import Avisos
     Avisos(CFG, fer.sensores, lambda t: boca.falar(t, threading.Event()),
            (lambda t: bot.avisar(t, "⚠️", forcar=True)) if bot else None).iniciar()

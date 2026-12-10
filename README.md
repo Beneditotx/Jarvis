@@ -48,6 +48,9 @@ frase a frase, enquanto ainda está pensando, e você pode interromper a qualque
 | ⚡ | **Energia** | *"Desliga / reinicia / suspende / hiberna o PC"* (sempre pede confirmação) |
 | 🔁 | **Rotinas** | *"Cria a rotina estudo: abrir Notion e tocar lofi"*, depois *"modo estudo"* |
 | ☀️ | **Bom dia** | Na primeira conversa da manhã: lembretes, clima e notícias |
+| 🔄 | **Conversor de arquivos** | *"Converte o relatório para PDF"*, ou pela aba **Conversor**: documentos, planilhas, apresentações, imagens, áudio e vídeo |
+| 🛡️ | **Segurança sob controle** | Aba **Segurança**: bloqueie ações, exija confirmação e veja o histórico de tudo o que ele fez |
+| 🎭 | **Emoções na voz** | Fica animado com boas notícias e preocupado com a CPU quente |
 | 📱 | **Pelo celular** | Converse por texto ou áudio via **Telegram** ou **WhatsApp** |
 
 > 💡 Não há frases decoradas: fale do seu jeito. Diga **"dispensado"** para ele parar de ouvir.
@@ -85,7 +88,9 @@ Quase tudo também pode ser mudado pela janela **Ajustes**, no ícone da bandeja
 - Chaves, contatos, memória e lembretes ficam **só no seu PC**.
 - O reconhecimento de voz roda **localmente**: o áudio do microfone não sai do computador.
   Só o texto do pedido vai para a IA online (se você usar o Claude) e o texto falado para o serviço de voz.
-- Ações perigosas (desligar o PC, enviar mensagens) **sempre pedem confirmação**.
+- Ações perigosas (desligar o PC, enviar mensagens) **sempre pedem confirmação**, e qualquer ação depois de ler um site,
+  a tela ou uma notificação também: texto de fora nunca dá ordens ao Jarvis.
+- Ele nunca digita em terminais nem na caixa Executar, e cada ação fica registrada em `jarvis.acoes.log`.
 
 ---
 

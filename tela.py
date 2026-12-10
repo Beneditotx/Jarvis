@@ -14,6 +14,32 @@ def janela_ativa():
     return buf.value, (r.left, r.top, r.right, r.bottom)
 
 
+# digitar num terminal ou no "Executar" (Win+R) é rodar comandos: um texto vindo de site, tela ou notificação
+# poderia virar um comando. O Jarvis nunca digita nessas janelas.
+TERMINAIS = {"cmd.exe", "powershell.exe", "pwsh.exe", "windowsterminal.exe", "conhost.exe", "openconsole.exe",
+             "wsl.exe", "bash.exe", "wt.exe", "mintty.exe", "powershell_ise.exe", "putty.exe"}
+
+
+def janela_perigosa():
+    """Nome do programa se a janela ativa for um terminal ou a caixa Executar; senão None."""
+    import psutil
+    h = user32.GetForegroundWindow()
+    classe = ctypes.create_unicode_buffer(64)
+    user32.GetClassNameW(h, classe, 64)
+    titulo = janela_ativa()[0]
+    if classe.value == "#32770" and titulo in ("Executar", "Run"):
+        return "Executar"
+    if classe.value in ("ConsoleWindowClass", "CASCADIA_HOSTING_WINDOW_CLASS"):
+        return "terminal"
+    pid = w.DWORD()
+    user32.GetWindowThreadProcessId(h, ctypes.byref(pid))
+    try:
+        nome = psutil.Process(pid.value).name().lower()
+    except Exception:
+        return None
+    return nome if nome in TERMINAIS else None
+
+
 async def _ocr(caminho):
     from winrt.windows.globalization import Language
     from winrt.windows.graphics.imaging import BitmapDecoder
@@ -80,6 +106,8 @@ def digitar(texto, enviar=False):
     titulo, _ = janela_ativa()
     if "JARVIS" in titulo.upper():
         return "ERRO: a janela ativa é a do próprio Jarvis. Peça para o usuário clicar onde quer digitar."
+    if (perigo := janela_perigosa()):
+        return f"ERRO: por segurança o Jarvis não digita em terminais nem na caixa Executar ({perigo})."
     for ch in texto:
         if ch == "\n":
             tecla(0x0D)

@@ -139,11 +139,13 @@ class BotTelegram:
                 partes = []
                 self.cer.responder(f"(mensagem pelo {self.NOME}, o usuário está longe do PC{self.DICA}) " + texto,
                                    threading.Event(), partes.append)
-                resposta = " ".join(partes) or "Feito."
+                from voz import separar_emocao  # a etiqueta de emoção ([feliz]...) não vai no texto
+                emo = separar_emocao(partes[0])[0] if partes else None
+                resposta = " ".join(separar_emocao(p)[1] for p in partes).strip() or "Feito."
                 if veio_audio and self.boca and self.cfg.get("telegram_responder_em_audio", True):
                     try:  # áudio pede áudio: responde na voz do Jarvis, com o texto na legenda
                         self._api("sendChatAction", chat_id=chat, action="record_voice")
-                        dados, taxa = self.boca.gerar(resposta)
+                        dados, taxa = self.boca.gerar(f"[{emo}] {resposta}" if emo else resposta)
                         return self.enviar_voz(chat, _ogg(dados, taxa), resposta)
                     except Exception as e:
                         print(f"   {self.NOME}: resposta em áudio falhou ({e}); mandando texto.")
