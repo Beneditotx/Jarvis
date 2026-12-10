@@ -48,6 +48,16 @@ u32.GetMonitorInfoW.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
 ICONE = PASTA / "jarvis.ico"
 ATIVOS = {"ouvindo", "pensando", "falando", "carregando", "iniciando"}  # estados que trazem o HUD à frente
 TITULO_NOTCH, TITULO_AJ = "Jarvis Notch", "Ajustes do Jarvis"
+
+
+def _sem_mica(hwnd):
+    """O pywebview liga o fundo Mica no tema escuro; o Windows o pinta cinza no retângulo todo, ignorando o recorte."""
+    if not hwnd:
+        return
+    v = ctypes.c_int()
+    ctypes.windll.dwmapi.DwmGetWindowAttribute(hwnd, 38, ctypes.byref(v), 4)  # DWMWA_SYSTEMBACKDROP_TYPE
+    if v.value != 1:
+        ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, 38, ctypes.byref(ctypes.c_int(1)), 4)  # 1 = nenhum
 NOTCH_W, NOTCH_H = 360, 40                  # janela da pílula (pixels do desenho); o recorte mostra só a pílula
 PILULA = {False: (150, 30), True: (340, 38)}  # (largura, altura): fechada / aberta
 CAMPOS_AJ = {"como_te_chamar", "cidade", "cerebro_online", "voz_elevenlabs", "voz_online", "velocidade_da_voz",
@@ -323,7 +333,9 @@ class HUD(hud.HUD):
         ov_visivel = False
         while True:
             self._atender_pedidos()
-            jogo = self._jogo_na_frente() if self.estado == "jogo" else None
+            for h in (self.hwnd, self.hwnd_fps, self.hwnd_notch):  # ao voltar da hibernação o Windows religa o Mica
+                _sem_mica(h)
+            jogo =self._jogo_na_frente() if self.estado == "jogo" else None
             if jogo and not no_jogo:  # entrou no jogo: some o HUD e a pílula
                 self.janela.hide()
             elif no_jogo and not jogo and self.visivel:
@@ -473,8 +485,7 @@ class HUD(hud.HUD):
         est = (u32.GetWindowLongW(hwnd, -20) | 0x80 | 0x08000000) & ~0x40000  # TOOLWINDOW|NOACTIVATE, sem APPWINDOW
         if atravessar:
             est |= 0x80000 | 0x20  # LAYERED | TRANSPARENT
-        # o pywebview liga o fundo Mica no tema escuro; o Windows o pinta no retângulo todo, ignorando o recorte
-        ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, 38, ctypes.byref(ctypes.c_int(1)), 4)  # BACKDROP = NONE
+        _sem_mica(hwnd)
         u32.ShowWindow(hwnd, 0)  # esconde para o Windows reler o estilo
         u32.SetWindowLongW(hwnd, -20, est)
         if atravessar:

@@ -154,10 +154,11 @@ def modo_voz():
 
     def atender(audio, cancelar):
         try:
+            t0 = time.time()
             t = ouvido.transcrever(audio)
             if len(t) < 2 or cancelar.is_set():
                 return
-            print("\nVOCÊ:", t)
+            print("\nVOCÊ:", t, f"  ({time.time() - t0:.1f} s para entender)")
             if re.search(r"\bdispensad[oa]s?\b", t, re.I):  # "dispensado": responde e para de ouvir até o próximo "hey Jarvis"
                 dispensado.set()
                 boca.falar(f"Às ordens, {CFG['como_te_chamar']}.", cancelar)
@@ -175,7 +176,14 @@ def modo_voz():
             if primeira_do_dia():
                 t = ("(primeira conversa do dia: comece dando bom dia e um resumo curto do dia, em até três frases, "
                      "usando resumo_do_dia; depois atenda o pedido, se houver) " + t)
-            cer.responder(t, cancelar, lambda f: boca.falar(f, cancelar))
+            t1, primeira = time.time(), []
+
+            def falar(f):
+                if not primeira:  # mostra na janela quanto a resposta demorou a começar
+                    primeira.append(f)
+                    print(f"   (primeira frase em {time.time() - t1:.1f} s)")
+                boca.falar(f, cancelar)
+            cer.responder(t, cancelar, falar)
         except Exception as e:
             print("   Erro:", e)
             boca.falar("Tive um problema técnico. Veja a mensagem na janela.", cancelar)

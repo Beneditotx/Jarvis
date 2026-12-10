@@ -1,5 +1,5 @@
 """Cérebro online (Claude, API da Anthropic). Sem internet, sem crédito ou sem chave, usa o Ollama local."""
-import base64, re, time
+import base64, re, threading, time
 from pathlib import Path
 
 import anthropic
@@ -109,7 +109,13 @@ class CerebroClaude(Cerebro):
                         if cancelar.is_set() or pergunta:
                             r = "Não executado."
                         else:
-                            r = self.fer.executar(b.name, dict(b.input))
+                            # ferramenta demorando (pesquisa, clima, tela): avisa em vez de ficar em silêncio
+                            aviso = threading.Timer(1.5, lambda: falou or dizer(f"Um momento, {self.cfg['como_te_chamar']}."))
+                            aviso.start()
+                            try:
+                                r = self.fer.executar(b.name, dict(b.input))
+                            finally:
+                                aviso.cancel()
                             print(f"   [{b.name} {dict(b.input)}] {r}")
                         if r.startswith(("CONFIRMAR: ", "DIZER: ")):  # DIZER: texto fixo, falado sem a IA resumir
                             pergunta = r.split(": ", 1)[1]

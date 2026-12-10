@@ -75,10 +75,19 @@ class Ouvido:
             with self.trava:
                 return self._transcrever(audio, vad)
 
+    def _palavras(self):
+        """Palavras que o Whisper deve preferir: apps comuns, a cidade e os nomes dos contatos (relidos a cada fala)."""
+        try:
+            from mensagens import _contatos
+            nomes = [n for n in _contatos(Path(__file__).resolve().parent) if n != "exemplo"][:20]
+        except Exception:
+            nomes = []
+        return " ".join(["Jarvis Spotify WhatsApp YouTube Discord Steam Chrome Telegram", self.cfg.get("cidade", ""), *nomes])
+
     def _transcrever(self, audio, vad=True):
-        seg, _ = self.modelo.transcribe(audio.astype(np.float32) / 32768, language="pt", beam_size=3,
-                                        vad_filter=vad, condition_on_previous_text=False,
-                                        hotwords="Jarvis Spotify WhatsApp YouTube Discord Steam Chrome")
+        seg, _ = self.modelo.transcribe(audio.astype(np.float32) / 32768, language="pt",
+                                        beam_size=5 if self.na_gpu else 3,  # na placa sobra tempo para ouvir melhor
+                                        vad_filter=vad, condition_on_previous_text=False, hotwords=self._palavras())
         return " ".join(s.text.strip() for s in seg if s.no_speech_prob < 0.8).strip()
 
 
@@ -330,13 +339,14 @@ class Gravador:
     def __init__(self, silencio, espera):
         self.silencio, self.espera = silencio, espera
         self.antes = collections.deque(maxlen=6)
-        self.blocos, self.quieto, self.total, self.voz = [], 0.0, 0.0, 0
+        self.blocos, self.quieto, self.total, self.voz, self.falado = [], 0.0, 0.0, 0, 0.0
 
     def por(self, bloco, prob):
         dt = len(bloco) / TAXA
         self.total += dt
         fala = prob > 0.5
         self.quieto = 0.0 if fala else self.quieto + dt
+        self.falado += dt if fala else 0.0
         if not self.blocos:
             self.antes.append(bloco)
             self.voz = self.voz + 1 if fala else 0
@@ -344,7 +354,9 @@ class Gravador:
                 self.blocos = list(self.antes)
             return "nada" if not self.blocos and self.total >= self.espera else None
         self.blocos.append(bloco)
-        return "pronto" if self.quieto >= self.silencio or self.total > 30 else None
+        # no começo da frase a pessoa costuma pausar ("abre... o Steam"): só corta com silêncio maior
+        silencio = self.silencio if self.falado >= 1.0 else max(self.silencio, 0.7)
+        return "pronto" if self.quieto >= silencio or self.total > 30 else None
 
     def audio(self):
         return np.concatenate(self.blocos)
