@@ -1,1 +1,94 @@
-# Jarvis
+<div align="center">
+
+# 🤖 J.A.R.V.I.S.
+
+### Seu assistente de voz pessoal para Windows, em português
+
+*"Hey Jarvis"* e pronto: ele abre programas, pesquisa na internet, controla a música,
+cuida dos seus lembretes, vigia o PC e conversa com você como um mordomo educado e de humor seco.
+
+![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?style=for-the-badge&logo=windows&logoColor=white)
+![Python](https://img.shields.io/badge/Python-3.12-3776AB?style=for-the-badge&logo=python&logoColor=white)
+![Claude](https://img.shields.io/badge/IA-Claude%20%2B%20Ollama-D97757?style=for-the-badge&logo=anthropic&logoColor=white)
+![PT-BR](https://img.shields.io/badge/idioma-PT--BR-009C3B?style=for-the-badge)
+
+</div>
+
+---
+
+## ✨ Quem é o Jarvis
+
+O Jarvis fica rodando discretamente no seu PC, ouvindo só a palavra de ativação.
+Quando você chama, ele entende o que você disse, decide o que fazer e responde em voz alta,
+frase a frase, enquanto ainda está pensando, e você pode interromper a qualquer momento.
+
+- 🧠 **Dois cérebros:** usa o **Claude** (online) quando há chave e internet, e cai sozinho para
+  uma **IA local** (Ollama) quando não há. Funciona até sem internet.
+- 👂 **Ouve bem:** reconhecimento de voz **Whisper large-v3-turbo**, na placa de vídeo quando ela está
+  ligada e no processador quando não está (ótimo para notebooks).
+- 🗣️ **Fala natural:** vozes neurais da Microsoft ou ElevenLabs, com voz offline (Piper) de reserva.
+- 🎮 **Não atrapalha os jogos:** entra em *modo jogo* sozinho, libera a memória e volta quando você chama.
+
+## 🚀 O que ele faz
+
+| | Recurso | Exemplo |
+|---|---|---|
+| 🖥️ | **Programas e sites** | *"Abre o Spotify"*, *"fecha o Chrome"*, *"abre o YouTube"* |
+| 🔎 | **Pesquisa e notícias** | *"Quanto está o dólar?"*, *"quais as notícias?"* |
+| 🌦️ | **Clima** | *"Vai chover hoje?"* |
+| 🎵 | **Música e volume** | *"Toca lo-fi"*, *"próxima"*, *"abaixa o volume"* |
+| ⏰ | **Lembretes e alarmes** | *"Me lembra de beber água em 20 minutos"*, *"me acorda às 7"* |
+| 👀 | **Vê a sua tela** | *"O que é isso na tela?"*, *"o download terminou?"* |
+| ⌨️ | **Ditado** | *"Modo ditado"*: tudo o que você fala é digitado |
+| 💬 | **Mensagens** | *"Lê minhas notificações"*, *"manda no WhatsApp pra mãe que vou chegar tarde"* |
+| 📝 | **Notas** | *"Anota na lista de mercado: leite"* |
+| 📊 | **Saúde do PC** | *"Como está o PC?"*, temperaturas, HUD na tela e FPS nos jogos |
+| ⚡ | **Energia** | *"Desliga / reinicia / suspende / hiberna o PC"* (sempre pede confirmação) |
+| 🔁 | **Rotinas** | *"Cria a rotina estudo: abrir Notion e tocar lofi"*, depois *"modo estudo"* |
+| ☀️ | **Bom dia** | Na primeira conversa da manhã: lembretes, clima e notícias |
+| 📱 | **Pelo celular** | Converse por texto ou áudio via **Telegram** ou **WhatsApp** |
+
+> 💡 Não há frases decoradas: fale do seu jeito. Diga **"dispensado"** para ele parar de ouvir.
+
+## 📥 Como baixar e instalar
+
+**Requisitos:** Windows 10 ou 11 · microfone · ~12 GB livres · placa NVIDIA *opcional*
+
+1. **Baixe o projeto:** clique em **`<> Code` → `Download ZIP`** aqui no GitHub
+   (ou use `git clone https://github.com/Beneditotx/Jarvis.git`).
+2. **Extraia** numa pasta simples, por exemplo `C:\Apps\Jarvis`.
+3. **Abra `instalar.bat`** e espere terminar. Ele instala o Python 3.12, o Ollama, as bibliotecas
+   e baixa os modelos de voz e a IA local (cerca de 8 GB, só na primeira vez).
+4. **Abra `iniciar.bat`** e diga: ***"Hey Jarvis, que horas são?"***
+
+> 🧪 O microfone deu problema? Use `iniciar-texto.bat` para conversar digitando.
+
+### 🔑 Opcionais (deixam o Jarvis ainda melhor)
+
+Crie estes arquivos na pasta do Jarvis, cada um com a sua chave. Eles **nunca** vão para o GitHub.
+
+| Arquivo | Para quê |
+|---|---|
+| `chave_anthropic.txt` | Cérebro online **Claude**: respostas mais rápidas e inteligentes |
+| `chave_elevenlabs.txt` | Voz ultra-realista da **ElevenLabs** |
+| `chave_telegram.txt` | Falar com o Jarvis pelo **Telegram** |
+| `chave_whatsapp.txt` | Falar com o Jarvis pelo **WhatsApp** (API oficial) |
+| `contatos.json` | Contatos para enviar mensagens (veja `contatos.exemplo.json`) |
+
+O passo a passo de cada um, os ajustes finos e o modo jogo estão no **[LEIA-ME.txt](LEIA-ME.txt)**.
+Quase tudo também pode ser mudado pela janela **Ajustes**, no ícone da bandeja.
+
+## 🔒 Privacidade
+
+- Chaves, contatos, memória e lembretes ficam **só no seu PC**.
+- O reconhecimento de voz roda **localmente**: o áudio do microfone não sai do computador.
+  Só o texto do pedido vai para a IA online (se você usar o Claude) e o texto falado para o serviço de voz.
+- Ações perigosas (desligar o PC, enviar mensagens) **sempre pedem confirmação**.
+
+---
+
+<div align="center">
+
+Feito com ☕ e Python · *"Às suas ordens, senhor."*
+
+</div>
