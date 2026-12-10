@@ -70,7 +70,8 @@ class Sensores:
                 grupo = TIPOS[no["Text"].lower()]
             elif filhos and img and not img.endswith(("computer.png", "transparent.png")) and "SensorId" not in no:
                 hw, imagem = no.get("Text", hw), img
-            if not filhos and no.get("Value") not in (None, ""):
+            limite = any(x in no.get("Text", "").lower() for x in ("critical", "warning", "limit", "threshold"))
+            if not filhos and no.get("Value") not in (None, "") and not limite:
                 valor = _numero(no.get("Value"))
                 if valor is not None:
                     saida.append({"hw": hw, "cat": _categoria(no.get("SensorId", ""), imagem, hw),

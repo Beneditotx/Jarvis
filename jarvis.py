@@ -153,11 +153,14 @@ def modo_voz():
         arq_bom_dia.write_text(hoje)
         return True
 
-    def atender(audio, cancelar):
+    def atender(audio, cancelar, por_cima=False):
         try:
             t0 = time.time()
             t = ouvido.transcrever(audio)
             if len(t) < 2 or cancelar.is_set():
+                return
+            if por_cima and boca.eco(t):  # o "usuário" que interrompeu era a própria voz dele voltando pelo microfone
+                print(f"   (eco da própria voz ignorado: {t})")
                 return
             print("\nVOCÊ:", t, f"  ({time.time() - t0:.1f} s para entender)")
             if re.search(r"\bdispensad[oa]s?\b", t, re.I):  # "dispensado": responde e para de ouvir até o próximo "hey Jarvis"
@@ -346,7 +349,8 @@ def modo_voz():
             if grav:
                 fim = grav.por(bloco, vigia.voz(bloco))
                 if fim == "pronto":
-                    tarefa = threading.Thread(target=atender, args=(grav.audio(), cancelar), daemon=True)
+                    tarefa = threading.Thread(target=atender, daemon=True,
+                                              args=(grav.audio(), cancelar, getattr(grav, "por_cima", False)))
                     tarefa.start()
                     conversa = True
                 if fim:
@@ -362,6 +366,7 @@ def modo_voz():
                 tarefa, conversa = None, False
                 dispensado.clear()
                 grav = Gravador(CFG["silencio_para_terminar"], 6)
+                grav.por_cima = True
                 for b in barge.recentes:
                     grav.por(b, 1.0)
                 print("   ...interrompido, ouvindo")

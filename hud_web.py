@@ -589,6 +589,9 @@ def rodar_janelas(thread_voz):
         pass
     if not PRONTO.is_set():
         return
+    # a trilha de fundo da apresentação começa sozinha (sem isso o WebView2 só toca som depois de um clique)
+    os.environ["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = (
+        os.environ.get("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "") + " --autoplay-policy=no-user-gesture-required").strip()
     try:
         webview.start(gui="edgechromium")
     except Exception as e:

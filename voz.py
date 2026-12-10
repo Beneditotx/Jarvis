@@ -1,5 +1,5 @@
 """Microfone, "hey Jarvis", fala->texto (Whisper) e texto->fala (Edge TTS online ou Piper offline)."""
-import collections, os, queue, sys, threading, time
+import collections, difflib, os, queue, re, sys, threading, time
 from pathlib import Path
 import numpy as np
 
@@ -176,6 +176,7 @@ class Boca:
         self.nome_ate = 0.0  # até quando o alto-falante está dizendo "Jarvis" (o microfone não pode achar que é o usuário)
         self.cortado = 0.0   # calar(): tudo o que foi pedido até este instante é descartado
         self.tocando = None  # frase (como foi escrita) que está saindo no alto-falante agora; a apresentação acompanha
+        self.ditas = collections.deque(maxlen=8)    # (instante, frase) já tocadas: reconhece o próprio eco
         self.niveis = collections.deque(maxlen=60)  # (instante, volume) do que foi tocado: separa o eco da voz do usuário
         self._emo = (None, "neutro")    # (pedido, emoção) da resposta atual
         self._anterior = (None, None)   # (pedido, texto) da última frase gerada: dá continuidade ao tom
@@ -207,6 +208,16 @@ class Boca:
 
     def ocupada(self):
         return self.pendentes > 0
+
+    def eco(self, texto, janela=20):
+        """True se `texto` é quase todo palavras que ele mesmo disse nos últimos `janela` s."""
+        palavras = re.findall(r"\w{3,}", texto.lower())
+        agora = time.time()
+        ditas = set(re.findall(r"\w{3,}", " ".join(f for t, f in list(self.ditas) if agora - t < janela).lower()))
+        if len(palavras) < 2 or not ditas:
+            return False
+        iguais = sum(1 for p in palavras if difflib.get_close_matches(p, ditas, 1, 0.7))
+        return iguais / len(palavras) >= 0.66
 
     def _terminou(self):
         with self.trava:
@@ -350,6 +361,7 @@ class Boca:
                 if audio is not None and len(audio[0]) and not cancelar.is_set() and quando > self.cortado:
                     dados, taxa = audio
                     self.tocando = original
+                    self.ditas.append((time.time(), original))
                     if "jarvis" in original.lower():  # duração da frase + folga do buffer de áudio e do eco
                         self.nome_ate = time.time() + len(dados) / taxa + 1.2
                     passo = taxa // 20
@@ -424,7 +436,8 @@ class Interrupcao:
         base = float(np.median(self.razoes)) if len(self.razoes) >= 10 else None
         alto = base is not None and prob > 0.6 and mic > 300 and r > self.fator * max(base, 0.02)
         self.seguidos = self.seguidos + 1 if alto else 0
-        if not alto:
+        # só aprende enquanto a voz dele está tocando: o silêncio entre frases baixava a base e o eco passava por usuário
+        if not alto and saida > 300:
             self.razoes.append(r)
         if self.seguidos >= self.blocos:
             self.seguidos = 0

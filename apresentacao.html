@@ -284,7 +284,10 @@ function medir() {
 medir(); addEventListener("resize", medir);
 
 let alvoVoz = 0, voz = 0, t = 0;
-function nivel(x) { alvoVoz = x; }  // o Jarvis manda o volume do que está tocando (0..1)
+function nivel(x) {
+  alvoVoz = x;
+  if (som) som.abafar.gain.setTargetAtTime(x > .05 ? .55 : 1, som.ctx.currentTime, .3);  // a voz fica na frente
+}  // o Jarvis manda o volume do que está tocando (0..1)
 (function quadro() {
   t += 1 / 60;
   voz += (alvoVoz - voz) * (alvoVoz > voz ? .45 : .1);
@@ -332,6 +335,59 @@ function nivel(x) { alvoVoz = x; }  // o Jarvis manda o volume do que está toca
   requestAnimationFrame(quadro);
 })();
 
+// ---------- trilha de fundo: sintetizada aqui (sem arquivo), grave e discreta; abaixa quando o Jarvis fala ----------
+let som = null;
+function trilha() {
+  try {
+    const ctx = new AudioContext(), mestre = ctx.createGain(), abafar = ctx.createGain(), t = ctx.currentTime;
+    mestre.gain.setValueAtTime(0, t);
+    mestre.gain.linearRampToValueAtTime(1, t + 4);  // entra devagar
+    mestre.connect(abafar).connect(ctx.destination);
+    const eco = ctx.createDelay(1), volta = ctx.createGain();  // eco para os sinais agudos
+    eco.delayTime.value = .38; volta.gain.value = .35;
+    eco.connect(volta).connect(eco); eco.connect(mestre);
+    // tapete grave (lá e mi levemente desafinados) num filtro que "respira"
+    const filtro = ctx.createBiquadFilter(), tapete = ctx.createGain();
+    filtro.type = "lowpass"; filtro.frequency.value = 420; filtro.Q.value = 2; tapete.gain.value = .02;
+    filtro.connect(tapete).connect(mestre);
+    for (const [f, tipo] of [[55, "sawtooth"], [55.3, "sawtooth"], [82.4, "triangle"], [110.2, "sine"]]) {
+      const o = ctx.createOscillator(); o.type = tipo; o.frequency.value = f; o.connect(filtro); o.start();
+    }
+    const lfo = ctx.createOscillator(), prof = ctx.createGain();
+    lfo.frequency.value = .07; prof.gain.value = 180; lfo.connect(prof).connect(filtro.frequency); lfo.start();
+    som = { ctx, mestre, abafar, eco };
+    ctx.resume();
+    (function sinal() {  // notas agudas e raras, como um sistema processando
+      if (!som || som.ctx !== ctx) return;
+      const n = ctx.createOscillator(), g = ctx.createGain(), agora = ctx.currentTime;
+      n.type = "sine"; n.frequency.value = [880, 1046.5, 1318.5, 1568, 1760][Math.floor(Math.random() * 5)];
+      g.gain.setValueAtTime(0, agora); g.gain.linearRampToValueAtTime(.012, agora + .01);
+      g.gain.exponentialRampToValueAtTime(.0001, agora + .5);
+      n.connect(g); g.connect(mestre); g.connect(eco); n.start(agora); n.stop(agora + .6);
+      setTimeout(sinal, 1800 + Math.random() * 3500);
+    })();
+  } catch (e) { som = null; }  // sem áudio: a apresentação segue muda
+}
+function varrer() {  // "whoosh" suave quando um módulo é projetado
+  if (!som) return;
+  const { ctx, mestre } = som, agora = ctx.currentTime, dur = 1.2;
+  const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * dur), ctx.sampleRate), d = buf.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  const r = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+  r.buffer = buf; f.type = "bandpass"; f.Q.value = 3;
+  f.frequency.setValueAtTime(300, agora); f.frequency.exponentialRampToValueAtTime(2600, agora + dur);
+  g.gain.setValueAtTime(0, agora); g.gain.linearRampToValueAtTime(.03, agora + .5); g.gain.linearRampToValueAtTime(0, agora + dur);
+  r.connect(f).connect(g).connect(mestre); r.start(agora);
+}
+function silenciar() {
+  if (!som) return;
+  const { ctx, mestre } = som; som = null;
+  mestre.gain.cancelScheduledValues(ctx.currentTime);
+  mestre.gain.setTargetAtTime(0, ctx.currentTime, .25);
+  setTimeout(() => ctx.close(), 1500);
+}
+addEventListener("pointerdown", () => som && som.ctx.resume());  // navegador que exige clique para tocar som
+
 // ---------- legenda: a frase falada aparece sendo "digitada" ----------
 let legendaId = 0;
 async function legenda(txt) {
@@ -347,6 +403,7 @@ async function legenda(txt) {
 let etapa = "intro", porVoz = false, timerFim = null;
 function modulo(i) {
   if (etapa === i) return;
+  varrer();
   online();
   const primeiro = !document.body.classList.contains("modulos");
   etapa = i;
@@ -371,6 +428,7 @@ let fechando = false;
 function fechar() {
   if (fechando) return;
   fechando = true;
+  silenciar();
   document.body.classList.add("sair");
   setTimeout(() => window.pywebview && pywebview.api ? pywebview.api.fechar() : window.close(), 1000);
 }
@@ -394,6 +452,7 @@ function falando(txt) {
 }
 
 (async () => {
+  trilha();
   await espera(.4);
   document.body.classList.add("ligado");
   await inicializar();
