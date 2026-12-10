@@ -82,7 +82,9 @@ class Ouvido:
             nomes = [n for n in _contatos(Path(__file__).resolve().parent) if n != "exemplo"][:20]
         except Exception:
             nomes = []
-        return " ".join(["Jarvis Spotify WhatsApp YouTube Discord Steam Chrome Telegram", self.cfg.get("cidade", ""), *nomes])
+        # frases de exemplo ensinam o Whisper o jeito dos pedidos (sem elas "que horas são" virava "que oração")
+        return (f"Jarvis, que horas são? Como está o tempo em {self.cfg.get('cidade', '')}? Abre o Spotify, o WhatsApp, "
+                f"o YouTube, o Discord, o Steam, o Chrome e o Telegram. " + ", ".join(nomes))
 
     def _transcrever(self, audio, vad=True):
         seg, _ = self.modelo.transcribe(audio.astype(np.float32) / 32768, language="pt",
@@ -114,11 +116,10 @@ def _extenso(n):
 _CANCELADO = threading.Event()
 _CANCELADO.set()
 
-# emoção da resposta -> (estabilidade, estilo) da ElevenLabs, velocidade, tom (Hz) e ritmo (%) da voz da Microsoft.
-# Valores suaves de propósito: mudanças grandes fazem a voz clonada "trocar de pessoa" entre frases.
-EMOCOES = {"neutro": (0.5, 0.0, 1.0, 0, 0), "feliz": (0.45, 0.15, 1.03, 4, 3), "animado": (0.4, 0.25, 1.06, 8, 6),
-           "preocupado": (0.5, 0.15, 0.97, -3, -3), "triste": (0.55, 0.1, 0.93, -6, -7),
-           "ironico": (0.45, 0.2, 1.0, 0, 0), "calmo": (0.6, 0.0, 0.95, -2, -4)}
+# emoção da resposta -> velocidade na ElevenLabs, tom (Hz) e ritmo (%) na voz da Microsoft.
+# Na ElevenLabs só a velocidade muda: estabilidade/estilo diferentes dos salvos mudavam o timbre da voz clonada.
+EMOCOES = {"neutro": (1.0, 0, 0), "feliz": (1.03, 4, 3), "animado": (1.06, 8, 6), "preocupado": (0.97, -3, -3),
+           "triste": (0.93, -6, -7), "ironico": (1.0, 0, 0), "calmo": (0.95, -2, -4)}
 
 
 def separar_emocao(texto):
@@ -136,7 +137,9 @@ def _para_fala(t):
     19h09 / 19:09 -> dezenove e nove, 25°C -> vinte e cinco graus, 3,5 -> três vírgula cinco."""
     import re
     fem = lambda n: _extenso(n).replace("um", "uma").replace("dois", "duas")  # "uma hora", "vinte e duas"
-    hora = lambda m: fem(int(m[1])) + ("" if int(m[2]) == 0 else " e " + _extenso(int(m[2])))
+    # "vinte horas e sete minutos": "vinte e sete" soava como 27
+    hora = lambda m: fem(int(m[1])) + (" hora" if int(m[1]) == 1 else " horas") + (
+        "" if int(m[2]) == 0 else " e " + _extenso(int(m[2])) + (" minuto" if int(m[2]) == 1 else " minutos"))
     t = re.sub(r"\b(\d{1,2})[h:](\d{2})(?:min)?\b", hora, t)
     t = re.sub(r"\b(\d{1,2})h\b", lambda m: fem(int(m[1])) + (" hora" if int(m[1]) == 1 else " horas"), t)
     t = re.sub(r"°\s?C\b|º\s?C\b|°|º(?=\s|$)", " graus", t)
@@ -165,7 +168,7 @@ class Boca:
         chave = Path(pasta) / "chave_elevenlabs.txt"
         self.eleven_voz = cfg.get("voz_elevenlabs")
         self.eleven_chave = chave.read_text(encoding="utf-8").strip() if chave.exists() and self.eleven_voz else None
-        self.eleven_ate = 0.0
+        self.eleven_ate, self.eleven_ajustes = 0.0, None
         if not self.voz_online:
             self._carregar_piper()
         self.textos, self.audios = queue.Queue(), queue.Queue()
@@ -236,7 +239,7 @@ class Boca:
 
     def _por_edge(self, texto, emo="neutro"):
         import asyncio, edge_tts, miniaudio
-        _, _, _, tom, ritmo = EMOCOES[emo]
+        _, tom, ritmo = EMOCOES[emo]
         taxa = f"{round((self.velocidade - 1) * 100) + ritmo:+d}%"
 
         async def baixar():
@@ -252,12 +255,19 @@ class Boca:
 
     def _por_eleven(self, texto, emo="neutro", anterior=None):
         import json, urllib.request, miniaudio
-        estab, estilo, veloc, _, _ = EMOCOES[emo]
-        corpo = {"text": texto, "model_id": "eleven_multilingual_v2", "language_code": "pt",
-                 # multilingual_v2: mais lento que o flash, mas fiel à voz clonada (o flash deixa ela fina).
-                 # Todos os ajustes explícitos (o ElevenLabs só aceita velocidade entre 0.7 e 1.2)
-                 "voice_settings": {"stability": estab, "similarity_boost": 0.75, "style": estilo,
-                                    "use_speaker_boost": True, "speed": min(1.2, max(0.7, self.velocidade * veloc))}}
+        if self.eleven_ajustes is None:  # os ajustes salvos na voz, no site da ElevenLabs (lidos uma vez)
+            try:
+                req = urllib.request.Request(f"https://api.elevenlabs.io/v1/voices/{self.eleven_voz}/settings",
+                                             headers={"xi-api-key": self.eleven_chave})
+                with urllib.request.urlopen(req, timeout=10) as r:
+                    self.eleven_ajustes = json.load(r)
+            except Exception:
+                self.eleven_ajustes = {"stability": 0.5, "similarity_boost": 0.75, "style": 0.0, "use_speaker_boost": True}
+        veloc = EMOCOES[emo][0] * self.velocidade * (self.eleven_ajustes.get("speed") or 1.0)
+        # multilingual_v2: mais lento que o flash, mas fiel à voz clonada (o flash deixa ela fina).
+        # Sem language_code, como no site: forçar "pt" puxava o sotaque para outro lado (aceita 0.7 a 1.2 de velocidade)
+        corpo = {"text": texto, "model_id": "eleven_multilingual_v2",
+                 "voice_settings": dict(self.eleven_ajustes, speed=min(1.2, max(0.7, veloc)))}
         if anterior:  # cada frase é gerada sozinha: a anterior mantém o tom e o sotaque (frases curtas saíam estranhas)
             corpo["previous_text"] = anterior
         req = urllib.request.Request(
