@@ -1,5 +1,7 @@
 <div align="center">
 
+🌐 **Português** · [English](README.en.md)
+
 # 🤖 J.A.R.V.I.S.
 
 ### Seu assistente de voz pessoal para Windows, em português

@@ -1,0 +1,99 @@
+<div align="center">
+
+🌐 **English** · [Português](README.md)
+
+# 🤖 J.A.R.V.I.S.
+
+### Your personal voice assistant for Windows
+
+Say *"Hey Jarvis"* and that's it: he opens apps, searches the web, controls your music,
+keeps track of your reminders, watches over your PC and talks to you like a polite butler with a dry sense of humor.
+
+![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?style=for-the-badge&logo=windows&logoColor=white)
+![Python](https://img.shields.io/badge/Python-3.12-3776AB?style=for-the-badge&logo=python&logoColor=white)
+![Claude](https://img.shields.io/badge/AI-Claude%20%2B%20Ollama-D97757?style=for-the-badge&logo=anthropic&logoColor=white)
+![PT-BR](https://img.shields.io/badge/speaks-PT--BR-009C3B?style=for-the-badge)
+
+</div>
+
+> 🇧🇷 **Language note:** Jarvis currently listens and speaks in **Brazilian Portuguese**.
+> The example commands below are shown in Portuguese, with the English meaning next to them.
+
+---
+
+## ✨ Who is Jarvis
+
+Jarvis runs quietly in the background, listening only for his wake word.
+When you call him, he understands what you said, decides what to do and answers out loud,
+sentence by sentence while he is still thinking. You can interrupt him at any time.
+
+- 🧠 **Two brains:** uses **Claude** (online) when there is an API key and internet, and falls back on its own
+  to a **local AI** (Ollama) when there isn't. It works even offline.
+- 👂 **Great hearing:** **Whisper large-v3-turbo** speech recognition, on the graphics card when it is on
+  and on the CPU when it isn't (great for laptops).
+- 🗣️ **Natural voice:** Microsoft or ElevenLabs neural voices, with an offline voice (Piper) as backup.
+- 🎮 **Stays out of your games:** switches to *game mode* on its own, frees memory and comes back when you call.
+
+## 🚀 What he does
+
+| | Feature | Example (what you say → meaning) |
+|---|---|---|
+| 🖥️ | **Apps and websites** | *"Abre o Spotify"* → open Spotify · *"fecha o Chrome"* → close Chrome |
+| 🔎 | **Search and news** | *"Quanto está o dólar?"* → dollar rate · *"quais as notícias?"* → top news |
+| 🌦️ | **Weather** | *"Vai chover hoje?"* → will it rain today? |
+| 🎵 | **Music and volume** | *"Toca lo-fi"* → play lo-fi · *"próxima"* → next · *"abaixa o volume"* → volume down |
+| ⏰ | **Reminders and alarms** | *"Me lembra de beber água em 20 minutos"* → remind me in 20 min · *"me acorda às 7"* → wake me at 7 |
+| 👀 | **Sees your screen** | *"O que é isso na tela?"* → what's on my screen? |
+| ⌨️ | **Dictation** | *"Modo ditado"* → everything you say gets typed |
+| 💬 | **Messages** | *"Lê minhas notificações"* → read my notifications · send WhatsApp messages |
+| 📝 | **Notes** | *"Anota na lista de mercado: leite"* → add milk to the shopping list |
+| 📊 | **PC health** | *"Como está o PC?"* → CPU, RAM, temperatures, on-screen HUD and in-game FPS |
+| ⚡ | **Power** | Shut down / restart / sleep / hibernate the PC (always asks for confirmation) |
+| 🔁 | **Routines** | Create a "study mode" that opens your apps and music with one command |
+| ☀️ | **Good morning** | On the first chat of the day: reminders, weather and news |
+| 📱 | **From your phone** | Chat by text or voice message through **Telegram** or **WhatsApp** |
+
+> 💡 No memorized phrases: just talk naturally. Say **"dispensado"** (dismissed) to make him stop listening.
+
+## 📥 Download and install
+
+**Requirements:** Windows 10 or 11 · microphone · ~12 GB free · NVIDIA GPU *optional*
+
+1. **Download the project:** click **`<> Code` → `Download ZIP`** here on GitHub
+   (or run `git clone https://github.com/Beneditotx/Jarvis.git`).
+2. **Extract** it to a simple folder, for example `C:\Apps\Jarvis`.
+3. **Run `instalar.bat`** (install) and wait for it to finish. It installs Python 3.12, Ollama, the libraries,
+   and downloads the voice models and the local AI (about 8 GB, first time only).
+4. **Run `iniciar.bat`** (start) and say: ***"Hey Jarvis, que horas são?"*** (what time is it?)
+
+> 🧪 Microphone trouble? Use `iniciar-texto.bat` to chat by typing.
+
+### 🔑 Optional extras (make Jarvis even better)
+
+Create these files in the Jarvis folder, each containing its key. They are **never** uploaded to GitHub.
+
+| File | What for |
+|---|---|
+| `chave_anthropic.txt` | **Claude** online brain: faster, smarter answers |
+| `chave_elevenlabs.txt` | Ultra-realistic **ElevenLabs** voice |
+| `chave_telegram.txt` | Talk to Jarvis through **Telegram** |
+| `chave_whatsapp.txt` | Talk to Jarvis through **WhatsApp** (official API) |
+| `contatos.json` | Contacts for sending messages (see `contatos.exemplo.json`) |
+
+Step-by-step setup for each one, fine-tuning and game mode are in **[LEIA-ME.txt](LEIA-ME.txt)** (in Portuguese).
+Almost everything can also be changed in the **Ajustes** (Settings) window, from the tray icon.
+
+## 🔒 Privacy
+
+- Keys, contacts, memory and reminders stay **only on your PC**.
+- Speech recognition runs **locally**: microphone audio never leaves your computer.
+  Only the text of your request goes to the online AI (if you use Claude), and the spoken text to the voice service.
+- Risky actions (shutting down the PC, sending messages) **always ask for confirmation**.
+
+---
+
+<div align="center">
+
+Made with ☕ and Python · *"At your service, sir."*
+
+</div>
