@@ -454,8 +454,6 @@ def _voz_em_thread():
             subprocess.Popen([str(exe if exe.exists() else sys.executable), *sys.argv], cwd=PASTA,
                              env={**os.environ, "JARVIS_REINICIO": "1"})
     finally:
-        if "hud_web" in sys.modules:
-            sys.modules["hud_web"].liberar_topo()  # devolve a faixa da pílula no topo da tela
         os._exit(0)  # a voz parou: fecha também a janela do HUD
 
 
