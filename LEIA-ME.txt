@@ -134,6 +134,3 @@ SEGURANÇA
   o texto lido pode esconder ordens. Ele nunca digita em terminais nem na caixa Executar (Win+R).
   Tudo o que ele faz fica em jarvis.acoes.log (botão "Histórico de ações" na mesma aba).
 
-EMOÇÕES
-  A IA escolhe uma emoção por resposta (feliz, animado, preocupado, triste, irônico, calmo ou neutro)
-  e a voz muda de leve. As frases seguem o tom da anterior, para a voz não "trocar de pessoa".

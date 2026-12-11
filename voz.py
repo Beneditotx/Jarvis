@@ -125,22 +125,6 @@ def _extenso(n):
 _CANCELADO = threading.Event()
 _CANCELADO.set()
 
-# emoção da resposta -> velocidade na ElevenLabs, tom (Hz) e ritmo (%) na voz da Microsoft.
-# Na ElevenLabs só a velocidade muda: estabilidade/estilo diferentes dos salvos mudavam o timbre da voz clonada.
-EMOCOES = {"neutro": (1.0, 0, 0), "feliz": (1.03, 4, 3), "animado": (1.06, 8, 6), "preocupado": (0.97, -3, -3),
-           "triste": (0.93, -6, -7), "ironico": (1.0, 0, 0), "calmo": (0.95, -2, -4)}
-
-
-def separar_emocao(texto):
-    """'[feliz] Ótimo, senhor.' -> ('feliz', 'Ótimo, senhor.'). Etiqueta desconhecida some do texto e vale neutro."""
-    import re, unicodedata
-    m = re.match(r"\s*\[([^\W\d_]{3,15})\]\s*", texto)
-    if not m:
-        return None, texto
-    e = "".join(c for c in unicodedata.normalize("NFD", m[1].lower()) if unicodedata.category(c) != "Mn")
-    return (e if e in EMOCOES else None), texto[m.end():]
-
-
 def _para_fala(t):
     """Escreve do jeito que se fala: as vozes (principalmente as em inglês, como o Brian) leem mal algarismos.
     19h09 / 19:09 -> dezenove e nove, 25°C -> vinte e cinco graus, 3,5 -> três vírgula cinco."""
@@ -187,24 +171,18 @@ class Boca:
         self.tocando = None  # frase (como foi escrita) que está saindo no alto-falante agora; a apresentação acompanha
         self.ditas = collections.deque(maxlen=8)    # (instante, frase) já tocadas: reconhece o próprio eco
         self.niveis = collections.deque(maxlen=60)  # (instante, volume) do que foi tocado: separa o eco da voz do usuário
-        self._emo = (None, "neutro")    # (pedido, emoção) da resposta atual
         self._anterior = (None, None)   # (pedido, texto) da última frase gerada: dá continuidade ao tom
         threading.Thread(target=self._sintetizar, daemon=True).start()
         threading.Thread(target=self._tocar, daemon=True).start()
 
     def falar(self, texto, cancelar):
-        # a IA marca a emoção só no começo da resposta; as frases seguintes do mesmo pedido (mesmo `cancelar`) herdam
-        emo, texto = separar_emocao(texto)
-        if emo:
-            self._emo = (cancelar, emo)
-        emo = self._emo[1] if self._emo[0] is cancelar else "neutro"
         if not texto.strip():
             return
-        print("JARVIS:", texto, "" if emo == "neutro" else f"({emo})")
+        print("JARVIS:", texto)
         original, texto = texto, _para_fala(texto)
         with self.trava:
             self.pendentes += 1
-        self.textos.put((texto, cancelar, time.time(), original, emo))
+        self.textos.put((texto, cancelar, time.time(), original))
 
     def calar(self):
         """Para de falar agora e descarta as frases que já estavam na fila."""
@@ -257,14 +235,13 @@ class Boca:
             return np.zeros(0, np.int16), 22050
         return np.concatenate([p.audio_int16_array for p in pedacos]), pedacos[0].sample_rate
 
-    def _por_edge(self, texto, emo="neutro"):
+    def _por_edge(self, texto):
         import asyncio, edge_tts, miniaudio
-        _, tom, ritmo = EMOCOES[emo]
-        taxa = f"{round((self.velocidade - 1) * 100) + ritmo:+d}%"
+        taxa = f"{round((self.velocidade - 1) * 100):+d}%"
 
         async def baixar():
             mp3 = bytearray()
-            async for c in edge_tts.Communicate(texto, self.voz_online, rate=taxa, pitch=f"{tom:+d}Hz").stream():
+            async for c in edge_tts.Communicate(texto, self.voz_online, rate=taxa).stream():
                 if c["type"] == "audio":
                     mp3 += c["data"]
             return bytes(mp3)
@@ -273,7 +250,7 @@ class Boca:
         d = miniaudio.decode(mp3, output_format=miniaudio.SampleFormat.SIGNED16, nchannels=1, sample_rate=24000)
         return np.array(d.samples, dtype=np.int16), 24000
 
-    def _por_eleven(self, texto, emo="neutro", anterior=None):
+    def _por_eleven(self, texto, anterior=None):
         import json, urllib.request, miniaudio
         if self.eleven_ajustes is None:  # os ajustes salvos na voz, no site da ElevenLabs (lidos uma vez)
             try:
@@ -283,7 +260,7 @@ class Boca:
                     self.eleven_ajustes = json.load(r)
             except Exception:
                 self.eleven_ajustes = {"stability": 0.5, "similarity_boost": 0.75, "style": 0.0, "use_speaker_boost": True}
-        veloc = EMOCOES[emo][0] * self.velocidade * (self.eleven_ajustes.get("speed") or 1.0)
+        veloc = self.velocidade * (self.eleven_ajustes.get("speed") or 1.0)
         # multilingual_v2: mais lento que o flash, mas fiel à voz clonada (o flash deixa ela fina).
         # Sem language_code, como no site: forçar "pt" puxava o sotaque para outro lado (aceita 0.7 a 1.2 de velocidade)
         corpo = {"text": texto, "model_id": "eleven_multilingual_v2",
@@ -301,27 +278,26 @@ class Boca:
 
     def _sintetizar(self):
         while True:
-            texto, cancelar, quando, original, emo = self.textos.get()
+            texto, cancelar, quando, original = self.textos.get()
             pedido, ultimo = self._anterior
             self._anterior = (cancelar, texto)
             anterior = ultimo if pedido is cancelar else None  # só a frase anterior da MESMA resposta
             if quando <= self.cortado:
                 cancelar = _CANCELADO
-            self.audios.put((self._gerar(texto, cancelar, emo, anterior), cancelar, quando, original))
+            self.audios.put((self._gerar(texto, cancelar, anterior), cancelar, quando, original))
 
     def gerar(self, texto):
         """Áudio (int16, taxa) de um texto, sem tocar: usado nas respostas em áudio do Telegram."""
-        emo, texto = separar_emocao(texto)
-        return self._gerar(_para_fala(texto), threading.Event(), emo or "neutro")
+        return self._gerar(_para_fala(texto), threading.Event())
 
-    def _gerar(self, texto, cancelar, emo="neutro", anterior=None):
+    def _gerar(self, texto, cancelar, anterior=None):
         """ElevenLabs -> voz da Microsoft -> Piper offline, o primeiro que funcionar."""
         import urllib.error
         audio = None
         if not cancelar.is_set() and self.eleven_chave and time.time() > self.eleven_ate:
             for tentativa in (1, 2):
                 try:
-                    audio = self._por_eleven(texto, emo, anterior)
+                    audio = self._por_eleven(texto, anterior)
                     break
                 except Exception as e:
                     http = isinstance(e, urllib.error.HTTPError)
@@ -346,7 +322,7 @@ class Boca:
             if self.voz_online and time.time() > self.offline_ate:
                 for tentativa in (1, 2):  # falhas soltas são comuns: tenta de novo antes de desistir
                     try:
-                        audio = self._por_edge(texto, emo)
+                        audio = self._por_edge(texto)
                         break
                     except Exception as e:
                         erro = type(e).__name__

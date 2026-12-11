@@ -50,6 +50,13 @@ ATIVOS = {"ouvindo", "pensando", "falando", "carregando", "iniciando"}  # estado
 TITULO_NOTCH, TITULO_AJ = "Jarvis Notch", "Ajustes do Jarvis"
 
 
+def _fator_tela():
+    """(escala do Windows, aumento pelo tamanho do monitor principal): 1080p = 1, 1440p = 1,33, 4K a 100% = 2.
+    Sem o segundo, a pílula e os ajustes ficavam minúsculos e serrilhados em monitores grandes (ex.: ultrawide 3440x1440)."""
+    dpi = u32.GetDpiForSystem() / 96
+    return dpi, max(1.0, u32.GetSystemMetrics(1) / dpi / 1080)  # altura física / escala = altura lógica
+
+
 def _sem_mica(hwnd):
     """O pywebview liga o fundo Mica no tema escuro; o Windows o pinta cinza no retângulo todo, ignorando o recorte."""
     if not hwnd:
@@ -224,10 +231,14 @@ class HUD(hud.HUD):
                 return
             except Exception:
                 self.ajustes = None
-        k = u32.GetDpiForSystem() / 96
+        dpi, z = _fator_tela()
+        k = dpi * z
         w, h = round(760 * k), round(560 * k)
         self.ajustes = webview.create_window(TITULO_AJ, url=(PASTA / "hud_ajustes.html").as_uri(), width=w, height=h,
-                                             background_color="#070f16", js_api=_ApiAjustes(self), min_size=(600, 420))
+                                             background_color="#070f16", js_api=_ApiAjustes(self),
+                                             min_size=(round(600 * k), round(420 * k)))
+        self.ajustes.events.loaded += lambda: self.ajustes and self.ajustes.evaluate_js(
+            f"document.documentElement.style.zoom = {z:.3f}")  # texto renderizado maior (nítido), não esticado
         self.ajustes.events.closed += lambda: setattr(self, "ajustes", None)
         self.ajustes.events.shown += lambda: _por_icone(TITULO_AJ)
 
@@ -311,7 +322,7 @@ class HUD(hud.HUD):
         """Recorta a pílula do topo (fechada ou aberta), com uma animação curta de largura."""
         if not self.hwnd_notch or self._pilula == PILULA[aberto]:
             return
-        k = self.k
+        k = self.kn
         de, para = self._pilula or PILULA[aberto], PILULA[aberto]
         self._pilula = para
         cx = NOTCH_W * k / 2
@@ -349,7 +360,9 @@ class HUD(hud.HUD):
                                             frameless=True, on_top=True, easy_drag=False, focus=False, shadow=False,
                                             background_color=FUNDO, hidden=True, js_api=_Api(self))
         self.overlay = None  # criado só no primeiro jogo (_criar_overlay)
-        nw, nh = round(NOTCH_W * k), round(NOTCH_H * k)
+        dpi, self.zn = _fator_tela()
+        self.kn = dpi * self.zn  # pílula: escala do Windows × tamanho do monitor
+        nw, nh = round(NOTCH_W * self.kn), round(NOTCH_H * self.kn)
         nx = lw // 2 - nw // 2  # mesma conta de _notch_fora_do_lugar
         self.notch = webview.create_window(TITULO_NOTCH, url=(PASTA / "hud_notch.html").as_uri(), x=nx, y=0,
                                            width=nw, height=nh, frameless=True, on_top=True, easy_drag=False,
@@ -362,6 +375,7 @@ class HUD(hud.HUD):
         ok.wait()
         ok3.wait(15)  # janela escondida: não deixa travar se o evento não vier
         self.janela.evaluate_js(f"document.body.style.zoom = {z}")
+        self.notch.evaluate_js(f"document.documentElement.style.zoom = {self.zn:.3f}")
         self.hwnd = self._preparar(TITULO, atravessar=False)
         self.hwnd_notch = self._preparar(TITULO_NOTCH, atravessar=False)
         if self.hwnd:  # o pywebview desconta borda/barra de título que a janela sem moldura não tem
@@ -438,7 +452,7 @@ class HUD(hud.HUD):
 
     def _criar_overlay(self):
         """Overlay de FPS do jogo. Só nasce no primeiro jogo: escondido ele ocupava ~50 MB e um processo à toa."""
-        k = self.k
+        k = self.kn  # mesmo aumento da pílula
         ow, oh = round(OVERLAY_W * k), round(OVERLAY_H * k)
         pronto = threading.Event()
         self.overlay = webview.create_window(TITULO_FPS, url=(PASTA / "hud_overlay.html").as_uri(), x=12, y=12,
@@ -447,6 +461,7 @@ class HUD(hud.HUD):
                                              min_size=(50, 20))
         self.overlay.events.loaded += pronto.set
         pronto.wait(15)
+        self.overlay.evaluate_js(f"document.documentElement.style.zoom = {self.zn:.3f}")
         self.hwnd_fps = self._preparar(TITULO_FPS, atravessar=True)
         if self.hwnd_fps:  # tamanho exato e cantos arredondados (o recorte acompanha o raio do CSS)
             u32.SetWindowPos(self.hwnd_fps, 0, 12, 12, ow, oh, 0x0010 | 0x0004)
@@ -463,8 +478,16 @@ class HUD(hud.HUD):
         self.pedidos.put("overlay")
 
     def _notch_fora_do_lugar(self):
-        """Recoloca a pílula no topo/centro do monitor principal se ela não estiver lá. True se mexeu."""
-        k = self.k
+        """Recoloca a pílula no topo/centro do monitor principal se ela não estiver lá. True se mexeu.
+        Também refaz o tamanho se o monitor principal mudou de resolução (ex.: ligou/desligou o ultrawide)."""
+        dpi, z = _fator_tela()
+        if z != self.zn:
+            self.zn, self.kn = z, dpi * z
+            try:
+                self.notch.evaluate_js(f"document.documentElement.style.zoom = {z:.3f}")
+            except Exception:
+                pass
+        k = self.kn
         nw, nh = round(NOTCH_W * k), round(NOTCH_H * k)
         nx = u32.GetSystemMetrics(0) // 2 - nw // 2
         r = wt.RECT()

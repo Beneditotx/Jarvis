@@ -50,7 +50,6 @@ frase a frase, enquanto ainda está pensando, e você pode interromper a qualque
 | ☀️ | **Bom dia** | Na primeira conversa da manhã: lembretes, clima e notícias |
 | 🔄 | **Conversor de arquivos** | *"Converte o relatório para PDF"*, ou pela aba **Conversor**: documentos, planilhas, apresentações, imagens, áudio, vídeo, e qualquer arquivo para Markdown (.md): PDF e imagens com OCR, áudio e vídeo transcritos |
 | 🛡️ | **Segurança sob controle** | Aba **Segurança**: bloqueie ações, exija confirmação e veja o histórico de tudo o que ele fez |
-| 🎭 | **Emoções na voz** | Fica animado com boas notícias e preocupado com a CPU quente |
 | 📱 | **Pelo celular** | Converse por texto ou áudio via **Telegram** ou **WhatsApp** |
 
 > 💡 Não há frases decoradas: fale do seu jeito. Diga **"dispensado"** para ele parar de ouvir.
