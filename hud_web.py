@@ -57,6 +57,17 @@ def _fator_tela():
     return dpi, max(1.0, u32.GetSystemMetrics(1) / dpi / 1080)  # altura física / escala = altura lógica
 
 
+def _fator_pilula(ajuste=1.0):
+    """Pixels de tela por pixel do desenho da pílula, pelo monitor principal: acompanha a altura em pixels
+    (resolução e escala do Windows) e corrige pelo tamanho físico. Tela pequena (notebook, vista de perto) fica
+    um pouco maior para dar para ler; tela grande (ultrawide 34", vista de longe) um pouco menor."""
+    dc = u32.GetDC(0)
+    mm = gdi.GetDeviceCaps(dc, 6)  # VERTSIZE: altura física em mm (vem do EDID do monitor)
+    u32.ReleaseDC(0, dc)
+    fisico = min(1.3, max(0.85, (300 / mm) ** 0.5)) if mm > 50 else 1.0  # sem EDID o driver devolve 0
+    return max(0.5, u32.GetSystemMetrics(1) / 1080 * 0.75 * fisico * float(ajuste))
+
+
 def _sem_mica(hwnd):
     """O pywebview liga o fundo Mica no tema escuro; o Windows o pinta cinza no retângulo todo, ignorando o recorte."""
     if not hwnd:
@@ -69,7 +80,7 @@ NOTCH_W, NOTCH_H = 360, 40                  # janela da pílula (pixels do desen
 PILULA = {False: (150, 30), True: (340, 38)}  # (largura, altura): fechada / aberta
 CAMPOS_AJ = {"como_te_chamar", "cidade", "cerebro_online", "voz_elevenlabs", "voz_online", "velocidade_da_voz",
              "microfone", "alto_falante", "sensibilidade_hey_jarvis", "sensibilidade_interromper",
-             "silencio_para_terminar", "interromper_falando", "telegram_responder_em_audio", "telegram_lembretes", "segundos_de_conversa_aberta", "usar_gpu_na_fala", "hud_notch", "hud_escala",
+             "silencio_para_terminar", "interromper_falando", "telegram_responder_em_audio", "telegram_lembretes", "segundos_de_conversa_aberta", "usar_gpu_na_fala", "hud_notch", "hud_escala", "hud_pilula",
              "hud_posicao", "hud_atalho", "modo_jogo_automatico", "modo_jogo_tela_cheia", "overlay_fps", "jogos",
              "rotinas", "bom_dia", "avisos_bateria", "avisos_temperatura", "limite_temp_cpu", "limite_temp_gpu",
              "acoes_bloqueadas", "acoes_confirmar"}
@@ -151,6 +162,8 @@ class _ApiAjustes(_Api):  # janela de ajustes
         cfg.update(novos)
         arq.write_text(json.dumps(cfg, indent=2, ensure_ascii=False), encoding="utf-8")
         self._hud.cfg_vivo.update({k: list(v) for k, v in novos.items() if k in SEGURANCA})
+        if "hud_pilula" in novos:  # a pílula muda de tamanho na hora
+            self._hud.cfg_vivo["hud_pilula"] = novos["hud_pilula"]
         if reiniciar:
             threading.Timer(0.3, self._hud._sair, kwargs={"reiniciar": True}).start()
             return "Salvo. Reiniciando o Jarvis..."
@@ -181,6 +194,7 @@ class HUD(hud.HUD):
         self.jogos = {j.lower() for j in cfg.get("jogos", [])}
         self.comandos = queue.Queue()  # pedidos da roda; o jarvis.py atende
         self.pedido_ouvir = False      # "Falar" na roda ou clique no orbe
+        self.pedido_ia = False         # "IA LOCAL" na roda: troca o modelo do Ollama (o jarvis.py atende)
         self.hwnd = self.hwnd_fps = None
         self._roda = False             # roda de comandos aberta (recorte grande)
         self.fixo = False              # False = segundo plano: só aparece quando o Jarvis é chamado
@@ -204,6 +218,8 @@ class HUD(hud.HUD):
             self._abrir_ajustes()
         elif nome == "overlay":
             self.alternar_overlay()
+        elif nome == "ia":
+            self.pedido_ia = True
         elif nome in FRASES:
             self.comandos.put(FRASES[nome])
 
@@ -322,7 +338,7 @@ class HUD(hud.HUD):
         """Recorta a pílula do topo (fechada ou aberta), com uma animação curta de largura."""
         if not self.hwnd_notch or self._pilula == PILULA[aberto]:
             return
-        k = self.kn
+        k = self.kp
         de, para = self._pilula or PILULA[aberto], PILULA[aberto]
         self._pilula = para
         cx = NOTCH_W * k / 2
@@ -361,8 +377,9 @@ class HUD(hud.HUD):
                                             background_color=FUNDO, hidden=True, js_api=_Api(self))
         self.overlay = None  # criado só no primeiro jogo (_criar_overlay)
         dpi, self.zn = _fator_tela()
-        self.kn = dpi * self.zn  # pílula: escala do Windows × tamanho do monitor
-        nw, nh = round(NOTCH_W * self.kn), round(NOTCH_H * self.kn)
+        self.kn = dpi * self.zn  # overlay de FPS: escala do Windows × tamanho do monitor
+        self.kp = _fator_pilula(self.cfg_vivo.get("hud_pilula", 1.0))
+        nw, nh = round(NOTCH_W * self.kp), round(NOTCH_H * self.kp)
         nx = lw // 2 - nw // 2  # mesma conta de _notch_fora_do_lugar
         self.notch = webview.create_window(TITULO_NOTCH, url=(PASTA / "hud_notch.html").as_uri(), x=nx, y=0,
                                            width=nw, height=nh, frameless=True, on_top=True, easy_drag=False,
@@ -375,7 +392,7 @@ class HUD(hud.HUD):
         ok.wait()
         ok3.wait(15)  # janela escondida: não deixa travar se o evento não vier
         self.janela.evaluate_js(f"document.body.style.zoom = {z}")
-        self.notch.evaluate_js(f"document.documentElement.style.zoom = {self.zn:.3f}")
+        self.notch.evaluate_js(f"document.documentElement.style.zoom = {self.kp / dpi:.3f}")
         self.hwnd = self._preparar(TITULO, atravessar=False)
         self.hwnd_notch = self._preparar(TITULO_NOTCH, atravessar=False)
         if self.hwnd:  # o pywebview desconta borda/barra de título que a janela sem moldura não tem
@@ -452,7 +469,7 @@ class HUD(hud.HUD):
 
     def _criar_overlay(self):
         """Overlay de FPS do jogo. Só nasce no primeiro jogo: escondido ele ocupava ~50 MB e um processo à toa."""
-        k = self.kn  # mesmo aumento da pílula
+        k = self.kn  # escala do Windows × tamanho do monitor
         ow, oh = round(OVERLAY_W * k), round(OVERLAY_H * k)
         pronto = threading.Event()
         self.overlay = webview.create_window(TITULO_FPS, url=(PASTA / "hud_overlay.html").as_uri(), x=12, y=12,
@@ -480,14 +497,16 @@ class HUD(hud.HUD):
     def _notch_fora_do_lugar(self):
         """Recoloca a pílula no topo/centro do monitor principal se ela não estiver lá. True se mexeu.
         Também refaz o tamanho se o monitor principal mudou de resolução (ex.: ligou/desligou o ultrawide)."""
-        dpi, z = _fator_tela()
-        if z != self.zn:
-            self.zn, self.kn = z, dpi * z
+        dpi, self.zn = _fator_tela()
+        self.kn = dpi * self.zn
+        kp = _fator_pilula(self.cfg_vivo.get("hud_pilula", 1.0))
+        if kp != self.kp:
+            self.kp = kp
             try:
-                self.notch.evaluate_js(f"document.documentElement.style.zoom = {z:.3f}")
+                self.notch.evaluate_js(f"document.documentElement.style.zoom = {kp / dpi:.3f}")
             except Exception:
                 pass
-        k = self.kn
+        k = self.kp
         nw, nh = round(NOTCH_W * k), round(NOTCH_H * k)
         nx = u32.GetSystemMetrics(0) // 2 - nw // 2
         r = wt.RECT()

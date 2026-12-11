@@ -45,6 +45,36 @@ def aquecer(cer, sair_se_falhar=True):
             time.sleep(3)
 
 
+def trocar_ia_local(cer, falar):
+    """Roda do HUD: passa para o próximo modelo de "modelos_locais", salva no config e já carrega."""
+    lista = CFG.get("modelos_locais") or [CFG["modelo_ia"]]
+    atual = CFG["modelo_ia"]
+    novo = lista[(lista.index(atual) + 1) % len(lista)] if atual in lista else lista[0]
+    if novo == atual:
+        return falar("Só há um modelo local na lista.")
+    with cer.trava:  # espera a resposta em andamento terminar
+        try:
+            cer.cli.generate(model=atual, keep_alive=0)  # libera a memória do modelo antigo
+        except Exception:
+            pass
+        CFG["modelo_ia"] = novo  # o cérebro usa este mesmo dicionário
+    arq = PASTA / "config.json"
+    cfg = json.loads(arq.read_text(encoding="utf-8"))
+    cfg["modelo_ia"] = novo
+    arq.write_text(json.dumps(cfg, indent=2, ensure_ascii=False), encoding="utf-8")
+    nome = novo.split("-")[0].replace(":", " ").replace("qwen", "Qwen ")  # qwen3.5:9b -> Qwen 3.5 9b
+    print(f"   IA local: {atual} -> {novo}")
+    if not getattr(cer, "usando_local", True):  # o Claude está respondendo: a local só carrega se precisar
+        return falar(f"IA local trocada para {nome}. Ela assume quando o Claude estiver fora.")
+    falar(f"Carregando o {nome}.")
+    try:
+        Cerebro.aquecer(cer)
+        falar("Pronto.")
+    except Exception as e:
+        print("   Erro ao carregar a IA local:", e)
+        falar("Não consegui carregar esse modelo. Confira se ele foi baixado no Ollama.")
+
+
 def montar(carregar_ia=True):
     lem = Lembretes(PASTA / "lembretes.json")
     fer = Ferramentas(PASTA, lem, CFG)
@@ -327,6 +357,14 @@ def modo_voz():
             pelo_hud = bool(hud and getattr(hud, "pedido_ouvir", False))  # "FALAR" na roda / clique no orbe
             if pelo_hud:
                 hud.pedido_ouvir = False
+            if hud and getattr(hud, "pedido_ia", False):  # "IA LOCAL" na roda
+                hud.pedido_ia = False
+                cancelar.set()
+                cancelar, grav, conversa = threading.Event(), None, False
+                tarefa = threading.Thread(target=trocar_ia_local, daemon=True,
+                                          args=(cer, lambda f, c=cancelar: boca.falar(f, c)))
+                tarefa.start()
+                continue
             if hud and getattr(hud, "comandos", None) and not hud.comandos.empty():  # outro botão da roda
                 cancelar.set()
                 cancelar, grav, conversa = threading.Event(), None, False
