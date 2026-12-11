@@ -1,99 +1,91 @@
 <!DOCTYPE html>
 <html><head><meta charset="utf-8">
 <style>
-  html, body { margin:0; width:100%; height:100%; overflow:hidden; background:#04080d;
-    font:600 13px Bahnschrift, "Segoe UI", sans-serif; color:#d8eef8; font-variant-numeric:tabular-nums; }
-  #c { box-sizing:border-box; height:100%; padding:10px 12px 9px; border-radius:14px;
-    border:1px solid #12303f; background:linear-gradient(160deg, #0a1722 0%, #04080d 70%); position:relative; }
-  #c::before { content:""; position:absolute; left:14px; right:14px; top:0; height:1px;
-    background:linear-gradient(90deg, transparent, #00d8ff88, transparent); }
-  .topo { display:flex; align-items:flex-end; gap:8px; }
-  #fps { font-size:38px; line-height:30px; font-weight:700; letter-spacing:-1px; transition:color .4s; }
-  .un { color:#5d7a8a; font-size:11px; letter-spacing:2px; margin-bottom:2px; }
-  .dir { margin-left:auto; text-align:right; line-height:14px; }
-  #ms { color:#e9f7ff; } #low { color:#5d7a8a; font-size:11px; }
-  canvas { display:block; width:100%; height:26px; margin:6px 0 7px; }
-  .l { display:grid; grid-template-columns:38px 1fr 40px 70px; align-items:center; gap:7px; height:19px; }
-  .n { color:#00d8ff; font-size:11px; letter-spacing:1.5px; }
-  .b { height:5px; border-radius:3px; background:#0f2230; overflow:hidden; }
-  .b i { display:block; height:100%; width:0; border-radius:3px; transition:width .45s ease, background .45s;
-    background:linear-gradient(90deg, #0090c0, #00d8ff); }
-  .v { text-align:right; color:#fff; }
-  .x { text-align:right; color:#7d99a8; font-size:11.5px; white-space:nowrap; }
-  .apagado { color:#4a6070 !important; }
-  #erro { color:#7d99a8; font-size:11px; margin-left:auto; text-align:right; max-width:150px; line-height:13px; }
+  /* Overlay do jogo: FPS em destaque, estabilidade (1% low e gráfico do frametime) e 4 medidores compactos.
+     Contrato com o Python (hud_web.py): atualizar({d, fps:{fps, ms, low1, fonte} | null, erro}). Janela 256x140, cantos 14px. */
+  :root { --ciano:#2fd8f5; --ok:#3dffa8; --medio:#ffc34d; --ruim:#ff5d5d; --apagado:#4a6070; --cinza:#6f8c99; }
+  html, body { margin:0; width:100%; height:100%; overflow:hidden; background:#04080d; color:#e3f7ff;
+    font:600 12px Bahnschrift, "Segoe UI", sans-serif; font-variant-numeric:tabular-nums; }
+  #c { box-sizing:border-box; height:100%; padding:10px 13px; border-radius:14px; border:1px solid rgba(47,216,245,.16);
+    background:radial-gradient(120% 90% at 0 0, rgba(47,216,245,.08), transparent 60%), #04080d; }
+  .mono { font-family:"Cascadia Mono", Consolas, monospace; font-weight:400; }
+  .topo { display:flex; align-items:center; gap:7px; height:30px; }
+  .ponto { width:6px; height:6px; border-radius:50%; background:var(--cor, var(--apagado)); box-shadow:0 0 8px var(--cor, transparent); }
+  #fps { font-size:32px; font-weight:700; letter-spacing:-1px; color:var(--cor, var(--apagado)); transition:color .4s; }
+  .un { font-size:9px; letter-spacing:2px; color:var(--cinza); align-self:flex-end; margin-bottom:6px; }
+  #dir { margin-left:auto; text-align:right; font-size:9.5px; line-height:13px; color:var(--cinza); }
+  #dir b { color:#e3f7ff; font-weight:400; }
+  canvas { display:block; width:100%; height:22px; margin:5px 0 8px; }
+  .grade { display:grid; grid-template-columns:1fr 1fr; column-gap:14px; row-gap:7px; }
+  .m { display:flex; align-items:baseline; gap:5px; font-size:12px; position:relative; padding-bottom:4px; }
+  .m .n { font-size:8.5px; letter-spacing:1.5px; color:var(--ciano); width:30px; }
+  .m .x { margin-left:auto; font-size:9.5px; color:var(--cinza); }
+  .m::before, .m::after { content:""; position:absolute; left:0; bottom:0; height:2px; border-radius:1px; }
+  .m::before { right:0; background:rgba(47,216,245,.1); }
+  .m::after { width:var(--p, 0%); background:var(--b, var(--ciano)); transition:width .45s ease, background .45s; }
+  .off { color:var(--apagado) !important; }
 </style></head>
 <body><div id="c">
   <div class="topo">
-    <span id="fps">--</span><span class="un">FPS</span>
-    <div class="dir" id="dir"><div id="ms"></div><div id="low"></div></div>
+    <span class="ponto"></span><span id="fps">--</span><span class="un">FPS</span>
+    <div id="dir" class="mono"></div>
   </div>
   <canvas id="g"></canvas>
-  <div class="l"><span class="n">CPU</span><div class="b"><i id="bcpu"></i></div><span class="v" id="vcpu"></span><span class="x" id="xcpu"></span></div>
-  <div class="l"><span class="n">GPU</span><div class="b"><i id="bgpu"></i></div><span class="v" id="vgpu"></span><span class="x" id="xgpu"></span></div>
-  <div class="l"><span class="n">VRAM</span><div class="b"><i id="bvram"></i></div><span class="v" id="vvram"></span><span class="x" id="xvram"></span></div>
-  <div class="l"><span class="n">RAM</span><div class="b"><i id="bram"></i></div><span class="v" id="vram"></span><span class="x" id="xram"></span></div>
+  <div class="grade">
+    <div class="m" id="cpu"><span class="n mono">CPU</span><span class="v"></span><span class="x mono"></span></div>
+    <div class="m" id="gpu"><span class="n mono">GPU</span><span class="v"></span><span class="x mono"></span></div>
+    <div class="m" id="ram"><span class="n mono">RAM</span><span class="v"></span><span class="x mono"></span></div>
+    <div class="m" id="vram"><span class="n mono">VRAM</span><span class="v"></span><span class="x mono"></span></div>
+  </div>
 </div>
 <script>
-const $ = id => document.getElementById(id), hist = [];
+const $ = id => document.getElementById(id), hist = [];  // frametime (ms) das últimas 60 leituras (~30 s)
 const f = (v, d = 0) => v == null || isNaN(v) ? "--" : Number(v).toFixed(d);
-const corFps = v => v >= 60 ? "#3dffa8" : v >= 30 ? "#ffc34d" : "#ff5d5d";
-const corTemp = (t, quente) => t == null ? "" : t >= quente ? "#ff5d5d" : t >= quente - 10 ? "#ffc34d" : "";
-function barra(id, pct, cor) {
-  const el = $("b" + id);
-  el.style.width = Math.max(0, Math.min(100, pct || 0)) + "%";
-  el.style.background = cor || "";
+const COR = { ok:"#3dffa8", medio:"#ffc34d", ruim:"#ff5d5d" };
+const corFps = v => v >= 60 ? COR.ok : v >= 30 ? COR.medio : COR.ruim;
+const quente = (t, lim) => t != null && t >= lim ? COR.ruim : t != null && t >= lim - 10 ? COR.medio : "";
+function medidor(id, pct, valor, extra, cor) {  // número, detalhe à direita e a linha fina embaixo
+  const m = $(id);
+  m.style.setProperty("--p", `${Math.max(0, Math.min(100, pct || 0))}%`);
+  m.style.setProperty("--b", cor || "");
+  m.querySelector(".v").textContent = valor;
+  m.querySelector(".v").classList.toggle("off", valor === "OFF");
+  m.querySelector(".x").innerHTML = extra;
 }
-function temp(t, quente) {
-  if (t == null) return "";
-  const c = corTemp(t, quente);
-  return `<span${c ? ` style="color:${c}"` : ""}>${f(t)}°</span>`;
-}
-function grafico() {
+const temp = (t, lim) => t == null ? "" : `<span style="color:${quente(t, lim)}">${f(t)}°</span>`;
+function grafico() {  // frametime: linha reta = jogo liso; picos = engasgos
   const cv = $("g"), w = cv.clientWidth, h = cv.clientHeight, dpr = devicePixelRatio || 1;
   cv.width = w * dpr; cv.height = h * dpr;
   const c = cv.getContext("2d");
   c.scale(dpr, dpr);
   const pts = hist.filter(v => v != null);
   if (pts.length < 2) return;
-  const max = Math.max(...pts) * 1.15, min = Math.max(0, Math.min(...pts) * 0.85), passo = w / 59;
-  const y = v => h - 2 - ((v - min) / (max - min || 1)) * (h - 4);
+  const max = Math.max(...pts, 1) * 1.25, passo = w / 59, y = v => h - 1 - (v / max) * (h - 2);
   c.beginPath();
-  hist.forEach((v, i) => { const x = w - (hist.length - 1 - i) * passo; i ? c.lineTo(x, y(v ?? min)) : c.moveTo(x, y(v ?? min)); });
-  const ult = hist[hist.length - 1], cor = corFps(ult ?? 0);
-  c.strokeStyle = cor; c.lineWidth = 1.5; c.lineJoin = "round"; c.stroke();
+  hist.forEach((v, i) => { const x = w - (hist.length - 1 - i) * passo; i ? c.lineTo(x, y(v ?? 0)) : c.moveTo(x, y(v ?? 0)); });
+  const cor = corFps(1000 / (pts[pts.length - 1] || 1));
+  c.strokeStyle = cor; c.lineWidth = 1.2; c.lineJoin = "round"; c.stroke();
   c.lineTo(w, h); c.lineTo(w - (hist.length - 1) * passo, h); c.closePath();
-  const gr = c.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, cor + "40"); gr.addColorStop(1, cor + "00");
+  const gr = c.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, cor + "33"); gr.addColorStop(1, cor + "00");
   c.fillStyle = gr; c.fill();
 }
 function atualizar(p) {
   const d = p.d || {}, q = p.fps, g = d.gpu;
-  hist.push(q ? q.fps : null); if (hist.length > 60) hist.shift();
+  hist.push(q ? q.ms : null); if (hist.length > 60) hist.shift();
+  $("c").style.setProperty("--cor", q ? corFps(q.fps) : "");
   $("fps").textContent = q ? f(q.fps) : "--";
-  $("fps").style.color = q ? corFps(q.fps) : "#4a6070";
-  if (q) {
-    $("dir").innerHTML = `<div id="ms">${f(q.ms, 1)} ms</div><div id="low">${q.low1 != null ? "1% " + f(q.low1) : q.fonte || ""}</div>`;
-  } else {
-    $("dir").innerHTML = `<div id="erro">${p.erro || "sem leitura"}</div>`;
-  }
+  const vistos = hist.filter(v => v != null), media = vistos.length ? 1000 / (vistos.reduce((a, b) => a + b) / vistos.length) : null;
+  $("dir").innerHTML = q ? `1% LOW <b>${f(q.low1)}</b><br>${f(q.ms, 1)} ms · MÉD <b>${f(media)}</b>`
+                         : `<span style="display:inline-block;max-width:140px">${p.erro || "sem leitura"}</span>`;
   grafico();
-  barra("cpu", d.cpu);
-  $("vcpu").textContent = f(d.cpu) + "%";
-  $("xcpu").innerHTML = [temp(d.cpu_temp, 95), d.cpu_watts ? f(d.cpu_watts) + " W" : ""].filter(Boolean).join(" · ");
+  medidor("cpu", d.cpu, `${f(d.cpu)}%`, temp(d.cpu_temp, 95), quente(d.cpu_temp, 95));
   if (g) {
-    barra("gpu", g.uso); barra("vram", g.vram_total ? g.vram / g.vram_total * 100 : 0);
-    $("vgpu").textContent = f(g.uso) + "%"; $("vgpu").classList.remove("apagado");
-    $("xgpu").innerHTML = [temp(g.temp, 87), g.watts != null ? f(g.watts) + " W" : ""].filter(Boolean).join(" · ");
-    $("vvram").textContent = f(g.vram, 1); $("vvram").classList.remove("apagado");
-    $("xvram").textContent = "de " + f(g.vram_total, 0) + " GB";
+    medidor("gpu", g.uso, `${f(g.uso)}%`, temp(g.temp, 87), quente(g.temp, 87));
+    medidor("vram", g.vram_total ? g.vram / g.vram_total * 100 : 0, f(g.vram, 1), `/ ${f(g.vram_total)} GB`);
   } else {
-    barra("gpu", 0); barra("vram", 0);
-    $("vgpu").textContent = "off"; $("vgpu").classList.add("apagado");
-    $("xgpu").innerHTML = '<span class="apagado">desligada</span>';
-    $("vvram").textContent = "--"; $("vvram").classList.add("apagado"); $("xvram").textContent = "";
+    medidor("gpu", 0, "OFF", "");
+    medidor("vram", 0, "OFF", "");
   }
-  barra("ram", d.ram_pct, d.ram_pct >= 90 ? "#ff5d5d" : "");
-  $("vram").textContent = f(d.ram_pct) + "%";
-  $("xram").textContent = f(d.ram, 1) + " GB";
+  medidor("ram", d.ram_pct, `${f(d.ram_pct)}%`, `${f(d.ram, 1)} GB`, d.ram_pct >= 90 ? COR.ruim : "");
 }
 </script></body></html>
