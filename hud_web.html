@@ -73,8 +73,8 @@
   /* fatia sob o mouse aparece no núcleo, no lugar do status */
   #foco { display:none; margin-top:9px; font-size:7px; letter-spacing:2px; color:var(--claro); gap:4px; align-items:center; }
   #foco i { font:normal 6px "Cascadia Mono","Consolas",monospace; color:var(--ambar); letter-spacing:.5px; }
-  body.focando:not(.avisando) #marca .st { display:none; }
-  body.focando:not(.avisando) #foco { display:flex; }
+  body.roda.focando:not(.avisando) #marca .st { display:none; }
+  body.roda.focando:not(.avisando) #foco { display:flex; }
 
   /* conversão: anel âmbar em volta do núcleo + barra com % e tempo que falta */
   #anel-prog { transform-origin:74px 74px; transform:rotate(-90deg); opacity:0; transition:opacity .3s, stroke-dasharray .4s; }
@@ -225,6 +225,7 @@ const pt = (r, a) => [C + r * Math.cos(a), C + r * Math.sin(a)];
 function desenharRoda(lista) {  // fatias da roda: o menu padrão (CMDS) ou o do conversor
   const segs = document.getElementById("segs"), N = lista.length;
   segs.innerHTML = "";
+  document.body.classList.remove("focando");  // a fatia sob o mouse sumiu sem mouseleave
   lista.forEach(([id, rot, ico], i) => {
     const passo = 2 * Math.PI / N, a0 = -Math.PI / 2 - passo / 2 + i * passo + .02, a1 = a0 + passo - .04, meio = (a0 + a1) / 2;
     const [x0,y0] = pt(R2,a0), [x1,y1] = pt(R2,a1), [x2,y2] = pt(R1,a1), [x3,y3] = pt(R1,a0), [tx,ty] = pt((R1 + R2) / 2, meio);
@@ -279,7 +280,7 @@ async function conversor(id) {
   if (document.body.classList.contains("convertendo")) { avisar("AGUARDE A CONVERSÃO ATUAL", 2000); return; }
   const fmt = id.slice(4), lista = arquivos, b = document.body.classList;
   let ok = 0, ultima = "";
-  Object.assign(conv, { n: lista.length, t0: Date.now() });
+  Object.assign(conv, { n: lista.length, base: null });
   b.add("convertendo");
   for (const [i, [caminho, nome]] of lista.entries()) {
     conv.i = i;
@@ -298,15 +299,17 @@ async function conversor(id) {
   setTimeout(() => b.remove("convertendo", "indef"), 900);
   avisar(lista.length > 1 ? `${ok} DE ${lista.length} CONVERTIDOS` : ultima, 5000);
 }
-const conv = { i: 0, n: 1, t0: 0 };
+const conv = { i: 0, n: 1, t0: 0, base: null };
 const tempo = s => s < 60 ? `${Math.ceil(s)}s` : `${Math.floor(s / 60)}min ${String(Math.ceil(s % 60)).padStart(2, "0")}s`;
 function progresso(pct) {  // o Python chama com 0..100 do arquivo atual; a barra mostra o total da fila
-  const tot = Math.min(100, (conv.i * 100 + pct) / conv.n), s = (Date.now() - conv.t0) / 1000;
+  const tot = Math.min(100, (conv.i * 100 + pct) / conv.n);
+  if (conv.base == null) { conv.base = tot; conv.t0 = Date.now(); }  // o relógio começa na 1ª medida (sem o tempo de carregar o Whisper/OCR)
+  const s = (Date.now() - conv.t0) / 1000, feito = tot - conv.base;
   document.body.classList.remove("indef");
   document.querySelector("#prog .enche").style.width = `${tot}%`;
   document.getElementById("anel-prog").style.strokeDasharray = `${tot} ${100 - tot}`;
   document.getElementById("prog-pct").textContent = `${Math.floor(tot)}%`;
-  document.getElementById("prog-eta").textContent = tot >= 100 ? "PRONTO" : tot >= 2 ? `FALTAM ${tempo(s * (100 - tot) / tot)}` : "CALCULANDO";
+  document.getElementById("prog-eta").textContent = tot >= 100 ? "PRONTO" : feito >= 2 ? `FALTAM ${tempo(s * (100 - tot) / feito)}` : "CALCULANDO";
 }
 
 document.getElementById("nucleo").addEventListener("click", () => comando("voz", "FALAR"));
@@ -322,6 +325,7 @@ function forma() { if (api()) pywebview.api.forma(rodaAberta, document.body.clas
 function abrirRoda(sim) {
   if (sim === rodaAberta) return;
   rodaAberta = sim;
+  if (!sim) document.body.classList.remove("focando");
   forma();  // abrindo: aumenta a janela antes de animar; fechando: recorta junto
   document.body.classList.toggle("roda", sim);
 }

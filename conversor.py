@@ -138,22 +138,25 @@ def _markdown(origem, destino, ext, progresso):
     destino.write_text(texto, encoding="utf-8")
 
 
-def _pdf_md(pdf, progresso=lambda f: None):
-    """PDF para Markdown uma página por vez, para medir o progresso (PDF escaneado passa pelo OCR)."""
+def _pdf_md(pdf, progresso):
+    """PDF para Markdown em ~8 blocos de páginas, para medir o progresso (PDF escaneado passa pelo OCR).
+    Cada chamada tem um custo fixo: página a página dobrava o tempo de um PDF de texto."""
     import pymupdf, pymupdf4llm
     with pymupdf.open(str(pdf)) as doc:
-        partes = []
-        for i in range(doc.page_count):
-            partes.append(pymupdf4llm.to_markdown(doc, pages=[i]).strip())
-            progresso((i + 1) / doc.page_count)
+        n = doc.page_count
+        passo, partes = max(1, -(-n // 8)), []
+        for i in range(0, n, passo):
+            partes.append(pymupdf4llm.to_markdown(doc, pages=list(range(i, min(n, i + passo)))).strip())
+            progresso(min(n, i + passo) / n)
     return "\n\n".join(p for p in partes if p)
 
 
 def _via_pdf(origem, gerar_pdf):
+    import pymupdf4llm
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as pasta:
         pdf = Path(pasta) / (origem.stem + ".pdf")
         gerar_pdf(pdf)
-        return _pdf_md(pdf)
+        return pymupdf4llm.to_markdown(str(pdf))
 
 
 def _duracao(origem):

@@ -101,7 +101,7 @@ class _Api:  # o que o HTML pode chamar: window.pywebview.api.<método>
             if pct != ultimo[0]:
                 ultimo[0] = pct
                 try:
-                    self._janela().evaluate_js(f"progresso({pct})")
+                    self._janela().evaluate_js(f"window.progresso && progresso({pct})")  # a janela de ajustes não tem barra
                 except Exception:
                     pass
         try:
