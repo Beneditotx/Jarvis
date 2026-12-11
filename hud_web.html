@@ -13,37 +13,31 @@
 
   /* ---------- núcleo + roda (esquerda, centro em 170,170) ---------- */
   #zona { position:absolute; left:0; top:0; width:340px; height:340px; }
-  /* roda no estilo da apresentação: régua na borda, anel segmentado, varredura, fatias de vidro com hexágonos */
-  #roda { position:absolute; inset:0; transform:scale(.6) rotate(-12deg); opacity:0; pointer-events:none; }
-  body.roda #roda { transform:scale(1) rotate(0); opacity:1; pointer-events:auto;
-                    transition:transform .5s cubic-bezier(.16,1,.3,1), opacity .3s; }
-  #roda .gira-roda { transform-origin:170px 170px; animation:girar 40s linear infinite; }
-  #roda .gira-roda.inv { animation-duration:26s; animation-direction:reverse; }
-  #varredura { transform-origin:170px 170px; animation:girar 7s linear infinite; pointer-events:none; }
-  #marcas line { stroke:var(--ciano); stroke-width:1; opacity:.28; }
-  #marcas line.m { opacity:.7; }
-  body.roda #roda { animation:falha .5s .4s; }  /* tremida de holograma ao abrir, como os painéis da apresentação */
-  @keyframes falha { 10% { opacity:.35; } 14% { opacity:1; } 20% { opacity:.6; } 26% { opacity:1; } }
-  #banda { animation:varrer 3.5s linear infinite; }
-  @keyframes varrer { from { transform:translateY(-70px); } to { transform:translateY(340px); } }
-  .seg { transform-origin:170px 170px; cursor:pointer; }
-  body.roda .seg { animation:surgir .5s cubic-bezier(.16,1,.3,1) both; animation-delay:calc(var(--i) * 28ms); }
-  @keyframes surgir { from { opacity:0; transform:scale(.82); } }
-  .seg .alvo { fill:transparent; stroke:none; }  /* área do clique fica parada; a fatia visível desliza para fora */
-  .seg .corpo { pointer-events:none; transition:transform .25s cubic-bezier(.16,1,.3,1); }
+  /* roda: disco de vidro escuro, ícones soltos no anel e um único realce que desliza até a opção sob o mouse */
+  #roda { position:absolute; inset:0; transform:scale(.88); opacity:0; pointer-events:none; }
+  body.roda #roda { transform:none; opacity:1; pointer-events:auto;
+                    transition:transform .5s cubic-bezier(.16,1,.3,1), opacity .25s ease-out; }
+  #roda .gira-roda { transform-origin:170px 170px; animation:girar 24s linear infinite; }
+  #realce { transform-origin:170px 170px; opacity:0;
+            transition:transform .42s cubic-bezier(.3,1.25,.45,1), opacity .2s; }
+  #realce.ve { opacity:1; }
+  #realce.aperta .fundo { fill-opacity:1.6; }
+  #realce .fundo { fill:url(#g-realce); stroke:url(#g-realce-borda); stroke-width:.8; transition:fill-opacity .1s; }
+  #realce .ponta { fill:none; stroke:var(--ciano); stroke-width:2; stroke-linecap:round; filter:drop-shadow(0 0 3px var(--ciano)); }
+  #divisores circle { fill:var(--ciano); opacity:.32; }
+  .seg { cursor:pointer; }
+  .seg .alvo { fill:transparent; }
+  .seg .corpo { pointer-events:none; transition:transform .3s cubic-bezier(.16,1,.3,1); }
   .seg:hover .corpo { transform:translate(var(--dx), var(--dy)); }
-  .seg .corpo path { fill:url(#g-fatia); stroke:var(--linha); stroke-width:.8; transition:fill .2s, stroke .2s; }
-  .seg .acento { fill:none; stroke:var(--ciano); stroke-width:2; opacity:.3; transition:opacity .2s, stroke .2s; }
-  .seg .hex { fill:rgba(47,216,245,.12); stroke:rgba(47,216,245,.35); stroke-width:.6; transition:fill .2s, stroke .2s; }
-  .seg text { fill:#d7f6ff; font-size:7px; font-weight:600; letter-spacing:1.1px; text-anchor:middle; }
-  .seg .ico { font-family:"Segoe MDL2 Assets","Segoe Fluent Icons"; font-size:12px; font-weight:400; fill:var(--ciano);
-              letter-spacing:0; dominant-baseline:central; filter:drop-shadow(0 0 3px var(--ciano)); }
-  .seg .num { font-family:"Cascadia Mono","Consolas",monospace; font-size:5px; font-weight:400; fill:var(--ambar); opacity:.75; }
-  .seg:hover .corpo path { fill:rgba(47,216,245,.18); stroke:var(--ciano); }
-  .seg:hover .acento { opacity:1; stroke:var(--ambar); filter:drop-shadow(0 0 4px var(--ambar)); }
-  .seg:hover .hex { fill:rgba(47,216,245,.32); stroke:var(--ciano); }
-  .seg:hover .num { opacity:1; }
-  .seg:active .corpo path { fill:rgba(47,216,245,.4); }
+  body.roda .seg .entra { animation:entrar .55s cubic-bezier(.16,1,.3,1) backwards; animation-delay:calc(60ms + var(--i) * 24ms); }
+  @keyframes entrar { from { opacity:0; transform:translate(calc(var(--dx) * -3), calc(var(--dy) * -3)); } }
+  .seg text { text-anchor:middle; transition:fill .2s, opacity .2s; }
+  .seg .ico { font-family:"Segoe Fluent Icons","Segoe MDL2 Assets"; font-size:13px; fill:#d9f6ff; opacity:.78;
+              dominant-baseline:central; }
+  .seg .rot { font-size:5.4px; font-weight:600; letter-spacing:1.25px; fill:#7fa6b5; }
+  .seg:hover .ico { fill:#fff; opacity:1; filter:drop-shadow(0 0 4px rgba(47,216,245,.9)); }
+  .seg:hover .rot { fill:#e8fbff; }
+  .seg:active .ico { fill:var(--ciano); }
 
   #nucleo { position:absolute; left:96px; top:96px; width:148px; height:148px; cursor:pointer; }
   #nucleo svg { width:100%; height:100%; overflow:visible; }
@@ -146,30 +140,23 @@
 <div id="zona">
   <svg id="roda" viewBox="0 0 340 340">
     <defs>
-      <radialGradient id="g-fundo" cx="170" cy="170" r="162" gradientUnits="userSpaceOnUse">
-        <stop offset=".45" stop-color="#04131c"/><stop offset="1" stop-color="#01060b"/></radialGradient>
-      <radialGradient id="g-fatia" cx="170" cy="170" r="150" gradientUnits="userSpaceOnUse">
-        <stop offset=".53" stop-color="#2fd8f5" stop-opacity=".02"/><stop offset="1" stop-color="#2fd8f5" stop-opacity=".13"/></radialGradient>
-      <linearGradient id="g-varre" x1="0" y1="0" x2="1" y2="0">
-        <stop offset="0" stop-color="#2fd8f5" stop-opacity="0"/><stop offset="1" stop-color="#2fd8f5" stop-opacity=".16"/></linearGradient>
-      <linearGradient id="g-banda" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0" stop-color="#2fd8f5" stop-opacity="0"/><stop offset=".5" stop-color="#2fd8f5" stop-opacity=".07"/>
-        <stop offset="1" stop-color="#2fd8f5" stop-opacity="0"/></linearGradient>
-      <pattern id="g-linhas" width="4" height="3" patternUnits="userSpaceOnUse"><rect width="4" height="1" fill="#2fd8f5" opacity=".05"/></pattern>
-      <clipPath id="corte"><circle cx="170" cy="170" r="162"/></clipPath>
+      <radialGradient id="g-fundo" cx="170" cy="170" r="158" gradientUnits="userSpaceOnUse">
+        <stop offset=".5" stop-color="#071621"/><stop offset=".93" stop-color="#040b11"/><stop offset="1" stop-color="#061520"/></radialGradient>
+      <linearGradient id="g-borda" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#b8f4ff" stop-opacity=".5"/><stop offset=".45" stop-color="#2fd8f5" stop-opacity=".14"/>
+        <stop offset="1" stop-color="#2fd8f5" stop-opacity=".06"/></linearGradient>
+      <radialGradient id="g-realce" cx="170" cy="170" r="152" gradientUnits="userSpaceOnUse">
+        <stop offset=".55" stop-color="#2fd8f5" stop-opacity=".03"/><stop offset="1" stop-color="#2fd8f5" stop-opacity=".2"/></radialGradient>
+      <radialGradient id="g-realce-borda" cx="170" cy="170" r="152" gradientUnits="userSpaceOnUse">
+        <stop offset=".55" stop-color="#2fd8f5" stop-opacity=".08"/><stop offset="1" stop-color="#b8f4ff" stop-opacity=".75"/></radialGradient>
     </defs>
-    <circle cx="170" cy="170" r="162" fill="url(#g-fundo)"/>
-    <g id="marcas"></g>
-    <g class="gira-roda"><circle cx="170" cy="170" r="153" fill="none" stroke="var(--ciano)" stroke-width="1.2"
-                                 stroke-dasharray="46 10 8 10 20 14" opacity=".55"/></g>
-    <g class="gira-roda inv"><circle cx="170" cy="170" r="77" fill="none" stroke="var(--claro)" stroke-width=".6"
-                                     stroke-dasharray="2 4" opacity=".4"/></g>
-    <g id="varredura"><path d="M170 170 L320 170 A150 150 0 0 0 285 74 Z" fill="url(#g-varre)"/></g>
+    <circle cx="170" cy="170" r="158" fill="url(#g-fundo)" stroke="url(#g-borda)" stroke-width="1"/>
+    <circle cx="170" cy="170" r="81" fill="none" stroke="#2fd8f5" stroke-opacity=".12" stroke-width=".75"/>
+    <g class="gira-roda"><circle cx="170" cy="170" r="158" fill="none" stroke="var(--ciano)" stroke-width="1.2" stroke-linecap="round"
+                                 pathLength="100" stroke-dasharray="6 94" opacity=".55"/></g>
+    <g id="divisores"></g>
+    <g id="realce"><path class="fundo"/><path class="ponta"/></g>
     <g id="segs"></g>
-    <g clip-path="url(#corte)" pointer-events="none">  <!-- linhas de varredura e a faixa de luz que desce -->
-      <circle cx="170" cy="170" r="162" fill="url(#g-linhas)"/>
-      <rect id="banda" x="8" y="0" width="324" height="70" fill="url(#g-banda)"/>
-    </g>
   </svg>
   <div id="nucleo" class="brilho" title="Clique para falar">
     <svg viewBox="0 0 148 148">
@@ -215,47 +202,65 @@ const ESTADOS = {  // texto, cor, s por volta, ritmo do pulso, tamanho do pulso
   falando:["FALANDO",COR.ciano,5,.42,1.1], jogo:["MODO JOGO",COR.cinza,30,4,1], carregando:["INICIALIZANDO",COR.ambar,1.6,1.2,1.08],
   iniciando:["INICIALIZANDO",COR.ambar,1.6,1.2,1.08] };
 
-// ---------- roda de comandos: fatias entre os raios 80 e 150 ----------
+// ---------- roda de comandos: anel entre os raios 84 e 150 ----------
 const CMDS = [  // id, rótulo, ícone (Segoe MDL2 Assets)
-  ["monitor","MONITOR",""], ["diagnostico","DIAGNÓSTICO",""], ["clima","CLIMA",""],
-  ["noticias","NOTÍCIAS",""], ["ajustes","AJUSTES",""], ["lembretes","LEMBRETES",""],
-  ["jogo","MODO JOGO",""], ["overlay","OVERLAY FPS",""], ["conversor","CONVERSOR",""], ["voz","FALAR",""], ["minimizar","MINIMIZAR",""] ];
-const C = 170, R1 = 80, R2 = 150;
+  ["monitor","MONITOR","\uE7F4"], ["diagnostico","DIAGNÓSTICO","\uE9D9"], ["clima","CLIMA","\uE706"],
+  ["noticias","NOTÍCIAS","\uE774"], ["ajustes","AJUSTES","\uE713"], ["lembretes","LEMBRETES","\uE823"],
+  ["jogo","MODO JOGO","\uE7FC"], ["overlay","OVERLAY FPS","\uE890"], ["conversor","CONVERSOR","\uE8AB"], ["voz","FALAR","\uE720"], ["minimizar","MINIMIZAR","\uE921"] ];
+const C = 170, R1 = 84, R2 = 150, RM = 117;
 const pt = (r, a) => [C + r * Math.cos(a), C + r * Math.sin(a)];
-function desenharRoda(lista) {  // fatias da roda: o menu padrão (CMDS) ou o do conversor
-  const segs = document.getElementById("segs"), N = lista.length;
+const P = (r, a) => pt(r, a).map(v => v.toFixed(2)).join(" ");
+function setor(r1, r2, a0, a1, rc) {  // fatia de anel com cantos arredondados (raio rc)
+  const g = a1 - a0 > Math.PI ? 1 : 0, o = rc / r2, i = rc / r1;
+  return `M${P(r2, a0 + o)} A${r2} ${r2} 0 ${g} 1 ${P(r2, a1 - o)} Q${P(r2, a1)} ${P(r2 - rc, a1)} L${P(r1 + rc, a1)} ` +
+         `Q${P(r1, a1)} ${P(r1, a1 - i)} A${r1} ${r1} 0 ${g} 0 ${P(r1, a0 + i)} Q${P(r1, a0)} ${P(r1 + rc, a0)} L${P(r2 - rc, a0)} Q${P(r2, a0)} ${P(r2, a0 + o)} Z`;
+}
+const realce = document.getElementById("realce");
+let giro = 0;  // ângulo acumulado do realce: sempre gira pelo caminho mais curto
+function mirar(alvo) {
+  const visto = realce.classList.contains("ve");
+  if (!visto) { realce.style.transition = "none"; giro = alvo; }  // reaparece já no lugar, sem girar
+  else giro += ((alvo - giro) % 360 + 540) % 360 - 180;
+  realce.style.transform = `rotate(${giro}deg)`;
+  if (!visto) { realce.getBoundingClientRect(); realce.style.transition = ""; }
+  realce.classList.add("ve");
+}
+function desenharRoda(lista) {  // o menu padrão (CMDS) ou o do conversor
+  const segs = document.getElementById("segs"), N = lista.length, passo = 2 * Math.PI / N, topo = -Math.PI / 2;
   segs.innerHTML = "";
-  document.body.classList.remove("focando");  // a fatia sob o mouse sumiu sem mouseleave
+  document.body.classList.remove("focando");  // a opção sob o mouse sumiu sem mouseleave
+  realce.classList.remove("ve");
+  const m = .035;  // folga entre o realce e as bordas da fatia
+  realce.querySelector(".fundo").setAttribute("d", setor(R1 + 3, R2 - 3, topo - passo / 2 + m, topo + passo / 2 - m, 7));
+  const p0 = pt(154, topo - passo * .28), p1 = pt(154, topo + passo * .28);
+  realce.querySelector(".ponta").setAttribute("d", `M${p0[0]} ${p0[1]} A154 154 0 0 1 ${p1[0]} ${p1[1]}`);
+  document.getElementById("divisores").innerHTML = lista.map((_, i) => {
+    const [x, y] = pt(RM, topo + passo / 2 + i * passo); return `<circle cx="${x}" cy="${y}" r=".9"/>`; }).join("");
   lista.forEach(([id, rot, ico], i) => {
-    const passo = 2 * Math.PI / N, a0 = -Math.PI / 2 - passo / 2 + i * passo + .02, a1 = a0 + passo - .04, meio = (a0 + a1) / 2;
-    const [x0,y0] = pt(R2,a0), [x1,y1] = pt(R2,a1), [x2,y2] = pt(R1,a1), [x3,y3] = pt(R1,a0), [tx,ty] = pt((R1 + R2) / 2, meio);
-    const [e0x,e0y] = pt(R2 - 3, a0 + .05), [e1x,e1y] = pt(R2 - 3, a1 - .05), [nx,ny] = pt(R1 + 7, meio), grande = passo > Math.PI ? 1 : 0;
-    const hy = ty - 6, hex = [0,60,120,180,240,300].map(g => `${(tx + 10 * Math.sin(g * Math.PI / 180)).toFixed(1)},${(hy - 10 * Math.cos(g * Math.PI / 180)).toFixed(1)}`).join(" ");
-    const g = document.createElementNS("http://www.w3.org/2000/svg", "g"), num = String(i + 1).padStart(2, "0");
-    const fatia = `M${x0} ${y0} A${R2} ${R2} 0 ${grande} 1 ${x1} ${y1} L${x2} ${y2} A${R1} ${R1} 0 ${grande} 0 ${x3} ${y3} Z`;
+    const meio = topo + i * passo, [tx, ty] = pt(RM, meio), num = String(i + 1).padStart(2, "0");
+    const g = document.createElementNS("http://www.w3.org/2000/svg", "g");
     g.setAttribute("class", "seg");
     g.style.setProperty("--i", i);
-    g.style.setProperty("--dx", `${(4 * Math.cos(meio)).toFixed(2)}px`);  // no hover a fatia desliza 4px para fora
-    g.style.setProperty("--dy", `${(4 * Math.sin(meio)).toFixed(2)}px`);
-    g.innerHTML = `<path class="alvo" d="${fatia}"/><g class="corpo"><path d="${fatia}"/>` +
-      `<path class="acento" d="M${e0x} ${e0y} A${R2 - 3} ${R2 - 3} 0 ${grande} 1 ${e1x} ${e1y}"/>` +
-      `<polygon class="hex" points="${hex}"/><text class="ico" x="${tx}" y="${hy}">${ico}</text>` +
-      `<text x="${tx}" y="${ty + 15}">${rot}</text><text class="num" x="${nx}" y="${ny + 2}">${num}</text></g>`;
+    g.style.setProperty("--dx", `${(2.5 * Math.cos(meio)).toFixed(2)}px`);  // no hover o ícone anda 2,5px para fora
+    g.style.setProperty("--dy", `${(2.5 * Math.sin(meio)).toFixed(2)}px`);
+    g.innerHTML = `<path class="alvo" d="${setor(R1, R2, meio - passo / 2, meio + passo / 2, 0)}"/>` +
+      `<g class="corpo"><g class="entra"><text class="ico" x="${tx}" y="${ty - 5}">${ico}</text>` +
+      `<text class="rot" x="${tx}" y="${ty + 11}">${rot}</text></g></g>`;
     g.addEventListener("click", () => comando(id, rot));
+    g.addEventListener("mousedown", () => realce.classList.add("aperta"));
+    g.addEventListener("mouseup", () => realce.classList.remove("aperta"));
     g.addEventListener("mouseenter", () => {
       const f = document.getElementById("foco");
       f.firstChild.textContent = num; f.lastChild.textContent = rot;
       document.body.classList.add("focando");
+      mirar(i * 360 / N);
     });
-    g.addEventListener("mouseleave", () => document.body.classList.remove("focando"));
     segs.appendChild(g);
   });
 }
+document.getElementById("segs").addEventListener("mouseleave", () => {
+  document.body.classList.remove("focando"); realce.classList.remove("ve", "aperta"); });
 desenharRoda(CMDS);
-document.getElementById("marcas").innerHTML = Array.from({ length: 90 }, (_, k) => {  // régua da borda: um traço a cada 4°
-  const a = k * Math.PI / 45, m = k % 5 === 0, [x0, y0] = pt(m ? 155.5 : 157.5, a), [x1, y1] = pt(160.5, a);
-  return `<line${m ? ' class="m"' : ""} x1="${x0}" y1="${y0}" x2="${x1}" y2="${y1}"/>`;
-}).join("");
 
 // ---------- conversor na roda: escolhe arquivos, a roda mostra os formatos possíveis, clica e converte ----------
 let arquivos = [];  // [caminho, nome, formatos]
