@@ -57,6 +57,40 @@ def _fator_tela():
     return dpi, max(1.0, u32.GetSystemMetrics(1) / dpi / 1080)  # altura física / escala = altura lógica
 
 
+class _APPBAR(ctypes.Structure):
+    _fields_ = [("cbSize", wt.DWORD), ("hWnd", wt.HWND), ("uCallbackMessage", wt.UINT), ("uEdge", wt.UINT),
+                ("rc", wt.RECT), ("lParam", wt.LPARAM)]
+
+
+ctypes.windll.shell32.SHAppBarMessage.restype = ctypes.c_size_t
+ctypes.windll.shell32.SHAppBarMessage.argtypes = [wt.DWORD, ctypes.POINTER(_APPBAR)]
+
+
+def _reservar_topo(hwnd, altura):
+    """Reserva uma faixa no topo do monitor principal, como a barra de tarefas faz embaixo:
+    janelas maximizadas ficam abaixo da pílula em vez de por baixo dela. altura 0 devolve a faixa."""
+    global _hwnd_topo
+    sh, ab = ctypes.windll.shell32, _APPBAR(ctypes.sizeof(_APPBAR), hwnd)
+    _hwnd_topo = hwnd if altura else None
+    if not altura:
+        sh.SHAppBarMessage(1, ab)  # ABM_REMOVE
+        return
+    sh.SHAppBarMessage(0, ab)  # ABM_NEW (se já estiver registrada, só devolve FALSE)
+    ab.uEdge, ab.rc = 1, wt.RECT(0, 0, u32.GetSystemMetrics(0), altura)  # ABE_TOP
+    sh.SHAppBarMessage(2, ab)  # ABM_QUERYPOS
+    ab.rc.bottom = ab.rc.top + altura
+    sh.SHAppBarMessage(3, ab)  # ABM_SETPOS: o Windows encolhe a área de trabalho
+
+
+_hwnd_topo = None
+
+
+def liberar_topo():
+    """Chame antes de fechar: se o processo morre com a faixa reservada, ela fica vazia até o Explorer reiniciar."""
+    if _hwnd_topo:
+        _reservar_topo(_hwnd_topo, 0)
+
+
 def _fator_pilula(ajuste=1.0):
     """Pixels de tela por pixel do desenho da pílula, pelo monitor principal: acompanha a altura em pixels
     (resolução e escala do Windows) e corrige pelo tamanho físico. Tela pequena (notebook, vista de perto) fica
@@ -320,6 +354,7 @@ class HUD(hud.HUD):
     def _sair(self, reiniciar=False):
         import subprocess, sys
         u32.ClipCursor(None)  # se sair no meio da apresentação, o mouse não fica preso
+        liberar_topo()  # devolve a faixa do topo às outras janelas
         try:
             self.fps.parar()
             self.icone.Visible = False
@@ -399,6 +434,8 @@ class HUD(hud.HUD):
             u32.SetWindowPos(self.hwnd, 0, x, y, largura, altura, 0x0010 | 0x0004)  # NOACTIVATE | NOZORDER
         if self.hwnd_notch:
             u32.SetWindowPos(self.hwnd_notch, 0, nx, 0, nw, nh, 0x0010 | 0x0004)
+            if self.usar_notch:  # reserva só a altura da pílula fechada (aberta ela passa um pouco por cima)
+                _reservar_topo(self.hwnd_notch, round(PILULA[False][1] * self.kp))
         self._forma(False, False)
         self._notch(False)
         self.visivel, notch_visivel = False, False
@@ -427,7 +464,9 @@ class HUD(hud.HUD):
                     self.fps.parar()
                     if self.overlay:
                         self.overlay.hide()
-            esconder = no_jogo or tela_cheia() or self._ocupa_tela()  # tela cheia ou janela sem bordas
+            # app ocupando a tela (jogo, tela cheia, sem bordas): a pílula só aparece por cima quando ele é chamado
+            chamado = self.estado in ATIVOS or time.time() < self._ativo_ate
+            esconder = not chamado and (no_jogo or tela_cheia() or self._ocupa_tela())
             if self.usar_notch and notch_visivel == esconder:
                 notch_visivel = not esconder
                 self._mostrar(self.notch, TITULO_NOTCH, False) if notch_visivel else self.notch.hide()
@@ -514,6 +553,7 @@ class HUD(hud.HUD):
         if (r.left, r.top, r.right - r.left, r.bottom - r.top) == (nx, 0, nw, nh):
             return False
         u32.SetWindowPos(self.hwnd_notch, 0, nx, 0, nw, nh, 0x0010 | 0x0004)  # NOACTIVATE | NOZORDER
+        _reservar_topo(self.hwnd_notch, round(PILULA[False][1] * k))  # monitor/tamanho novo: refaz a faixa
         return True
 
     def _atender_pedidos(self):
