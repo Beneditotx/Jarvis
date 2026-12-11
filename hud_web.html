@@ -13,17 +13,29 @@
 
   /* ---------- núcleo + roda (esquerda, centro em 170,170) ---------- */
   #zona { position:absolute; left:0; top:0; width:340px; height:340px; }
-  #roda { position:absolute; inset:0; transform:scale(.55) rotate(-25deg); opacity:0; pointer-events:none; }
+  /* roda no estilo da apresentação: régua na borda, anel segmentado, varredura, fatias de vidro com hexágonos */
+  #roda { position:absolute; inset:0; transform:scale(.6) rotate(-12deg); opacity:0; pointer-events:none; }
   body.roda #roda { transform:scale(1) rotate(0); opacity:1; pointer-events:auto;
-                    transition:transform .45s cubic-bezier(.2,.9,.25,1.15), opacity .3s; }
-  #fundo-roda { fill:#03090e; }
-  .seg path { fill:rgba(6,22,32,.92); stroke:var(--linha); stroke-width:1; transition:fill .2s, stroke .2s; cursor:pointer; }
-  .seg:hover path { fill:rgba(20,90,115,.55); stroke:var(--ciano); filter:drop-shadow(0 0 6px var(--ciano)); }
-  .seg:active path { fill:rgba(47,216,245,.5); }
-  .seg text { fill:#bfe9f5; font-size:7.5px; letter-spacing:.8px; text-anchor:middle; pointer-events:none; }
-  .seg .ico { font-family:"Segoe MDL2 Assets","Segoe Fluent Icons"; font-size:17px; fill:var(--ciano); letter-spacing:0; }
-  #aro { fill:none; stroke:var(--linha); stroke-width:1; }
-  #aro2 { fill:none; stroke:var(--ciano); stroke-width:1; stroke-dasharray:1 7; opacity:.5; }
+                    transition:transform .5s cubic-bezier(.16,1,.3,1), opacity .3s; }
+  #roda .gira-roda { transform-origin:170px 170px; animation:girar 40s linear infinite; }
+  #roda .gira-roda.inv { animation-duration:26s; animation-direction:reverse; }
+  #varredura { transform-origin:170px 170px; animation:girar 7s linear infinite; pointer-events:none; }
+  #marcas line { stroke:var(--ciano); stroke-width:1; opacity:.28; }
+  #marcas line.m { opacity:.7; }
+  .seg { transform-origin:170px 170px; cursor:pointer; }
+  body.roda .seg { animation:surgir .5s cubic-bezier(.16,1,.3,1) both; animation-delay:calc(var(--i) * 28ms); }
+  @keyframes surgir { from { opacity:0; transform:scale(.82); } }
+  .seg path { fill:url(#g-fatia); stroke:var(--linha); stroke-width:.8; transition:fill .2s, stroke .2s; }
+  .seg .acento { fill:none; stroke:var(--ciano); stroke-width:2; opacity:.3; transition:opacity .2s; }
+  .seg .hex { fill:rgba(47,216,245,.12); transition:fill .2s; }
+  .seg text { fill:#d7f6ff; font-size:7px; font-weight:600; letter-spacing:1.1px; text-anchor:middle; pointer-events:none; }
+  .seg .ico { font-family:"Segoe MDL2 Assets","Segoe Fluent Icons"; font-size:12px; font-weight:400; fill:var(--ciano);
+              letter-spacing:0; dominant-baseline:central; filter:drop-shadow(0 0 3px var(--ciano)); }
+  .seg .num { font-family:"Cascadia Mono","Consolas",monospace; font-size:5px; font-weight:400; fill:var(--ambar); opacity:.75; }
+  .seg:hover path { fill:rgba(47,216,245,.16); stroke:var(--ciano); }
+  .seg:hover .acento { opacity:1; filter:drop-shadow(0 0 4px var(--ciano)); }
+  .seg:hover .hex { fill:rgba(47,216,245,.3); }
+  .seg:active path { fill:rgba(47,216,245,.4); }
 
   #nucleo { position:absolute; left:96px; top:96px; width:148px; height:148px; cursor:pointer; }
   #nucleo svg { width:100%; height:100%; overflow:visible; }
@@ -44,9 +56,12 @@
                transition:color .5s; }
   .ponto { width:5px; height:5px; border-radius:50%; background:var(--cor); box-shadow:0 0 6px var(--cor);
            animation:pulsar var(--pulso) ease-in-out infinite; }
-  #aviso { position:absolute; left:0; width:340px; top:306px; text-align:center; font-size:10px; letter-spacing:2px;
-           color:var(--claro); opacity:0; transition:opacity .3s;
-           white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  /* aviso dentro do núcleo, no lugar do status (fora dele a janela recortada o cortava) */
+  #aviso { position:absolute; left:126px; width:88px; top:183px; text-align:center; font-size:6.5px; line-height:1.35;
+           letter-spacing:1px; color:var(--claro); opacity:0; transition:opacity .3s; pointer-events:none; word-break:break-word;
+           display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+  #marca small, #marca .st { transition:opacity .3s; }
+  body.avisando #marca small, body.avisando #marca .st { opacity:0; }
 
   /* ---------- painel (direita) ---------- */
   .painel { opacity:0; transform:translateX(-24px); pointer-events:none; transition:opacity .35s, transform .35s;
@@ -100,8 +115,21 @@
 <body>
 <div id="zona">
   <svg id="roda" viewBox="0 0 340 340">
-    <circle id="fundo-roda" cx="170" cy="170" r="162"/>
-    <circle id="aro" cx="170" cy="170" r="157"/><circle id="aro2" cx="170" cy="170" r="153"/>
+    <defs>
+      <radialGradient id="g-fundo" cx="170" cy="170" r="162" gradientUnits="userSpaceOnUse">
+        <stop offset=".45" stop-color="#04131c"/><stop offset="1" stop-color="#01060b"/></radialGradient>
+      <radialGradient id="g-fatia" cx="170" cy="170" r="150" gradientUnits="userSpaceOnUse">
+        <stop offset=".53" stop-color="#2fd8f5" stop-opacity=".02"/><stop offset="1" stop-color="#2fd8f5" stop-opacity=".13"/></radialGradient>
+      <linearGradient id="g-varre" x1="0" y1="0" x2="1" y2="0">
+        <stop offset="0" stop-color="#2fd8f5" stop-opacity="0"/><stop offset="1" stop-color="#2fd8f5" stop-opacity=".16"/></linearGradient>
+    </defs>
+    <circle cx="170" cy="170" r="162" fill="url(#g-fundo)"/>
+    <g id="marcas"></g>
+    <g class="gira-roda"><circle cx="170" cy="170" r="153" fill="none" stroke="var(--ciano)" stroke-width="1.2"
+                                 stroke-dasharray="46 10 8 10 20 14" opacity=".55"/></g>
+    <g class="gira-roda inv"><circle cx="170" cy="170" r="77" fill="none" stroke="var(--claro)" stroke-width=".6"
+                                     stroke-dasharray="2 4" opacity=".4"/></g>
+    <g id="varredura"><path d="M170 170 L320 170 A150 150 0 0 0 285 74 Z" fill="url(#g-varre)"/></g>
     <g id="segs"></g>
   </svg>
   <div id="nucleo" class="brilho" title="Clique para falar">
@@ -155,16 +183,24 @@ function desenharRoda(lista) {  // fatias da roda: o menu padrão (CMDS) ou o do
   lista.forEach(([id, rot, ico], i) => {
     const passo = 2 * Math.PI / N, a0 = -Math.PI / 2 - passo / 2 + i * passo + .02, a1 = a0 + passo - .04, meio = (a0 + a1) / 2;
     const [x0,y0] = pt(R2,a0), [x1,y1] = pt(R2,a1), [x2,y2] = pt(R1,a1), [x3,y3] = pt(R1,a0), [tx,ty] = pt((R1 + R2) / 2, meio);
+    const [e0x,e0y] = pt(R2 - 3, a0 + .05), [e1x,e1y] = pt(R2 - 3, a1 - .05), [nx,ny] = pt(R1 + 7, meio), grande = passo > Math.PI ? 1 : 0;
+    const hy = ty - 6, hex = [0,60,120,180,240,300].map(g => `${(tx + 10 * Math.sin(g * Math.PI / 180)).toFixed(1)},${(hy - 10 * Math.cos(g * Math.PI / 180)).toFixed(1)}`).join(" ");
     const g = document.createElementNS("http://www.w3.org/2000/svg", "g");
     g.setAttribute("class", "seg");
-    g.innerHTML = `<path d="M${x0} ${y0} A${R2} ${R2} 0 ${passo > Math.PI ? 1 : 0} 1 ${x1} ${y1} L${x2} ${y2} ` +
-      `A${R1} ${R1} 0 ${passo > Math.PI ? 1 : 0} 0 ${x3} ${y3} Z"/>` +
-      `<text class="ico" x="${tx}" y="${ty - 1}">${ico}</text><text x="${tx}" y="${ty + 14}">${rot}</text>`;
+    g.style.setProperty("--i", i);
+    g.innerHTML = `<path d="M${x0} ${y0} A${R2} ${R2} 0 ${grande} 1 ${x1} ${y1} L${x2} ${y2} A${R1} ${R1} 0 ${grande} 0 ${x3} ${y3} Z"/>` +
+      `<path class="acento" d="M${e0x} ${e0y} A${R2 - 3} ${R2 - 3} 0 ${grande} 1 ${e1x} ${e1y}"/>` +
+      `<polygon class="hex" points="${hex}"/><text class="ico" x="${tx}" y="${hy}">${ico}</text>` +
+      `<text x="${tx}" y="${ty + 15}">${rot}</text><text class="num" x="${nx}" y="${ny + 2}">${String(i + 1).padStart(2, "0")}</text>`;
     g.addEventListener("click", () => comando(id, rot));
     segs.appendChild(g);
   });
 }
 desenharRoda(CMDS);
+document.getElementById("marcas").innerHTML = Array.from({ length: 90 }, (_, k) => {  // régua da borda: um traço a cada 4°
+  const a = k * Math.PI / 45, m = k % 5 === 0, [x0, y0] = pt(m ? 155.5 : 157.5, a), [x1, y1] = pt(160.5, a);
+  return `<line${m ? ' class="m"' : ""} x1="${x0}" y1="${y0}" x2="${x1}" y2="${y1}"/>`;
+}).join("");
 
 // ---------- conversor na roda: escolhe arquivos, a roda mostra os formatos possíveis, clica e converte ----------
 let arquivos = [];  // [caminho, nome, formatos]
@@ -216,8 +252,9 @@ document.getElementById("nucleo").addEventListener("mouseenter", () => abrirRoda
 document.getElementById("zona").addEventListener("mouseleave", () => abrirRoda(false));
 function avisar(texto, ms = 1500) {
   const av = document.getElementById("aviso");
-  av.textContent = `▸ ${texto}`; av.style.opacity = 1;
-  clearTimeout(avisar.t); avisar.t = setTimeout(() => av.style.opacity = 0, ms);
+  av.textContent = `▸ ${texto}`; av.style.opacity = 1; document.body.classList.add("avisando");
+  clearTimeout(avisar.t);
+  avisar.t = setTimeout(() => { av.style.opacity = 0; document.body.classList.remove("avisando"); }, ms);
 }
 const DO_CONVERSOR = new Set(["conversor", "voltar", "arquivo"]);
 function comando(id, rot) {
