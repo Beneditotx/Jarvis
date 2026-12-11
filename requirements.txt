@@ -8,7 +8,8 @@ edge-tts==7.4.2
 miniaudio==1.73
 pillow==13.0.0
 pymupdf4llm==2.2
-rapidocr==3.10.1  # OCR de PDF escaneado
+rapidocr==3.10.1  # OCR de PDF escaneado e imagens
+markitdown[docx,pptx,xlsx,xls,outlook]==0.1.10
 winrt-runtime==4.2.1
 winrt-Windows.Media.Ocr==4!10.0.28000.2957
 winrt-Windows.Graphics.Imaging==4!10.0.28000.2957

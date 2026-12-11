@@ -51,7 +51,7 @@ sentence by sentence while he is still thinking. You can interrupt him at any ti
 | ⚡ | **Power** | Shut down / restart / sleep / hibernate the PC (always asks for confirmation) |
 | 🔁 | **Routines** | Create a "study mode" that opens your apps and music with one command |
 | ☀️ | **Good morning** | On the first chat of the day: reminders, weather and news |
-| 🔄 | **File converter** | *"Converte o relatório para PDF"* → convert the report to PDF, or use the **Conversor** tab: documents, spreadsheets, presentations, images, audio, video and PDF to Markdown (.md) |
+| 🔄 | **File converter** | *"Converte o relatório para PDF"* → convert the report to PDF, or use the **Conversor** tab: documents, spreadsheets, presentations, images, audio, video, and any file to Markdown (.md): PDFs and images with OCR, audio and video transcribed |
 | 🛡️ | **Security under your control** | **Segurança** tab: block actions, require confirmation and see a log of everything he did |
 | 🎭 | **Emotions in his voice** | Excited about good news, worried when the CPU runs hot |
 | 📱 | **From your phone** | Chat by text or voice message through **Telegram** or **WhatsApp** |

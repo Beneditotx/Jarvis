@@ -1,7 +1,7 @@
-"""Conversão de arquivos: imagens (Pillow), áudio e vídeo (ffmpeg), PDF para Markdown (pymupdf4llm)
-e documentos do Office (Word/Excel/PowerPoint).
+"""Conversão de arquivos: imagens (Pillow), áudio e vídeo (ffmpeg), documentos do Office (Word/Excel/PowerPoint)
+e qualquer arquivo para Markdown (.md): markitdown, PDF e imagens com OCR (pymupdf4llm), áudio e vídeo transcritos (Whisper).
 Só oferece o que este PC consegue fazer; o arquivo novo fica ao lado do original e nunca substitui nada."""
-import importlib.util, os, shutil, subprocess
+import importlib.util, os, shutil, subprocess, tempfile
 from pathlib import Path
 
 SEM_JANELA = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -19,6 +19,8 @@ EXCEL = {"entra": {"xlsx", "xls", "xlsm", "csv", "ods", "tsv"},
 POWERPOINT = {"entra": {"pptx", "ppt", "odp", "pps", "ppsx"},
               "sai": {"pdf": 32, "pptx": 24, "ppt": 1, "odp": 35, "png": 18, "jpg": 17}}
 OFFICE = {"Word.Application": WORD, "Excel.Application": EXCEL, "PowerPoint.Application": POWERPOINT}
+# o markitdown lê estes direto; os outros do Office (.doc, .rtf, .odt, .ppt...) viram PDF pelo Office antes do .md
+MARKITDOWN_LE = {"docx", "xlsx", "xls", "pptx", "csv", "tsv", "html", "htm", "txt", "xml", "json"}
 
 
 def _tem_office(progid):
@@ -34,8 +36,8 @@ def _ffmpeg():
     return shutil.which("ffmpeg")
 
 
-def _tem_pdf_md():
-    return importlib.util.find_spec("pymupdf4llm") is not None
+def _tem_md():
+    return all(importlib.util.find_spec(m) for m in ("markitdown", "pymupdf4llm"))
 
 
 def formatos(origem):
@@ -49,7 +51,7 @@ def formatos(origem):
         saida = VIDEO_SAI
     else:
         saida = next((list(t["sai"]) for p, t in OFFICE.items() if ext in t["entra"] and _tem_office(p)), [])
-    if ext == "pdf" and _tem_pdf_md():
+    if _tem_md():  # qualquer arquivo pode virar .md; se não houver texto nele, a conversão explica
         saida = saida + ["md"]
     return [f for f in saida if f != ext and not (ext in ("jpg", "jpeg") and f == "jpg")]
 
@@ -59,8 +61,8 @@ def tabela():
     linhas = [("Imagens", sorted(IMAGENS), IMAGEM_SAI)]
     if _ffmpeg():
         linhas += [("Áudio", sorted(AUDIOS), AUDIO_SAI), ("Vídeo", sorted(VIDEOS), VIDEO_SAI)]
-    if _tem_pdf_md():
-        linhas.append(("PDF", ["pdf"], ["md"]))
+    if _tem_md():
+        linhas.append(("Markdown", ["qualquer arquivo"], ["md"]))
     for progid, nome in (("Word.Application", "Documentos (Word)"), ("Excel.Application", "Planilhas (Excel)"),
                          ("PowerPoint.Application", "Apresentações (PowerPoint)")):
         if _tem_office(progid):
@@ -86,11 +88,10 @@ def converter(origem, formato):
         raise ValueError(f"não sei converter {origem.suffix or 'esse arquivo'} para {formato} neste PC")
     destino = _destino(origem, formato)
     ext = origem.suffix.lower().lstrip(".")
-    if ext in IMAGENS:
+    if formato == "md":
+        _markdown(origem, destino, ext)
+    elif ext in IMAGENS:
         _imagem(origem, destino, formato)
-    elif ext == "pdf" and formato == "md":
-        import pymupdf4llm
-        destino.write_text(pymupdf4llm.to_markdown(str(origem)), encoding="utf-8")
     elif ext in AUDIOS or ext in VIDEOS:
         _midia(origem, destino, formato, ext in VIDEOS)
     else:
@@ -113,6 +114,71 @@ def _imagem(origem, destino, formato):
             im.thumbnail((256, 256))
         im.save(destino, {"jpg": "JPEG", "tif": "TIFF"}.get(formato, formato.upper()),
                 **({"quality": 92} if formato in ("jpg", "webp") else {}))
+
+
+def _markdown(origem, destino, ext):
+    import pymupdf4llm
+    if ext in AUDIOS or ext in VIDEOS:
+        texto = _transcricao(origem)
+    elif ext == "pdf":
+        texto = pymupdf4llm.to_markdown(str(origem))  # PDF escaneado passa pelo OCR
+    elif ext in IMAGENS:
+        texto = _via_pdf(origem, lambda pdf: _imagem(origem, pdf, "pdf"))  # foto de documento: OCR
+    elif ext not in MARKITDOWN_LE and "pdf" in formatos(origem):
+        texto = _via_pdf(origem, lambda pdf: _office(origem, pdf, "pdf"))
+    else:
+        from markitdown import MarkItDown
+        try:
+            texto = MarkItDown().convert(str(origem)).text_content
+        except Exception as e:
+            raise ValueError(f"não consegui tirar texto de {origem.name} ({type(e).__name__})")
+    if not (texto or "").strip():
+        raise ValueError(f"não achei texto em {origem.name}")
+    destino.write_text(texto, encoding="utf-8")
+
+
+def _via_pdf(origem, gerar_pdf):
+    import pymupdf4llm
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as pasta:
+        pdf = Path(pasta) / (origem.stem + ".pdf")
+        gerar_pdf(pdf)
+        return pymupdf4llm.to_markdown(str(pdf))
+
+
+def _transcricao(origem):
+    """Áudio ou vídeo vira texto com o mesmo Whisper do Jarvis (modelo próprio, solto ao terminar):
+    um parágrafo por trecho de fala, no idioma que o Whisper detectar."""
+    import json
+    import numpy as np
+    from faster_whisper import WhisperModel
+    from voz import Ouvido, _dlls_nvidia
+    try:
+        cfg = json.loads((Path(__file__).resolve().parent / "config.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        cfg = {}
+    _dlls_nvidia()
+    nome = cfg.get("modelo_fala", "large-v3-turbo")
+    modelo = None
+    if cfg.get("usar_gpu_na_fala", "auto") and Ouvido._placa_ligada():
+        try:
+            modelo = WhisperModel(nome, device="cuda", compute_type="float16")
+        except Exception:
+            modelo = None
+    if modelo is None:
+        modelo = WhisperModel(nome, device="cpu", compute_type="int8", cpu_threads=cfg.get("threads_da_fala", 6))
+    if not _ffmpeg():
+        raise ValueError("preciso do ffmpeg para ler áudio e vídeo")
+    # o ffmpeg entrega o som já em 16 kHz mono (o leitor embutido do faster-whisper não abre arquivos com este PyAV)
+    r = subprocess.run([_ffmpeg(), "-hide_banner", "-loglevel", "error", "-i", str(origem), "-vn", "-ac", "1",
+                        "-ar", "16000", "-f", "s16le", "-"], capture_output=True, timeout=3600, creationflags=SEM_JANELA)
+    if r.returncode or not r.stdout:
+        raise ValueError(f"não achei som em {origem.name}")
+    try:
+        som = np.frombuffer(r.stdout, np.int16).astype(np.float32) / 32768
+        segmentos, _ = modelo.transcribe(som, vad_filter=True, condition_on_previous_text=False)
+        return "\n\n".join(t.text.strip() for t in segmentos if t.no_speech_prob < 0.6 and t.text.strip())
+    except Exception as e:
+        raise ValueError(f"não consegui ouvir o áudio de {origem.name} ({type(e).__name__})")
 
 
 def _midia(origem, destino, formato, video):
