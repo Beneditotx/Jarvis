@@ -93,6 +93,10 @@ Quase tudo também pode ser mudado pela janela **Ajustes**, no ícone da bandeja
 
 ---
 
+## Licença
+
+MIT — veja [LICENSE](LICENSE).
+
 <div align="center">
 
 Feito com ☕ e Python · *"Às suas ordens, senhor."*

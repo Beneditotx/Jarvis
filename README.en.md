@@ -96,6 +96,10 @@ Almost everything can also be changed in the **Ajustes** (Settings) window, from
 
 ---
 
+## License
+
+MIT — see [LICENSE](LICENSE).
+
 <div align="center">
 
 Made with ☕ and Python · *"At your service, sir."*
