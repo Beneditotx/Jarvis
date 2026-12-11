@@ -25,11 +25,13 @@ if errorlevel 1 goto erro
 echo [4/5] Baixando os modelos de voz...
 venv\Scripts\python.exe preparar.py
 if errorlevel 1 goto erro
-echo [5/5] Baixando a IA, cerca de 5 GB...
+echo [5/5] Baixando as IAs locais, cerca de 9 GB...
 "%OL%" list >nul 2>&1 || start "" /min "%OL%" serve
 timeout /t 5 /nobreak >nul
 "%OL%" pull qwen3:4b-instruct
 if errorlevel 1 goto erro
+rem modelo maior, trocado pelo botao IA LOCAL do HUD; se falhar o Jarvis segue com o de cima
+"%OL%" pull qwen3.5:9b || echo Nao deu para baixar o qwen3.5:9b agora. Depois rode: ollama pull qwen3.5:9b
 echo.
 echo PRONTO! Agora abra o iniciar.bat
 pause

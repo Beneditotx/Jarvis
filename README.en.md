@@ -65,7 +65,7 @@ sentence by sentence while he is still thinking. You can interrupt him at any ti
    (or run `git clone https://github.com/Beneditotx/Jarvis.git`).
 2. **Extract** it to a simple folder, for example `C:\Apps\Jarvis`.
 3. **Run `instalar.bat`** (install) and wait for it to finish. It installs Python 3.12, Ollama, the libraries,
-   and downloads the voice models and the local AI (about 8 GB, first time only).
+   and downloads the voice models and the local AI (about 15 GB, first time only).
 4. **Run `iniciar.bat`** (start) and say: ***"Hey Jarvis, que horas são?"*** (what time is it?)
 
 > 🧪 Microphone trouble? Use `iniciar-texto.bat` to chat by typing.

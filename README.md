@@ -62,7 +62,7 @@ frase a frase, enquanto ainda está pensando, e você pode interromper a qualque
    (ou use `git clone https://github.com/Beneditotx/Jarvis.git`).
 2. **Extraia** numa pasta simples, por exemplo `C:\Apps\Jarvis`.
 3. **Abra `instalar.bat`** e espere terminar. Ele instala o Python 3.12, o Ollama, as bibliotecas
-   e baixa os modelos de voz e a IA local (cerca de 8 GB, só na primeira vez).
+   e baixa os modelos de voz e a IA local (cerca de 15 GB, só na primeira vez).
 4. **Abra `iniciar.bat`** e diga: ***"Hey Jarvis, que horas são?"***
 
 > 🧪 O microfone deu problema? Use `iniciar-texto.bat` para conversar digitando.
