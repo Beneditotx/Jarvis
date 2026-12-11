@@ -97,6 +97,9 @@ class _Api:  # o que o HTML pode chamar: window.pywebview.api.<método>
     def forma(self, roda, painel):
         self._hud._forma(bool(roda), bool(painel))
 
+    def ficha(self):  # vista CPU/GPU/memória/placa do painel
+        return self._hud.sens.ficha()
+
     def passou(self, sim):  # mouse sobre a pílula
         self._hud._mouse_notch = bool(sim)
 

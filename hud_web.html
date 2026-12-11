@@ -133,6 +133,22 @@
                font-variant-numeric:tabular-nums; }
   .linhas .v.apagado { color:var(--cinza); font-weight:400; }
 
+  /* vistas de ficha (CPU, GPU, memória, placa): o cartão sobe e ocupa o lugar do relógio */
+  .painel[data-vista]:not([data-vista="sistema"]) :is(.relogio,.dia,.sublinha,.selo,.ia) { display:none; }
+  .painel[data-vista]:not([data-vista="sistema"]) .cartao { top:34px; }
+  #ficha { display:none; grid-template-columns:62px 1fr; row-gap:1px; font-size:9px; }
+  .painel[data-vista]:not([data-vista="sistema"]) #ficha { display:grid; }
+  .painel[data-vista]:not([data-vista="sistema"]) :is(#barras,#linhas) { display:none; }
+  #ficha .r { color:var(--ciano); font-size:7.5px; letter-spacing:1.2px; padding-top:1px; }
+  #ficha .v { font-family:"Segoe UI",sans-serif; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+              font-variant-numeric:tabular-nums; }
+  #ficha .v.quebra { white-space:normal; font-weight:400; font-size:8.5px; line-height:1.25; }
+  #ficha .v.vivo { color:var(--claro); }
+  #ficha .v.apagado { color:var(--cinza); font-weight:400; }
+  #ficha .sec { grid-column:1 / 3; margin-top:4px; padding-top:3px; border-top:1px solid rgba(47,216,245,.12);
+                font-size:8px; letter-spacing:2px; color:#7f9eab; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #ficha .sec:first-child { margin-top:0; padding-top:0; border:0; }
+
   body.jogo *, body.jogo *::before { animation-play-state:paused !important; }
 </style>
 </head>
@@ -180,7 +196,7 @@
     <div class="info"><b id="prog-pct">0%</b><span id="prog-eta">CALCULANDO</span></div></div>
 </div>
 
-<div class="painel">
+<div class="painel" data-vista="sistema">
   <span class="canto c1"></span><span class="canto c2"></span><span class="canto c3"></span><span class="canto c4"></span>
   <div class="topo"><span>J.A.R.V.I.S</span><span id="topo-data"></span></div>
   <div class="relogio"><span id="hm">--:--</span><sup id="seg">--</sup></div>
@@ -189,8 +205,9 @@
   <div class="selo"><span class="ponto"></span><span id="selo">STANDBY</span></div>
   <div class="ia" id="ia">ASSISTENTE PESSOAL</div>
   <div class="cartao">
-    <h4>STATUS DO SISTEMA <i id="bat"></i></h4>
+    <h4><span id="titulo-cartao">STATUS DO SISTEMA</span> <i id="bat"></i></h4>
     <div id="barras"></div>
+    <div id="ficha"></div>
     <div class="linhas" id="linhas"></div>
   </div>
 </div>
@@ -204,9 +221,12 @@ const ESTADOS = {  // texto, cor, s por volta, ritmo do pulso, tamanho do pulso
 
 // ---------- roda de comandos: anel entre os raios 84 e 150 ----------
 const CMDS = [  // id, rótulo, ícone (Segoe MDL2 Assets)
-  ["monitor","MONITOR","\uE7F4"], ["diagnostico","DIAGNÓSTICO","\uE9D9"], ["clima","CLIMA","\uE706"],
+  ["hardware","HARDWARE","\uE7F4"], ["clima","CLIMA","\uE706"],
   ["noticias","NOTÍCIAS","\uE774"], ["ajustes","AJUSTES","\uE713"], ["lembretes","LEMBRETES","\uE823"],
   ["jogo","MODO JOGO","\uE7FC"], ["overlay","OVERLAY FPS","\uE890"], ["conversor","CONVERSOR","\uE8AB"], ["ia","IA LOCAL","\uE950"], ["voz","FALAR","\uE720"], ["minimizar","MINIMIZAR","\uE921"] ];
+const HW = [  // submenu HARDWARE: o painel mostra cada peça como o CPU-Z / GPU-Z
+  ["monitor","MONITOR","\uE9D9"], ["v:cpu","CPU","\uE950"], ["v:gpu","GPU","\uE7F8"], ["v:memoria","MEMÓRIA","\uE964"],
+  ["v:placa","PLACA-MÃE","\uE770"], ["diagnostico","DIAGNÓSTICO","\uE9D5"], ["voltar","VOLTAR","\uE72B"] ];
 const C = 170, R1 = 84, R2 = 150, RM = 117;
 const pt = (r, a) => [C + r * Math.cos(a), C + r * Math.sin(a)];
 const P = (r, a) => pt(r, a).map(v => v.toFixed(2)).join(" ");
@@ -324,13 +344,13 @@ document.addEventListener("contextmenu", e => {
   if (e.target.closest("#nucleo") && api()) { abrirRoda(false); pywebview.api.comando("minimizar"); }
 });
 
-let rodaAberta = false;
+let rodaAberta = false, noHW = false;
 const api = () => window.pywebview && pywebview.api;
 function forma() { if (api()) pywebview.api.forma(rodaAberta, document.body.classList.contains("monitor")); }
 function abrirRoda(sim) {
   if (sim === rodaAberta) return;
   rodaAberta = sim;
-  if (!sim) document.body.classList.remove("focando");
+  if (!sim) { document.body.classList.remove("focando"); if (noHW) { noHW = false; desenharRoda(CMDS); } }
   forma();  // abrindo: aumenta a janela antes de animar; fechando: recorta junto
   document.body.classList.toggle("roda", sim);
 }
@@ -344,11 +364,76 @@ function avisar(texto, ms = 1500) {
 }
 const DO_CONVERSOR = new Set(["conversor", "voltar", "arquivo"]);
 function comando(id, rot) {
+  if (id === "hardware") { noHW = true; desenharRoda(HW); return; }
+  if (id === "voltar" && noHW) { noHW = false; desenharRoda(CMDS); return; }
   if (DO_CONVERSOR.has(id) || id.startsWith("fmt:")) { conversor(id); return; }
-  if (id === "monitor") { document.body.classList.toggle("monitor"); forma(); }
+  if (id === "monitor" || id.startsWith("v:")) { vista(id === "monitor" ? "sistema" : id.slice(2)); avisar(rot); return; }
   if (id === "minimizar") abrirRoda(false);
   avisar(rot);
-  if (id !== "monitor" && api()) pywebview.api.comando(id);
+  if (api()) pywebview.api.comando(id);
+}
+
+// ---------- painel: STATUS (barras ao vivo) ou ficha de uma peça ----------
+const TITULOS = { sistema:"STATUS DO SISTEMA", cpu:"PROCESSADOR", gpu:"PLACAS DE VÍDEO", memoria:"MEMÓRIA RAM", placa:"PLACA-MÃE" };
+const painel = document.querySelector(".painel");
+let ficha = null, dados = {};
+async function vista(v) {  // mesma vista de novo fecha o painel
+  const b = document.body.classList;
+  if (b.contains("monitor") && painel.dataset.vista === v) { b.remove("monitor"); forma(); return; }
+  painel.dataset.vista = v;
+  document.getElementById("titulo-cartao").textContent = TITULOS[v];
+  if (!b.contains("monitor")) { b.add("monitor"); forma(); }
+  if (v === "sistema" || !api()) { desenharFicha(); return; }
+  if (!ficha) document.getElementById("ficha").innerHTML = `<div class="sec">LENDO O HARDWARE…</div>`;
+  ficha = await pywebview.api.ficha();  // a cada abertura: a NVIDIA pode ter ligado ou desligado
+  desenharFicha();
+}
+const ghz = mhz => mhz ? `${(mhz / 1000).toFixed(2)} GHz` : null;
+const kb = k => k >= 1024 ? `${+(k / 1024).toFixed(1)} MB` : `${k} KB`;
+const graus = t => t != null ? `${Math.round(t)}°C` : null;
+function linhasFicha(v, f, d) {  // [rótulo, valor, classe] ou [null, título de seção]; valor vazio some
+  if (f.erro) return [[null, f.erro.toUpperCase()]];
+  if (v === "cpu") { const c = f.cpu; return [
+    ["NOME", c.nome], ["SOQUETE", c.soquete], ["FAMÍLIA", c.familia],
+    ["NÚCLEOS", `${c.nucleos} núcleos · ${c.threads} threads`], ["BASE", ghz(c.base_mhz)],
+    ["CLOCK", ghz(d.mhz), "vivo"], ["USO", d.cpu != null ? `${Math.round(d.cpu)}%` : null, "vivo"],
+    ["TEMP", graus(d.cpu_temp), "vivo"], ["CONSUMO", d.cpu_watts ? `${Math.round(d.cpu_watts)} W` : null, "vivo"],
+    ["CACHE L1", c.l1_kb ? kb(c.l1_kb) : null], ["CACHE L2", c.l2_kb ? kb(c.l2_kb) : null], ["CACHE L3", c.l3_kb ? kb(c.l3_kb) : null],
+    ["INSTRUÇÕES", c.instrucoes.join("  "), "quebra"]]; }
+  if (v === "gpu") return f.gpus.flatMap(g => {
+    const vivo = d.gpu && g.ligada;  // uso e temperatura ao vivo, do mesmo nvidia-smi das barras
+    const L = [[null, g.nome.toUpperCase()]];
+    if (g.ligada === false) return [...L, ["ESTADO", "desligada (economia de energia)", "apagado"], ["DRIVER", g.driver]];
+    return [...L, ["CHIP", g.chip !== g.nome ? g.chip : null],
+      ["MEMÓRIA", g.vram_gb ? `${+g.vram_gb.toFixed(1)} GB` : null],
+      ["DRIVER", [g.driver, g.driver_data].filter(Boolean).join(" · ")], ["BIOS", g.bios],
+      ["CLOCK", g.mhz_max ? `${Math.round(vivo ? d.gpu.mhz : g.mhz)} / ${Math.round(g.mhz_max)} MHz` : null, "vivo"],
+      ["MEM CLOCK", g.mem_mhz_max ? `${Math.round(g.mem_mhz)} / ${Math.round(g.mem_mhz_max)} MHz` : null],
+      ["BARRAMENTO", g.pcie], ["USO", vivo ? `${Math.round(d.gpu.uso)}%` : null, "vivo"],
+      ["TEMP", graus(vivo ? d.gpu.temp : g.temp), "vivo"], ["LIMITE", g.watts_max ? `${Math.round(g.watts_max)} W` : null],
+      ["P-STATE", g.pstate], ["TELA", g.tela]];
+  });
+  if (v === "memoria") { const m = f.memoria; return [
+    ["TOTAL", `${Math.round(m.total_gb)} GB`], ["TIPO", m.tipo], ["VELOCIDADE", m.mhz ? `${m.mhz} MT/s` : null],
+    ["MÓDULOS", m.por_modulo.length ? m.por_modulo.map(x => `${x} GB`).join(" + ") : null],
+    ["CANAIS", m.canais ? (m.canais >= 2 ? `${m.canais} (dual channel)` : "1 (single channel)") : null], ["PEÇA", m.peca],
+    ["EM USO", d.ram != null ? `${d.ram.toFixed(1)} GB (${Math.round(d.ram_pct)}%)` : null, "vivo"]]; }
+  if (v === "placa") { const p = f.placa; return [
+    ["FABRICANTE", p.fabricante], ["MODELO", p.modelo], ["BIOS", p.bios], ["DATA BIOS", p.bios_data],
+    ["DISCO", graus(d.disco_temp), "vivo"],
+    ["FANS", d.fans && d.fans.length ? d.fans.slice(0, 3).map(x => `${Math.round(x)} rpm`).join("  ") : null, "vivo"],
+    d.lhm ? null : ["SENSORES", "abra o LibreHardwareMonitor", "apagado"]].filter(Boolean); }
+  return [];
+}
+function desenharFicha() {
+  const v = painel.dataset.vista, el = document.getElementById("ficha");
+  if (v === "sistema" || !ficha) return;
+  el.replaceChildren(...linhasFicha(v, ficha, dados).filter(([, val]) => val != null && val !== "").flatMap(([r, val, cls]) => {
+    const a = document.createElement("div"), b = document.createElement("div");
+    if (r == null) { a.className = "sec"; a.textContent = val; return [a]; }
+    a.className = "r"; a.textContent = r; b.className = "v" + (cls ? " " + cls : ""); b.textContent = val; b.title = val;
+    return [a, b];
+  }));
 }
 
 // ---------- barras de status ----------
@@ -398,6 +483,7 @@ function atualizar(p) {
   }
   if (p.cerebro) document.getElementById("ia").textContent = p.cerebro;
   const d = p.d || {}, cpu = d.cpu ?? 0;
+  dados = d; desenharFicha();
   ajustar(M.cpu, cpu, corPor(Math.max(cpu, d.cpu_temp || 0), 70, 90), null,
           [d.mhz ? `${(d.mhz / 1000).toFixed(1)} GHz` : "", d.cpu_temp != null ? `${Math.round(d.cpu_temp)}°C` : "",
            d.cpu_watts ? `${Math.round(d.cpu_watts)} W` : ""].filter(Boolean).join(" · "));

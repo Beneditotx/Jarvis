@@ -374,6 +374,9 @@ class Ferramentas:
     def sensores_detalhados(self):
         return self.sensores.resumo_sensores()
 
+    def ficha_hardware(self):
+        return self.sensores.resumo_ficha()
+
     def hud(self, acao="alternar"):
         if self.hud_obj is None:
             return "ERRO: o HUD está desligado no config.json (\"hud\": false) ou só existe no modo de voz."
@@ -644,6 +647,9 @@ ESQUEMAS = [
     _f("status_pc", "Status do PC: uso de processador, RAM (e quais programas mais gastam), placa de vídeo, "
                     "disco, bateria e quanto o próprio Jarvis está usando"),
     _f("sensores_detalhados", "Temperaturas, ventoinhas, clocks, consumo e voltagens do hardware"),
+    _f("ficha_hardware", "Ficha técnica do PC (como o CPU-Z e o GPU-Z): modelo do processador, núcleos, cache, "
+                         "instruções, memória RAM (tipo, velocidade, módulos), placa-mãe, BIOS e placas de vídeo "
+                         "(VRAM, driver, clocks, PCIe)"),
     _f("hud", "Mostra ou esconde o HUD (painel de desempenho na tela)",
        acao={"type": "string", "enum": ["mostrar", "esconder", "alternar"]}),
     _f("modo_jogo", "Ativa o modo jogo: libera a memória da IA e do reconhecimento de voz e fica dormindo até "

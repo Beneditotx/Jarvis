@@ -37,13 +37,62 @@ def _categoria(sensor_id, imagem, nome_hw):
     return "outro"
 
 
+# uma chamada só ao PowerShell para todas as classes do Windows; datas em UTC (o Windows as grava à meia-noite UTC)
+_FICHA_PS = r"""[Console]::OutputEncoding=[Text.Encoding]::UTF8
+$d = { param($x) if ($x) { $x.ToUniversalTime().ToString('dd/MM/yyyy') } }
+@{
+ cpu = Get-CimInstance Win32_Processor | Select -First 1 Name,NumberOfCores,NumberOfLogicalProcessors,MaxClockSpeed,L2CacheSize,L3CacheSize,SocketDesignation,Caption
+ cache = @(Get-CimInstance Win32_CacheMemory | Select Purpose,MaxCacheSize)
+ mem = @(Get-CimInstance Win32_PhysicalMemory | Select Capacity,Speed,ConfiguredClockSpeed,SMBIOSMemoryType,PartNumber,DeviceLocator)
+ placa = Get-CimInstance Win32_BaseBoard | Select -First 1 Manufacturer,Product
+ bios = Get-CimInstance Win32_BIOS | Select -First 1 SMBIOSBIOSVersion,@{n='Data';e={& $d $_.ReleaseDate}}
+ gpus = @(Get-CimInstance Win32_VideoController | Select Name,DriverVersion,@{n='Data';e={& $d $_.DriverDate}},AdapterRAM,VideoProcessor,CurrentHorizontalResolution,CurrentVerticalResolution,CurrentRefreshRate)
+} | ConvertTo-Json -Depth 3 -Compress"""
+_TIPOS_RAM = {20: "DDR", 21: "DDR2", 24: "DDR3", 26: "DDR4", 29: "LPDDR3", 30: "LPDDR4", 34: "DDR5", 35: "LPDDR5"}
+# IsProcessorFeaturePresent: o próprio Windows diz quais instruções a CPU tem, sem driver nem admin
+_INSTRUCOES = [("SSE3", 13), ("SSSE3", 36), ("SSE4.1", 37), ("SSE4.2", 38), ("AVX", 39), ("AVX2", 40),
+               ("AVX-512", 41), ("NX", 12)]
+
+
+def _montar_ficha(w):
+    import ctypes
+    c, mem, gpus = w.get("cpu") or {}, w.get("mem") or [], w.get("gpus") or []
+    l1 = sum(x.get("MaxCacheSize") or 0 for x in w.get("cache") or [] if "L1" in str(x.get("Purpose")))
+    fam = re.search(r"Family (\d+) Model (\d+) Stepping (\d+)", c.get("Caption") or "")
+    tem = ctypes.windll.kernel32.IsProcessorFeaturePresent
+    canais = {m.group() for x in mem if (m := re.search(r"Controller\d+-Channel\w+", x.get("DeviceLocator") or ""))}
+    tipo = next((x.get("SMBIOSMemoryType") for x in mem), None)
+    total = sum(x.get("Capacity") or 0 for x in mem)
+    placa, bios = w.get("placa") or {}, w.get("bios") or {}
+    return {
+        "cpu": {"nome": re.sub(r"\s+", " ", (c.get("Name") or "?").replace("(R)", "").replace("(TM)", "")).strip(),
+                "nucleos": c.get("NumberOfCores"), "threads": c.get("NumberOfLogicalProcessors"),
+                "base_mhz": c.get("MaxClockSpeed") or 0, "soquete": c.get("SocketDesignation"),
+                "familia": f"{fam[1]} · modelo {fam[2]} · stepping {fam[3]}" if fam else c.get("Caption"),
+                "l1_kb": l1, "l2_kb": c.get("L2CacheSize") or 0, "l3_kb": c.get("L3CacheSize") or 0,
+                "instrucoes": [n for n, pf in _INSTRUCOES if tem(pf)]},
+        "memoria": {"total_gb": total / GB, "tipo": _TIPOS_RAM.get(tipo), "modulos": len(mem),
+                    "por_modulo": [round((x.get("Capacity") or 0) / GB) for x in mem],
+                    "mhz": next((x.get("ConfiguredClockSpeed") or x.get("Speed") for x in mem), None),
+                    "canais": len(canais) or None, "peca": next((x.get("PartNumber") or "" for x in mem), "").strip()},
+        "placa": {"fabricante": placa.get("Manufacturer"), "modelo": placa.get("Product"),
+                  "bios": bios.get("SMBIOSBIOSVersion"), "bios_data": bios.get("Data")},
+        "gpus": [{"nome": g.get("Name") or "?", "chip": g.get("VideoProcessor"), "driver": g.get("DriverVersion"),
+                  "driver_data": g.get("Data"),
+                  "vram_gb": (g.get("AdapterRAM") or 0) / GB or None,  # 32 bits: até 4 GB; a NVIDIA corrige pelo nvidia-smi
+                  "tela": (f"{g['CurrentHorizontalResolution']}x{g['CurrentVerticalResolution']} "
+                           f"@ {g.get('CurrentRefreshRate')} Hz") if g.get("CurrentHorizontalResolution") else None}
+                 for g in gpus],
+    }
+
+
 class Sensores:
     def __init__(self, cfg):
         self.url = cfg.get("lhm_url", "http://localhost:8085/data.json")
         self.trava = threading.Lock()
         self._lhm, self._lhm_t, self._lhm_falhou = [], 0.0, 0.0
         self._gpu, self._gpu_t, self._gpu_falhou = None, 0.0, 0.0
-        self._io = None
+        self._io = self._ficha = None
         self.smi = shutil.which("nvidia-smi") or r"C:\Windows\System32\nvidia-smi.exe"
         psutil.cpu_percent(None)
 
@@ -113,6 +162,66 @@ class Sensores:
         with self.trava:
             self._gpu, self._gpu_t = dado, agora
         return dado
+
+    # ---------- ficha técnica (estilo CPU-Z / GPU-Z) ----------
+    def ficha(self):
+        """Peças do PC: CPU, memória, placa-mãe e placas de vídeo. O que vem do Windows é lido uma vez;
+        a NVIDIA é consultada a cada chamada, porque a placa liga e desliga (e o nvidia-smi a acorda)."""
+        if self._ficha is None:
+            try:
+                r = subprocess.run(["powershell", "-NoProfile", "-Command", _FICHA_PS], capture_output=True,
+                                   timeout=40, creationflags=SEM_JANELA)
+                self._ficha = _montar_ficha(json.loads(r.stdout.decode("utf-8", "replace")))
+            except Exception as e:
+                return {"erro": f"não consegui ler o hardware ({e})"}
+        f = json.loads(json.dumps(self._ficha))  # cópia: a parte da NVIDIA muda a cada chamada
+        nv = self._nvidia_ficha()
+        for g in f["gpus"]:
+            if "nvidia" in g["nome"].lower():
+                g["ligada"] = nv is not None
+                if nv:
+                    g.update(nv)
+        return f
+
+    def _nvidia_ficha(self):
+        campos = ("driver_version,vbios_version,memory.total,clocks.max.gr,clocks.max.mem,clocks.gr,clocks.mem,"
+                  "pcie.link.gen.current,pcie.link.gen.max,pcie.link.width.current,pcie.link.width.max,"
+                  "power.limit,pstate,temperature.gpu,utilization.gpu")
+        try:
+            r = subprocess.run([self.smi, f"--query-gpu={campos}", "--format=csv,noheader,nounits"],
+                               capture_output=True, text=True, timeout=5, creationflags=SEM_JANELA)
+            v = [x.strip() for x in r.stdout.strip().splitlines()[0].split(",")]
+            n = [_numero(x) if "N/A" not in x else None for x in v]
+            return {"driver": v[0], "bios": v[1], "vram_gb": n[2] / 1024 if n[2] else None,
+                    "mhz_max": n[3], "mem_mhz_max": n[4], "mhz": n[5], "mem_mhz": n[6],
+                    "pcie": f"PCIe {v[7]}.0 x{v[9]} (máx. {v[8]}.0 x{v[10]})" if None not in n[7:11] else None,
+                    "watts_max": n[11], "pstate": v[12] if v[12].startswith("P") else None,
+                    "temp": n[13], "uso": n[14]}
+        except Exception:
+            return None
+
+    def resumo_ficha(self):
+        f = self.ficha()
+        if "erro" in f:
+            return f["erro"]
+        c, m, p = f["cpu"], f["memoria"], f["placa"]
+        partes = [f"processador {c['nome']}, {c['nucleos']} núcleos e {c['threads']} threads, base de "
+                  f"{c['base_mhz'] / 1000:.1f} GHz, cache L2 de {c['l2_kb'] // 1024} MB e L3 de {c['l3_kb'] // 1024} MB, "
+                  f"instruções {', '.join(c['instrucoes'])}"]
+        if m["total_gb"]:
+            partes.append(f"memória {m['total_gb']:.0f} GB {m['tipo'] or ''} a {m['mhz'] or '?'} MT/s em "
+                          f"{m['modulos']} módulos, {m['canais']} canais")
+        partes.append(f"placa-mãe {p['fabricante']} {p['modelo']}, BIOS {p['bios']} de {p['bios_data']}")
+        for g in f["gpus"]:
+            t = f"placa de vídeo {g['nome']}"
+            if g.get("ligada") is False:
+                t += " (desligada agora, sem detalhes)"
+            elif g.get("mhz_max"):
+                t += f" com {g['vram_gb']:.0f} GB, driver {g['driver']}, até {g['mhz_max']:.0f} MHz"
+            else:
+                t += f", driver {g['driver']}"
+            partes.append(t)
+        return "; ".join(partes) + "."
 
     # ---------- tudo junto (HUD) ----------
     def leitura(self):
