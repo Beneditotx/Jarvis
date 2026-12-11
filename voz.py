@@ -139,9 +139,15 @@ def _para_fala(t):
     t = re.sub(r"(\d)\s?%", r"\1 por cento", t)
     t = re.sub(r"(\d)\s?km/h", r"\1 quilômetros por hora", t)
     t = re.sub(r"(\d)\s?km\b", r"\1 quilômetros", t)
+    # siglas de hardware lidas letra a letra em inglês ("gee-bee") puxavam a voz da ElevenLabs para outro sotaque
+    for sigla, nome in (("TB", "teras"), ("GB", "gigas"), ("MB", "megas"), ("GHz", "giga-hertz"),
+                        ("MHz", "mega-hertz"), ("W", "watts"), ("rpm", "rotações por minuto")):
+        t = re.sub(rf"(\d+(?:[.,]\d+)?)\s?{sigla}\b",
+                   lambda m: f"{m[1]} {nome[:-1] if m[1] == '1' and nome.endswith('as') else nome}", t)
     t = re.sub(r"\bR\$\s?(\d[\d.]*)(?:,(\d{2}))?",
                lambda m: m[1] + " reais" + (f" e {int(m[2])} centavos" if m[2] and int(m[2]) else ""), t)
     t = re.sub(r"(\d)\.(\d{3})\b", r"\1\2", t)  # 1.500 -> 1500
+    t = re.sub(r"(\d)\.(\d{1,2})\b", r"\1,\2", t)  # 3.2 (como a IA às vezes escreve) -> 3,2
     t = re.sub(r"(\d+),(\d+)", lambda m: _extenso(int(m[1])) + " vírgula " + " ".join(_extenso(int(c)) for c in m[2]), t)
     t = re.sub(r"\d+", lambda m: _extenso(int(m[0])), t)
     return re.sub(r"  +", " ", t)
