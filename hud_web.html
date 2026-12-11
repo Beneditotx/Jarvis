@@ -395,7 +395,9 @@ function linhasFicha(v, f, d) {  // [rótulo, valor, classe] ou [null, título d
   if (f.erro) return [[null, f.erro.toUpperCase()]];
   if (v === "cpu") { const c = f.cpu; return [
     ["NOME", c.nome], ["SOQUETE", c.soquete], ["FAMÍLIA", c.familia],
-    ["NÚCLEOS", `${c.nucleos} núcleos · ${c.threads} threads`], ["BASE", ghz(c.base_mhz)],
+    ["NÚCLEOS", `${c.nucleos} núcleos · ${c.threads} threads`],
+    ["P-CORES", c.tipos ? `${c.tipos.p[0]} de desempenho · ${c.tipos.p[1]} threads` : null],
+    ["E-CORES", c.tipos ? `${c.tipos.e[0]} de eficiência · ${c.tipos.e[1]} threads` : null], ["BASE", ghz(c.base_mhz)],
     ["CLOCK", ghz(d.mhz), "vivo"], ["USO", d.cpu != null ? `${Math.round(d.cpu)}%` : null, "vivo"],
     ["TEMP", graus(d.cpu_temp), "vivo"], ["CONSUMO", d.cpu_watts ? `${Math.round(d.cpu_watts)} W` : null, "vivo"],
     ["CACHE L1", c.l1_kb ? kb(c.l1_kb) : null], ["CACHE L2", c.l2_kb ? kb(c.l2_kb) : null], ["CACHE L3", c.l3_kb ? kb(c.l3_kb) : null],

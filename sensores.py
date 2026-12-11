@@ -54,6 +54,30 @@ _INSTRUCOES = [("SSE3", 13), ("SSSE3", 36), ("SSE4.1", 37), ("SSE4.2", 38), ("AV
                ("AVX-512", 41), ("NX", 12)]
 
 
+def _tipos_de_nucleo():
+    """{"p": [núcleos, threads], "e": [...]} pelo EfficiencyClass que o Windows dá a cada núcleo físico
+    (classe mais alta = P-core). None se a CPU não for híbrida ou o Windows não informar."""
+    import ctypes
+    k32, tam = ctypes.windll.kernel32, ctypes.c_ulong(0)
+    k32.GetLogicalProcessorInformationEx(0, None, ctypes.byref(tam))  # 0 = RelationProcessorCore
+    buf = ctypes.create_string_buffer(tam.value)
+    if not tam.value or not k32.GetLogicalProcessorInformationEx(0, buf, ctypes.byref(tam)):
+        return None
+    nucleos, i = [], 0
+    while i < tam.value:  # registros de tamanho variável: Relationship, Size, Flags, EfficiencyClass, ..., GroupMask
+        tamanho, classe = int.from_bytes(buf.raw[i + 4:i + 8], "little"), buf.raw[i + 9]
+        grupos = int.from_bytes(buf.raw[i + 30:i + 32], "little")
+        threads = sum(bin(int.from_bytes(buf.raw[i + 32 + 16 * g:i + 40 + 16 * g], "little")).count("1")
+                      for g in range(grupos))
+        nucleos.append((classe, threads))
+        i += tamanho
+    classes = {c for c, _ in nucleos}
+    if len(classes) < 2:
+        return None
+    conta = lambda sel: [sum(1 for c, _ in nucleos if sel(c)), sum(t for c, t in nucleos if sel(c))]
+    return {"p": conta(lambda c: c == max(classes)), "e": conta(lambda c: c != max(classes))}
+
+
 def _montar_ficha(w):
     import ctypes
     c, mem, gpus = w.get("cpu") or {}, w.get("mem") or [], w.get("gpus") or []
@@ -67,6 +91,7 @@ def _montar_ficha(w):
     return {
         "cpu": {"nome": re.sub(r"\s+", " ", (c.get("Name") or "?").replace("(R)", "").replace("(TM)", "")).strip(),
                 "nucleos": c.get("NumberOfCores"), "threads": c.get("NumberOfLogicalProcessors"),
+                "tipos": _tipos_de_nucleo(),
                 "base_mhz": c.get("MaxClockSpeed") or 0, "soquete": c.get("SocketDesignation"),
                 "familia": f"{fam[1]} · modelo {fam[2]} · stepping {fam[3]}" if fam else c.get("Caption"),
                 "l1_kb": l1, "l2_kb": c.get("L2CacheSize") or 0, "l3_kb": c.get("L3CacheSize") or 0,
@@ -205,7 +230,10 @@ class Sensores:
         if "erro" in f:
             return f["erro"]
         c, m, p = f["cpu"], f["memoria"], f["placa"]
-        partes = [f"processador {c['nome']}, {c['nucleos']} núcleos e {c['threads']} threads, base de "
+        t = c.get("tipos")
+        hibrido = (f" ({t['p'][0]} P-cores de desempenho com {t['p'][1]} threads e {t['e'][0]} E-cores de "
+                   f"eficiência com {t['e'][1]} threads)") if t else ""
+        partes = [f"processador {c['nome']}, {c['nucleos']} núcleos e {c['threads']} threads{hibrido}, base de "
                   f"{c['base_mhz'] / 1000:.1f} GHz, cache L2 de {c['l2_kb'] // 1024} MB e L3 de {c['l3_kb'] // 1024} MB, "
                   f"instruções {', '.join(c['instrucoes'])}"]
         if m["total_gb"]:
