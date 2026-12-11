@@ -94,8 +94,18 @@ class _Api:  # o que o HTML pode chamar: window.pywebview.api.<método>
 
     def converter(self, caminho, formato):
         import conversor
+        ultimo = [-1]
+
+        def progresso(f):  # manda para a barra do HTML só quando muda 1%
+            pct = int(f * 100)
+            if pct != ultimo[0]:
+                ultimo[0] = pct
+                try:
+                    self._janela().evaluate_js(f"progresso({pct})")
+                except Exception:
+                    pass
         try:
-            return {"ok": True, "msg": f"Pronto: {conversor.converter(caminho, formato).name}"}
+            return {"ok": True, "msg": f"Pronto: {conversor.converter(caminho, formato, progresso).name}"}
         except Exception as e:  # ValueError explica o motivo; o resto é falha inesperada
             return {"ok": False, "msg": f"Não deu: {e}"}
 

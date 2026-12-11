@@ -1,7 +1,7 @@
 """Conversão de arquivos: imagens (Pillow), áudio e vídeo (ffmpeg), documentos do Office (Word/Excel/PowerPoint)
 e qualquer arquivo para Markdown (.md): markitdown, PDF e imagens com OCR (pymupdf4llm), áudio e vídeo transcritos (Whisper).
 Só oferece o que este PC consegue fazer; o arquivo novo fica ao lado do original e nunca substitui nada."""
-import importlib.util, os, shutil, subprocess, tempfile
+import importlib.util, os, shutil, subprocess, tempfile, threading
 from pathlib import Path
 
 SEM_JANELA = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -79,8 +79,10 @@ def _destino(origem, formato):
     return base
 
 
-def converter(origem, formato):
-    """Converte e devolve o caminho do arquivo novo; levanta ValueError com a explicação se não der."""
+def converter(origem, formato, progresso=None):
+    """Converte e devolve o caminho do arquivo novo; levanta ValueError com a explicação se não der.
+    progresso(fração de 0 a 1) é chamado quando dá para medir (áudio, vídeo, PDF e transcrição)."""
+    progresso = progresso or (lambda f: None)
     origem, formato = Path(origem), formato.lower().lstrip(".")
     if not origem.is_file():
         raise ValueError(f"o arquivo {origem.name} não existe")
@@ -89,11 +91,11 @@ def converter(origem, formato):
     destino = _destino(origem, formato)
     ext = origem.suffix.lower().lstrip(".")
     if formato == "md":
-        _markdown(origem, destino, ext)
+        _markdown(origem, destino, ext, progresso)
     elif ext in IMAGENS:
         _imagem(origem, destino, formato)
     elif ext in AUDIOS or ext in VIDEOS:
-        _midia(origem, destino, formato, ext in VIDEOS)
+        _midia(origem, destino, formato, ext in VIDEOS, progresso)
     else:
         _office(origem, destino, formato)
     if not destino.exists():
@@ -116,12 +118,11 @@ def _imagem(origem, destino, formato):
                 **({"quality": 92} if formato in ("jpg", "webp") else {}))
 
 
-def _markdown(origem, destino, ext):
-    import pymupdf4llm
+def _markdown(origem, destino, ext, progresso):
     if ext in AUDIOS or ext in VIDEOS:
-        texto = _transcricao(origem)
+        texto = _transcricao(origem, progresso)
     elif ext == "pdf":
-        texto = pymupdf4llm.to_markdown(str(origem))  # PDF escaneado passa pelo OCR
+        texto = _pdf_md(origem, progresso)
     elif ext in IMAGENS:
         texto = _via_pdf(origem, lambda pdf: _imagem(origem, pdf, "pdf"))  # foto de documento: OCR
     elif ext not in MARKITDOWN_LE and "pdf" in formatos(origem):
@@ -137,15 +138,38 @@ def _markdown(origem, destino, ext):
     destino.write_text(texto, encoding="utf-8")
 
 
+def _pdf_md(pdf, progresso=lambda f: None):
+    """PDF para Markdown uma página por vez, para medir o progresso (PDF escaneado passa pelo OCR)."""
+    import pymupdf, pymupdf4llm
+    with pymupdf.open(str(pdf)) as doc:
+        partes = []
+        for i in range(doc.page_count):
+            partes.append(pymupdf4llm.to_markdown(doc, pages=[i]).strip())
+            progresso((i + 1) / doc.page_count)
+    return "\n\n".join(p for p in partes if p)
+
+
 def _via_pdf(origem, gerar_pdf):
-    import pymupdf4llm
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as pasta:
         pdf = Path(pasta) / (origem.stem + ".pdf")
         gerar_pdf(pdf)
-        return pymupdf4llm.to_markdown(str(pdf))
+        return _pdf_md(pdf)
 
 
-def _transcricao(origem):
+def _duracao(origem):
+    """Duração em segundos (ffprobe); 0 se não souber."""
+    sonda = shutil.which("ffprobe")
+    if not sonda:
+        return 0.0
+    r = subprocess.run([sonda, "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(origem)],
+                       capture_output=True, text=True, timeout=30, creationflags=SEM_JANELA)
+    try:
+        return float(r.stdout.strip())
+    except ValueError:
+        return 0.0
+
+
+def _transcricao(origem, progresso):
     """Áudio ou vídeo vira texto com o mesmo Whisper do Jarvis (modelo próprio, solto ao terminar):
     um parágrafo por trecho de fala, no idioma que o Whisper detectar."""
     import json
@@ -175,13 +199,18 @@ def _transcricao(origem):
         raise ValueError(f"não achei som em {origem.name}")
     try:
         som = np.frombuffer(r.stdout, np.int16).astype(np.float32) / 32768
-        segmentos, _ = modelo.transcribe(som, vad_filter=True, condition_on_previous_text=False)
-        return "\n\n".join(t.text.strip() for t in segmentos if t.no_speech_prob < 0.6 and t.text.strip())
+        segmentos, info = modelo.transcribe(som, vad_filter=True, condition_on_previous_text=False)
+        textos = []
+        for t in segmentos:  # o Whisper entrega trecho a trecho: o fim do trecho mostra quanto já ouviu
+            if t.no_speech_prob < 0.6 and t.text.strip():
+                textos.append(t.text.strip())
+            progresso(min(1.0, t.end / (info.duration or 1)))
+        return "\n\n".join(textos)
     except Exception as e:
         raise ValueError(f"não consegui ouvir o áudio de {origem.name} ({type(e).__name__})")
 
 
-def _midia(origem, destino, formato, video):
+def _midia(origem, destino, formato, video, progresso):
     cmd = [_ffmpeg(), "-hide_banner", "-loglevel", "error", "-n", "-i", str(origem)]
     if formato == "gif":  # gif leve: 12 quadros/s e no máximo 640 px de largura
         cmd += ["-vf", "fps=12,scale='min(640,iw)':-2:flags=lanczos", "-loop", "0"]
@@ -191,10 +220,22 @@ def _midia(origem, destino, formato, video):
         cmd += ["-c:v", "libvpx-vp9", "-b:v", "0", "-crf", "32", "-c:a", "libopus"]
     elif formato in ("mp4", "mov", "mkv") and video:
         cmd += ["-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-c:a", "aac"]
-    r = subprocess.run(cmd + [str(destino)], capture_output=True, text=True, timeout=3600, creationflags=SEM_JANELA)
-    if r.returncode:
+    total = _duracao(origem)
+    with tempfile.TemporaryFile() as erros:  # stderr num arquivo: o stdout é lido linha a linha sem travar
+        p = subprocess.Popen(cmd + ["-progress", "pipe:1", "-nostats", str(destino)], stdout=subprocess.PIPE,
+                             stderr=erros, text=True, creationflags=SEM_JANELA)
+        limite = threading.Timer(3600, p.kill)  # mesmo limite de antes: 1 hora
+        limite.start()
+        for linha in p.stdout:  # out_time_us=<microssegundos já convertidos>
+            if total and linha.startswith("out_time_us=") and linha[12:].strip().isdigit():
+                progresso(min(1.0, int(linha[12:]) / 1e6 / total))
+        p.wait()
+        limite.cancel()
+        erros.seek(0)
+        stderr = erros.read().decode("utf-8", "replace")
+    if p.returncode:
         destino.unlink(missing_ok=True)
-        raise ValueError("o ffmpeg falhou: " + (r.stderr.strip().splitlines() or ["sem detalhes"])[-1][:200])
+        raise ValueError("o ffmpeg falhou: " + (stderr.strip().splitlines() or ["sem detalhes"])[-1][:200])
 
 
 # Os caminhos vão por variáveis de ambiente, nunca dentro do script (um nome de arquivo com aspas viraria comando).
