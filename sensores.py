@@ -270,8 +270,13 @@ class Sensores:
         s = self.lhm()
         g = self.gpu()
         bat = psutil.sensors_battery()
+        # clock real por núcleo vem do LHM (o psutil no Windows trava no clock base); núcleo mais rápido de cada tipo
+        nucleos = [x for x in s if x["cat"] == "cpu" and x["tipo"] == "Clock" and "core" in x["nome"].lower()]
+        mais_rapido = lambda pre: max((x["valor"] for x in nucleos if x["nome"].lower().startswith(pre)), default=None)
         return {
-            "cpu": psutil.cpu_percent(None), "mhz": freq.current if freq else None,
+            "cpu": psutil.cpu_percent(None),
+            "mhz": max((x["valor"] for x in nucleos), default=None) or (freq.current if freq else None),
+            "mhz_p": mais_rapido("p-core"), "mhz_e": mais_rapido("e-core"),
             "cpu_temp": self._pegar(s, "cpu", "Temperature", ("Package", "Tctl", "Core Average", "Core Max")),
             "cpu_watts": self._pegar(s, "cpu", "Power", ("Package",)),
             "ram": (v.total - v.available) / GB, "ram_total": v.total / GB, "ram_pct": v.percent,

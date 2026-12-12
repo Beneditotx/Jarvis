@@ -39,7 +39,7 @@ FRASES = {  # botões da roda que viram um pedido para a IA, como se fossem fala
     "noticias": "Quais são as principais notícias de hoje?", "lembretes": "Quais são os meus lembretes?",
     "jogo": "Ative o modo jogo."}
 FUNDO = "#050d14"
-OVERLAY_W, OVERLAY_H = 256, 140  # hud_overlay.html (overlay do jogo)
+OVERLAY_W, OVERLAY_H = 256, 148  # hud_overlay.html (overlay do jogo)
 u32, gdi = ctypes.windll.user32, ctypes.windll.gdi32
 u32.MonitorFromWindow.restype = u32.MonitorFromPoint.restype = ctypes.c_void_p  # HMONITOR (64 bits)
 u32.MonitorFromWindow.argtypes = [wt.HWND, wt.DWORD]
