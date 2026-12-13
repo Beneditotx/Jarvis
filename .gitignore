@@ -12,6 +12,7 @@ venv/
 __pycache__/
 vozes/
 presentmon/
+modelos/
 backup-original/
 amostras-voz/
 amostras_voz/

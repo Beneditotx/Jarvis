@@ -119,7 +119,7 @@ CAMPOS_AJ = {"como_te_chamar", "cidade", "cerebro_online", "voz_elevenlabs", "vo
              "silencio_para_terminar", "interromper_falando", "telegram_responder_em_audio", "telegram_lembretes", "segundos_de_conversa_aberta", "usar_gpu_na_fala", "hud_notch", "hud_escala", "hud_pilula",
              "hud_posicao", "hud_atalho", "modo_jogo_automatico", "modo_jogo_tela_cheia", "overlay_fps", "jogos",
              "rotinas", "bom_dia", "avisos_bateria", "avisos_temperatura", "limite_temp_cpu", "limite_temp_gpu",
-             "acoes_bloqueadas", "acoes_confirmar"}
+             "acoes_bloqueadas", "acoes_confirmar", "camera_gestos"}
 SEGURANCA = {"acoes_bloqueadas", "acoes_confirmar"}  # valem na hora, sem reiniciar
 
 
@@ -204,7 +204,7 @@ class _ApiAjustes(_Api):  # janela de ajustes
         cfg = json.loads((PASTA / "config.json").read_text(encoding="utf-8"))
         for k, v in (("hud_notch", True), ("overlay_fps", True), ("interromper_falando", True), ("telegram_responder_em_audio", True), ("telegram_lembretes", True),
                      ("bom_dia", True), ("avisos_bateria", True), ("avisos_temperatura", True),
-                     ("limite_temp_cpu", 95), ("limite_temp_gpu", 87)):
+                     ("limite_temp_cpu", 95), ("limite_temp_gpu", 87), ("camera_gestos", 0)):
             cfg.setdefault(k, v)
         for lista, k in ((ent, "microfone"), (sai, "alto_falante")):  # mantém o atual mesmo se desconectado
             if cfg.get(k) and all(cfg[k] != n for n, _ in lista):
@@ -214,7 +214,19 @@ class _ApiAjustes(_Api):  # janela de ajustes
                   e["function"]["description"][:90]] for e in ESQUEMAS]
         cfg.setdefault("acoes_bloqueadas", [])
         cfg.setdefault("acoes_confirmar", [])
-        return {"cfg": cfg, "mics": ent, "saidas": sai, "acoes": acoes}
+        import gestos
+        nomes = gestos.cameras()
+        cams = [[i, f"Câmera {i + 1}"] for i in range(max(len(nomes), cfg["camera_gestos"] + 1, 1))]
+        return {"cfg": cfg, "mics": ent, "saidas": sai, "acoes": acoes, "cameras": cams, "nomes_cameras": nomes}
+
+    def foto_camera(self, i):
+        """Prévia de um quadro (não grava nada). Com os gestos ligados a câmera está ocupada."""
+        g = self._hud.gestos
+        if g and g.ligado:
+            return {"erro": "Desligue os gestos para ver a prévia."}
+        import gestos
+        img = gestos.foto(int(i))
+        return {"img": img} if img else {"erro": f"A câmera {int(i) + 1} não mandou imagem."}
 
     def salvar(self, novos, reiniciar):
         arq = PASTA / "config.json"
@@ -223,8 +235,9 @@ class _ApiAjustes(_Api):  # janela de ajustes
         cfg.update(novos)
         arq.write_text(json.dumps(cfg, indent=2, ensure_ascii=False), encoding="utf-8")
         self._hud.cfg_vivo.update({k: list(v) for k, v in novos.items() if k in SEGURANCA})
-        if "hud_pilula" in novos:  # a pílula muda de tamanho na hora
-            self._hud.cfg_vivo["hud_pilula"] = novos["hud_pilula"]
+        for k in ("hud_pilula", "camera_gestos"):  # a pílula muda de tamanho na hora; a câmera vale no próximo "ativar gestos"
+            if k in novos:
+                self._hud.cfg_vivo[k] = novos[k]
         if reiniciar:
             threading.Timer(0.3, self._hud._sair, kwargs={"reiniciar": True}).start()
             return "Salvo. Reiniciando o Jarvis..."
@@ -265,6 +278,7 @@ class HUD(hud.HUD):
         self._no_jogo = False
         self.cfg_vivo = cfg            # o mesmo dicionário que as ferramentas usam (a aba Segurança vale na hora)
         self._holo, self._trava_holo = None, threading.Lock()  # Holodesk (holodesk.html), aberto por voz/roda
+        self.gestos = None  # gestos.Gestos: só existe depois do primeiro "ativar gestos" (carrega o MediaPipe)
         self.overlay_fora = False  # overlay de FPS também fora de jogo (roda > HARDWARE > OVERLAY, ou por voz)
         self._laterais = []  # Centro de Comando (centro.html): EM ESPERA com o Holodesk fechado, painéis com ele aberto
         super().__init__(cfg, sensores)
@@ -284,6 +298,8 @@ class HUD(hud.HUD):
             self.alternar_overlay()
         elif nome == "overlay_fora":
             self.overlay_fora = not self.overlay_fora
+        elif nome == "gestos":
+            self.modo_gestos("alternar")
         elif nome == "holodesk":
             self.holodesk("alternar")
         elif nome == "ia":
@@ -333,6 +349,7 @@ class HUD(hud.HUD):
             if acao == "alternar":
                 acao = "desativar" if aberto else "ativar"
             if acao == "desativar" and aberto:
+                self._parar_gestos()
                 janela, self._holo = self._holo, None
                 try:
                     janela.destroy()
@@ -342,8 +359,27 @@ class HUD(hud.HUD):
                 self._holo = webview.create_window(TITULO_HOLO, url=(PASTA / "holodesk.html").as_uri(), x=0, y=0,
                                                    fullscreen=True, frameless=True, background_color="#02060a",
                                                    js_api=_ApiHolo(self))
-                self._holo.events.closed += lambda: setattr(self, "_holo", None)  # Alt+F4
+                self._holo.events.closed += lambda: (setattr(self, "_holo", None), self._parar_gestos())  # Alt+F4
                 self._holo.events.shown += lambda: (_por_icone(TITULO_HOLO), _trazer_para_frente(TITULO_HOLO))
+        return acao
+
+    def _parar_gestos(self):
+        if self.gestos:
+            self.gestos.desligar()
+
+    def modo_gestos(self, acao="alternar"):
+        """Gestos com a webcam. Vivem junto com o Holodesk: ativar abre o Holodesk; fechá-lo desliga a câmera."""
+        ligado = bool(self.gestos and self.gestos.ligado)
+        if acao == "alternar":
+            acao = "desativar" if ligado else "ativar"
+        if acao == "desativar":
+            self._parar_gestos()
+            return acao
+        if self.gestos is None:
+            import gestos
+            self.gestos = gestos.Gestos()
+        self.holodesk("ativar")
+        self.gestos.ligar(int(self.cfg_vivo.get("camera_gestos", 0)))
         return acao
 
     def centro(self, acao):
@@ -609,7 +645,8 @@ class HUD(hud.HUD):
             if self.estado == "jogo" and (self._holo or self._laterais):  # modo jogo libera as telas e a memória
                 self.centro("encerrar")
             if self._holo:
-                self._js(self._holo, {"estado": self.estado, "cerebro": self.cerebro, "d": self.dados})
+                self._js(self._holo, {"estado": self.estado, "cerebro": self.cerebro, "d": self.dados,
+                                      "gestos": self.gestos.estado if self.gestos else None})
             for j in list(self._laterais):
                 self._js(j, {"centro": "ativo" if self._holo else "espera", "estado": self.estado, "d": self.dados})
             if getattr(self, "_apres", None):  # apresentação aberta: confere a frase a cada 0,1 s

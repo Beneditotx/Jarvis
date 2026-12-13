@@ -108,6 +108,13 @@ const ABAS = [
     ["modo_jogo_tela_cheia", "Tela cheia conta como jogo", "", "chave"],
     ["overlay_fps", "Overlay de FPS no jogo", "", "chave"],
     ["jogos", "Lista de jogos", "Um executável por linha.", "linhas"]]],
+  ["Gestos", "", [
+    ["camera_gestos", "Câmera dos gestos", "\"Hey Jarvis, ativar gestos\" liga a câmera e abre o Holodesk; fechar o Holodesk desliga. A imagem fica só na memória, nada é gravado.", "lista", "cameras"]],
+    () => `<div class="campo"><div><div class="rot">Prévia</div><div class="dica">Câmeras deste PC: ${esc((listas.nomes_cameras || []).join(", ") || "nenhuma encontrada")}.
+      A ordem dos nomes pode não ser a dos números: confira pela foto. A câmera IR (Windows Hello) mostra imagem escura e cinza.</div></div>
+      <button class="botao" onclick="previa()">Ver foto</button></div><img id="previa" style="display:none;max-width:320px;border-radius:8px;margin-top:10px">
+      <div class="dica" style="margin-top:14px">Indicador = cursor · pinça (polegar no indicador) = clicar; segurar = arrastar ·
+      mão aberta parada 1 s = Esc (fecha o Holodesk) · punho = pausa, para reposicionar a mão.</div>`],
   ["Segurança", "", [
     ["acoes_confirmar", "Sempre pedir confirmação", "O Jarvis pergunta antes e só faz se você disser \"sim\". Desligar o PC e mandar WhatsApp já pedem sempre; e qualquer ação depois de ele ler um site, a tela ou uma notificação também.", "marcas", "acoes"],
     ["acoes_bloqueadas", "Ações bloqueadas", "O Jarvis nunca faz estas, nem por voz, nem pelo celular, nem em rotinas.", "marcas", "acoes"]],
@@ -154,6 +161,15 @@ function coletar() {  // guarda o que está na tela em cfg (troca de aba não pe
     else if (tipo === "lista") cfg[k] = JSON.parse(el.value);
     else cfg[k] = k === "cidade" || k === "voz_elevenlabs" ? (el.value.trim() || null) : el.value.trim();
   }
+}
+async function previa() {
+  coletar();
+  const m = document.getElementById("msg"), img = document.getElementById("previa");
+  m.textContent = "Ligando a câmera...";
+  const r = await pywebview.api.foto_camera(cfg.camera_gestos);
+  m.textContent = r.erro || `Câmera ${cfg.camera_gestos + 1}. Se for a certa, salve.`;
+  img.style.display = r.img ? "block" : "none";
+  if (r.img) img.src = r.img;
 }
 async function salvar(reiniciar) {
   coletar();
@@ -214,7 +230,7 @@ async function iniciar() {
   if (iniciar.feito) return;
   iniciar.feito = true;
   const d = await pywebview.api.dados();
-  cfg = d.cfg; listas = { mics: d.mics, saidas: d.saidas, acoes: d.acoes };
+  cfg = d.cfg; listas = { mics: d.mics, saidas: d.saidas, acoes: d.acoes, cameras: d.cameras, nomes_cameras: d.nomes_cameras };
   mostrar(0);
 }
 window.addEventListener("pywebviewready", iniciar);

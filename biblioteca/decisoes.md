@@ -10,3 +10,4 @@
 - **Impressão 3D (Etapa 5) adiada** até o usuário dizer se tem impressora.
 - **Telefonia (Etapa 6): caminho B** (aprovação pelo bot do Telegram + página de voz por Tailscale). Ligação real (Twilio/Telnyx + Vapi/ElevenLabs) só se ele quiser, depois de ver custo; nada de conta ou número ainda.
 - **FPS:** RivaTuner primeiro; média = todos os quadros desde que o jogo abriu; 1% low = 1% quadros mais lentos do último minuto.
+- Gestos movem o cursor real do Windows (não eventos só no Holodesk): funciona em qualquer janela, e o Holodesk já usa Pointer Events. A câmera só liga com o Holodesk aberto. Imagens só na memória.

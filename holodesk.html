@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <style>
   /* Holodesk: tela cheia no monitor principal. Núcleo circular no centro e "janelas virtuais" arrastáveis.
-     Contrato com o Python (hud_web.py): atualizar({estado, cerebro, d}); api: fechar, comando, ficha, lembretes.
+     Contrato com o Python (hud_web.py): atualizar({estado, cerebro, d, gestos}); api: fechar, comando, ficha, lembretes.
      Tudo usa Pointer Events: a Etapa 3 (gestos na webcam) só precisa gerar os mesmos eventos. */
   :root { --ciano:#2fd8f5; --claro:#b8f4ff; --ambar:#ffb020; --vermelho:#ff4d5e; --cinza:#56707e;
           --linha:rgba(47,216,245,.28); --cor:var(--ciano); --giro:14s; font-size:1.25vh; }
@@ -100,7 +100,7 @@
 </head>
 <body>
 <div id="fundo"></div>
-<div id="topo"><span>HOLODESK · J.A.R.V.I.S</span><span id="data"></span></div>
+<div id="topo"><span>HOLODESK · J.A.R.V.I.S<b id="gesto"></b></span><span id="data"></span></div>
 
 <div id="nucleo">
   <svg viewBox="0 0 400 400">
@@ -140,6 +140,7 @@
     <button data-cmd="voz">FALAR</button><button data-cmd="diagnostico">DIAGNÓSTICO</button>
     <button data-cmd="clima">CLIMA</button><button data-cmd="noticias">NOTÍCIAS</button>
     <button data-cmd="lembretes">LEMBRETES</button><button data-cmd="ajustes">AJUSTES</button>
+    <button data-cmd="gestos">GESTOS</button>
   </div></div>
 </section>
 <section class="jan" id="j-lembretes" style="--i:3; right:4%; top:48%">
@@ -229,6 +230,9 @@ function atualizar(p) {
     $("estado").textContent = e[0];
   }
   if (p.cerebro) $("ia").textContent = p.cerebro;
+  const gs = p.gestos, gEl = $("gesto");  // indicador dos gestos: mão vista, pinça fechada, pausa, erro
+  gEl.textContent = !gs ? "" : gs.erro ? `✋ GESTOS: ${gs.erro}` : gs.ligado ? `✋ ${gs.modo.toUpperCase()}` : "";
+  gEl.style.color = !gs ? "" : gs.erro ? COR.vermelho : gs.pinca ? COR.ambar : gs.mao ? "var(--cor)" : "";
   const d = p.d || {}, g = d.gpu, ghz = m => m ? `${(m / 1000).toFixed(2)} GHz` : "";
   pinta(B.cpu, d.cpu, corPor(Math.max(d.cpu || 0, d.cpu_temp || 0), 70, 90),
         [ghz(d.mhz), d.cpu_temp != null ? `${Math.round(d.cpu_temp)}°C` : "", d.cpu_watts ? `${Math.round(d.cpu_watts)} W` : ""].filter(Boolean).join(" · "));

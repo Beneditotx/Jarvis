@@ -1,0 +1,213 @@
+"""Gestos com a mão na webcam: o indicador move o cursor, a pinça clica/arrasta, a mão aberta parada é "voltar"
+(Esc) e o punho fechado pausa. MediaPipe Hand Landmarker roda no processador; nenhuma imagem é gravada ou enviada.
+
+O cursor e os cliques são os do Windows (SetCursorPos/mouse_event): o Holodesk recebe os mesmos Pointer Events
+do mouse, e os gestos funcionam em qualquer janela enquanto estiverem ligados.
+"""
+import ctypes, math, sys, threading, time, types, urllib.request
+from pathlib import Path
+
+PASTA = Path(__file__).resolve().parent
+MODELO = PASTA / "modelos" / "hand_landmarker.task"
+URL_MODELO = ("https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/latest/"
+              "hand_landmarker.task")
+u32 = ctypes.windll.user32
+# área da imagem que vira a tela inteira: a mão não precisa ir até a borda da câmera
+AREA_X, AREA_Y = (0.18, 0.82), (0.15, 0.70)
+PINCA_FECHA, PINCA_ABRE = 0.30, 0.45  # distância polegar-indicador / tamanho da mão (histerese: não pisca)
+MAO_ABERTA_S, ESPERA_ESC_S, MAO_PARADA = 1.0, 1.5, 0.035  # parada = anda menos que isso (fração da imagem)
+
+
+def _mediapipe():
+    # shortcut: o mediapipe importa o matplotlib só para um gráfico 3D que não usamos; um módulo vazio evita
+    # instalar ~15 MB. Se um dia precisar dos desenhos do mediapipe, instale o matplotlib.
+    for n in ("matplotlib", "matplotlib.pyplot"):
+        sys.modules.setdefault(n, types.ModuleType(n))
+    import mediapipe as mp
+    from mediapipe.tasks import python as mp_python
+    from mediapipe.tasks.python import vision
+    if not MODELO.exists():  # baixa uma vez (7,5 MB), do servidor oficial do MediaPipe
+        MODELO.parent.mkdir(exist_ok=True)
+        tmp = MODELO.with_suffix(".baixando")
+        urllib.request.urlretrieve(URL_MODELO, tmp)
+        tmp.replace(MODELO)
+    op = vision.HandLandmarkerOptions(base_options=mp_python.BaseOptions(model_asset_path=str(MODELO)),
+                                      running_mode=vision.RunningMode.VIDEO, num_hands=1,
+                                      min_hand_detection_confidence=0.6, min_tracking_confidence=0.5)
+    return mp, vision.HandLandmarker.create_from_options(op)
+
+
+class _UmEuro:
+    """Filtro One Euro: segura o tremor com a mão parada e acompanha rápido quando ela se move."""
+
+    def __init__(self, corte=1.0, beta=3.0):  # ajustado em teste: tremor parado ~10 px, segue a mão em ~3 quadros
+        self.corte, self.beta, self.x, self.dx, self.t = corte, beta, None, 0.0, None
+
+    def __call__(self, x, t):
+        if self.x is None:
+            self.x, self.t = x, t
+            return x
+        dt = max(t - self.t, 1e-3)
+        a = lambda c: 1 / (1 + 1 / (2 * math.pi * c * dt))
+        self.dx += a(1.0) * ((x - self.x) / dt - self.dx)
+        self.x += a(self.corte + self.beta * abs(self.dx)) * (x - self.x)
+        self.t = t
+        return self.x
+
+
+def _dist(a, b):
+    return math.hypot(a.x - b.x, a.y - b.y)
+
+
+def ler_pose(p):
+    """Da lista de 21 pontos da mão: (x, y) do cursor, pinça (0 = encostado), dedos esticados (4 bools), punho."""
+    tam = _dist(p[0], p[9]) or 1e-6  # pulso até a base do dedo médio
+    esticados = [_dist(p[0], p[ponta]) > _dist(p[0], p[junta]) * 1.1 for ponta, junta in ((8, 6), (12, 10), (16, 14), (20, 18))]
+    # punho: dedos dobrados e a ponta do indicador perto do pulso (na pinça ela fica longe, mesmo com os outros dobrados)
+    punho = not any(esticados) and _dist(p[0], p[8]) < tam * 1.15
+    # o cursor segue a base do indicador: a ponta anda quando os dedos fecham a pinça e o clique saía do lugar
+    return (p[5].x, p[5].y), _dist(p[4], p[8]) / tam, esticados, punho
+
+
+class Gestos:
+    def __init__(self, camera=0):
+        self.camera = camera
+        self.estado = {"ligado": False, "mao": False, "pinca": False, "modo": "desligado", "erro": None}
+        self._parar, self._thread = threading.Event(), None
+        self._apertado = False
+
+    @property
+    def ligado(self):
+        return bool(self._thread and self._thread.is_alive())
+
+    def ligar(self, camera=None):
+        if camera is not None:
+            self.camera = camera
+        if self.ligado:
+            return
+        self._parar.clear()
+        self.estado.update(ligado=True, modo="iniciando", erro=None)
+        self._thread = threading.Thread(target=self._rodar, daemon=True)
+        self._thread.start()
+
+    def desligar(self):
+        self._parar.set()
+        self._soltar()
+
+    # ---------- mouse e teclado do Windows ----------
+    def _apertar(self):
+        if not self._apertado:
+            u32.mouse_event(0x0002, 0, 0, 0, 0)  # LEFTDOWN
+            self._apertado = True
+
+    def _soltar(self):  # nunca deixa o botão preso (mão sumiu, punho, desligou)
+        if self._apertado:
+            u32.mouse_event(0x0004, 0, 0, 0, 0)  # LEFTUP
+            self._apertado = False
+
+    @staticmethod
+    def _esc():
+        u32.keybd_event(0x1B, 0, 0, 0)
+        u32.keybd_event(0x1B, 0, 2, 0)
+
+    # ---------- laço da câmera ----------
+    def _rodar(self):
+        import cv2
+        cap = None
+        try:
+            mp, det = _mediapipe()
+            cap = cv2.VideoCapture(self.camera, cv2.CAP_DSHOW)
+            cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
+            cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
+            if not cap.isOpened():
+                raise RuntimeError(f"não consegui abrir a câmera {self.camera + 1}")
+            fx, fy = _UmEuro(), _UmEuro()
+            # tela principal (a do Holodesk)
+            largura, altura = u32.GetSystemMetrics(0), u32.GetSystemMetrics(1)
+            aberta_desde, ultimo_esc, falhas, t0, ms = None, -math.inf, 0, time.monotonic(), -1
+            while not self._parar.is_set():
+                ok, quadro = cap.read()
+                if not ok:
+                    falhas += 1
+                    if falhas > 30:
+                        raise RuntimeError("a câmera parou de mandar imagem")
+                    time.sleep(0.03)
+                    continue
+                falhas = 0
+                if quadro.shape[1] > 640:  # algumas câmeras ignoram o tamanho pedido e mandam 1080p
+                    quadro = cv2.resize(quadro, (640, round(640 * quadro.shape[0] / quadro.shape[1])), interpolation=cv2.INTER_AREA)
+                rgb = cv2.cvtColor(cv2.flip(quadro, 1), cv2.COLOR_BGR2RGB)  # espelho: a mão vai para o lado certo
+                agora = time.monotonic()
+                # o MediaPipe exige ms sempre crescente; quadros que a câmera entrega juntos caíam no mesmo ms
+                ms = max(int((agora - t0) * 1000), ms + 1)
+                r = det.detect_for_video(mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb), ms)
+                if not r.hand_landmarks:
+                    self._soltar()
+                    fx.x = fy.x = None  # volta sem arrastar o cursor do último ponto
+                    aberta_desde = None
+                    self.estado.update(mao=False, pinca=False, modo="procurando a mão")
+                    continue
+                (x, y), pinca, dedos, punho = ler_pose(r.hand_landmarks[0])
+                if punho:  # punho: pausa (reposicionar a mão sem mexer o cursor)
+                    self._soltar()
+                    fx.x = fy.x = None
+                    aberta_desde = None
+                    self.estado.update(mao=True, pinca=False, modo="pausa")
+                    continue
+                fechada = pinca < (PINCA_ABRE if self._apertado else PINCA_FECHA)
+                # move antes de apertar: o clique sai onde o cursor está
+                nx = (x - AREA_X[0]) / (AREA_X[1] - AREA_X[0])
+                ny = (y - AREA_Y[0]) / (AREA_Y[1] - AREA_Y[0])
+                cx = round(fx(min(max(nx, 0), 1), agora) * (largura - 1))
+                cy = round(fy(min(max(ny, 0), 1), agora) * (altura - 1))
+                u32.SetCursorPos(cx, cy)
+                self._apertar() if fechada else self._soltar()
+                # mão aberta (4 dedos esticados, sem pinça) PARADA por 1 s = Esc; mexer a mão aberta só move o cursor
+                if all(dedos) and not fechada:
+                    if aberta_desde is None or math.hypot(x - ponto[0], y - ponto[1]) > MAO_PARADA:
+                        aberta_desde, ponto = agora, (x, y)
+                    elif agora - aberta_desde > MAO_ABERTA_S and agora - ultimo_esc > ESPERA_ESC_S:
+                        self._esc()
+                        ultimo_esc, aberta_desde = agora, None
+                else:
+                    aberta_desde = None
+                self.estado.update(mao=True, pinca=fechada, modo="arrastando" if fechada else "cursor")
+        except Exception as e:
+            self.estado["erro"] = str(e)
+            print("   Gestos:", e)
+        finally:
+            self._soltar()
+            if cap is not None:
+                cap.release()
+            self.estado.update(ligado=False, mao=False, pinca=False, modo="desligado")
+
+
+def foto(camera):
+    """Um quadro da câmera em JPEG (base64), para a prévia dos Ajustes. Liga e desliga a câmera na hora."""
+    import base64, cv2
+    cap = cv2.VideoCapture(camera, cv2.CAP_DSHOW)
+    try:
+        if not cap.isOpened():
+            return None
+        for _ in range(8):  # os primeiros quadros saem escuros enquanto a câmera ajusta a exposição
+            ok, q = cap.read()
+        if not ok:
+            return None
+        q = cv2.resize(cv2.flip(q, 1), (320, round(320 * q.shape[0] / q.shape[1])))
+        return "data:image/jpeg;base64," + base64.b64encode(cv2.imencode(".jpg", q)[1]).decode()
+    finally:
+        cap.release()
+
+
+def cameras():
+    """Nomes das câmeras que o Windows conhece (a ordem pode não bater com o número: use a prévia)."""
+    import json, subprocess
+    try:
+        r = subprocess.run(["powershell", "-NoProfile", "-Command",
+                            "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-PnpDevice -Class Camera -PresentOnly "
+                            "-ErrorAction SilentlyContinue | Select -ExpandProperty FriendlyName | ConvertTo-Json -Compress"],
+                           capture_output=True, timeout=20, creationflags=0x08000000)
+        nomes = json.loads(r.stdout.decode("utf-8", "replace") or "[]")
+        return [nomes] if isinstance(nomes, str) else nomes
+    except Exception:
+        return []

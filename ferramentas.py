@@ -397,6 +397,15 @@ class Ferramentas:
                 "ativar": f"DIZER: Ativando o monitor principal, {s}.",
                 "desativar": f"DIZER: Monitor principal desativado. Todos os monitores em espera, {s}."}[acao]
 
+    def gestos(self, acao="ativar"):
+        if self.hud_obj is None or not hasattr(self.hud_obj, "modo_gestos"):
+            return "ERRO: os gestos precisam do HUD ligado."
+        self.hud_obj.modo_gestos(acao)
+        if acao == "desativar":
+            return "Gestos desligados e câmera desligada."
+        return ("Gestos ativos no Holodesk: o indicador move o cursor, a pinça clica e arrasta, a mão aberta parada "
+                "fecha e o punho pausa. A câmera desliga quando o Holodesk fecha.")
+
     def overlay_fps(self, acao="mostrar"):
         if self.hud_obj is None or not hasattr(self.hud_obj, "overlay_fora"):
             return "ERRO: o overlay precisa do HUD ligado."
@@ -685,6 +694,8 @@ ESQUEMAS = [
                          "os auxiliares com painéis do sistema; desativar: 'desativar monitor', todos voltam a EM ESPERA; "
                          "encerrar: fecha o Centro de Comando", ["acao"],
        acao={"type": "string", "enum": ["abrir", "ativar", "desativar", "encerrar"]}),
+    _f("gestos", "Liga ou desliga o controle por gestos com a mão na webcam (abre o Holodesk)",
+       ["acao"], acao={"type": "string", "enum": ["ativar", "desativar"]}),
     _f("overlay_fps", "Mostra ou esconde o overlay de FPS (FPS, 1% low, CPU, GPU, RAM, VRAM) fora de jogo, "
                       "sobre o app da frente", ["acao"], acao={"type": "string", "enum": ["mostrar", "esconder"]}),
     _f("hud", "Mostra ou esconde o HUD (painel de desempenho na tela)",

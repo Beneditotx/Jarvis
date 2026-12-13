@@ -22,6 +22,9 @@ if not exist venv\Scripts\python.exe "%PY%" -m venv venv
 if errorlevel 1 goto erro
 venv\Scripts\python.exe -m pip install -r requirements.txt
 if errorlevel 1 goto erro
+rem gestos: sem as dependencias opcionais (segunda copia do OpenCV e matplotlib, que o Jarvis nao usa)
+venv\Scripts\python.exe -m pip install --no-deps mediapipe==1.4.0 absl-py==2.5.1
+if errorlevel 1 goto erro
 echo [4/5] Baixando os modelos de voz...
 venv\Scripts\python.exe preparar.py
 if errorlevel 1 goto erro
