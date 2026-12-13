@@ -27,6 +27,26 @@ def _por_icone(titulo):
         h = ctypes.windll.user32.LoadImageW(None, str(arq), 1, tam, tam, 0x10)  # IMAGE_ICON, LR_LOADFROMFILE
         ctypes.windll.user32.SendMessageW(hwnd, 0x80, tipo, h)  # WM_SETICON
 
+def _trazer_para_frente(titulo, espera=0.3):
+    """Põe a janela acima das outras e com o foco (Esc funciona). Aberta por voz, o Windows não deixa o Jarvis
+    roubar o foco e ela nascia atrás do app da frente: o truque do 'sempre no topo' liga e desliga só para subir,
+    e prender a fila de entrada à do app da frente libera o SetForegroundWindow."""
+    time.sleep(espera)  # o pywebview ainda está pondo a janela em tela cheia
+    u32 = ctypes.windll.user32
+    h = u32.FindWindowW(None, titulo)
+    if not h:
+        return
+    u32.SetWindowPos(h, -1, 0, 0, 0, 0, 0x0001 | 0x0002)  # HWND_TOPMOST, NOSIZE | NOMOVE
+    u32.SetWindowPos(h, -2, 0, 0, 0, 0, 0x0001 | 0x0002)  # HWND_NOTOPMOST: continua acima, sem ficar preso no topo
+    frente = u32.GetWindowThreadProcessId(u32.GetForegroundWindow(), None)
+    minha = ctypes.windll.kernel32.GetCurrentThreadId()
+    ligou = frente != minha and u32.AttachThreadInput(minha, frente, True)
+    u32.SetForegroundWindow(h)
+    u32.BringWindowToTop(h)
+    if ligou:
+        u32.AttachThreadInput(minha, frente, False)
+
+
 PASTA = Path(__file__).resolve().parent
 HTML = PASTA / "hud_web.html"
 TITULO, TITULO_FPS = "Jarvis HUD", "Jarvis FPS"
@@ -245,6 +265,7 @@ class HUD(hud.HUD):
         self._no_jogo = False
         self.cfg_vivo = cfg            # o mesmo dicionário que as ferramentas usam (a aba Segurança vale na hora)
         self._holo, self._trava_holo = None, threading.Lock()  # Holodesk (holodesk.html), aberto por voz/roda
+        self.overlay_fora = False  # overlay de FPS também fora de jogo (roda > HARDWARE > OVERLAY, ou por voz)
         self._laterais = []  # Centro de Comando (centro.html): EM ESPERA com o Holodesk fechado, painéis com ele aberto
         super().__init__(cfg, sensores)
 
@@ -261,6 +282,8 @@ class HUD(hud.HUD):
             self._abrir_ajustes()
         elif nome == "overlay":
             self.alternar_overlay()
+        elif nome == "overlay_fora":
+            self.overlay_fora = not self.overlay_fora
         elif nome == "holodesk":
             self.holodesk("alternar")
         elif nome == "ia":
@@ -320,7 +343,7 @@ class HUD(hud.HUD):
                                                    fullscreen=True, frameless=True, background_color="#02060a",
                                                    js_api=_ApiHolo(self))
                 self._holo.events.closed += lambda: setattr(self, "_holo", None)  # Alt+F4
-                self._holo.events.shown += lambda: _por_icone(TITULO_HOLO)
+                self._holo.events.shown += lambda: (_por_icone(TITULO_HOLO), _trazer_para_frente(TITULO_HOLO))
         return acao
 
     def centro(self, acao):
@@ -514,7 +537,7 @@ class HUD(hud.HUD):
         self._notch(False)
         self.visivel, notch_visivel = False, False
         self._bandeja()
-        from fps import FPS
+        from fps import FPS, rtss_apps
         from modo_jogo import tela_cheia
         self.fps, no_jogo = FPS(), False
         ov_visivel = False
@@ -528,7 +551,8 @@ class HUD(hud.HUD):
             elif no_jogo and not jogo and self.visivel:
                 self._mostrar(self.janela, TITULO, False)
             no_jogo = self._no_jogo = bool(jogo)
-            if (no_jogo and self.cfg_overlay) != ov_visivel:  # overlay: no jogo e ligado (atalho/bandeja alternam)
+            # overlay: no jogo e ligado (atalho/bandeja alternam), ou pedido fora de jogo
+            if ((no_jogo and self.cfg_overlay) or self.overlay_fora) != ov_visivel:
                 ov_visivel = not ov_visivel
                 if ov_visivel:
                     if self.overlay is None:
@@ -573,6 +597,15 @@ class HUD(hud.HUD):
                     except Exception:
                         pass
                 self._js(self.janela, {"estado": self.estado, "cerebro": self.cerebro, "d": self.dados})
+            if ov_visivel:  # overlay fora de jogo: mede o app da frente (navegador, vídeo, emulador...)
+                pid = wt.DWORD()
+                u32.GetWindowThreadProcessId(u32.GetForegroundWindow(), ctypes.byref(pid))
+                if rtss_apps() is None:  # sem o RivaTuner não abre o PresentMon a cada troca de janela
+                    self.fps.parar()
+                    self.fps.erro = "abra o RivaTuner para medir o FPS"
+                elif pid.value and pid.value != os.getpid():
+                    self.fps.acompanhar(pid.value)
+                self._js(self.overlay, {"d": self.dados, "fps": self.fps.leitura(), "erro": self.fps.erro})
             if self.estado == "jogo" and (self._holo or self._laterais):  # modo jogo libera as telas e a memória
                 self.centro("encerrar")
             if self._holo:

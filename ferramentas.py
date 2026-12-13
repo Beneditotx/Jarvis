@@ -397,6 +397,13 @@ class Ferramentas:
                 "ativar": f"DIZER: Ativando o monitor principal, {s}.",
                 "desativar": f"DIZER: Monitor principal desativado. Todos os monitores em espera, {s}."}[acao]
 
+    def overlay_fps(self, acao="mostrar"):
+        if self.hud_obj is None or not hasattr(self.hud_obj, "overlay_fora"):
+            return "ERRO: o overlay precisa do HUD ligado."
+        self.hud_obj.overlay_fora = acao == "mostrar"
+        return ("Overlay de FPS na tela, também fora de jogo." if acao == "mostrar" else
+                "Overlay de FPS escondido fora de jogo (nos jogos ele continua aparecendo).")
+
     def hud(self, acao="alternar"):
         if self.hud_obj is None:
             return "ERRO: o HUD está desligado no config.json (\"hud\": false) ou só existe no modo de voz."
@@ -678,6 +685,8 @@ ESQUEMAS = [
                          "os auxiliares com painéis do sistema; desativar: 'desativar monitor', todos voltam a EM ESPERA; "
                          "encerrar: fecha o Centro de Comando", ["acao"],
        acao={"type": "string", "enum": ["abrir", "ativar", "desativar", "encerrar"]}),
+    _f("overlay_fps", "Mostra ou esconde o overlay de FPS (FPS, 1% low, CPU, GPU, RAM, VRAM) fora de jogo, "
+                      "sobre o app da frente", ["acao"], acao={"type": "string", "enum": ["mostrar", "esconder"]}),
     _f("hud", "Mostra ou esconde o HUD (painel de desempenho na tela)",
        acao={"type": "string", "enum": ["mostrar", "esconder", "alternar"]}),
     _f("modo_jogo", "Ativa o modo jogo: libera a memória da IA e do reconhecimento de voz e fica dormindo até "

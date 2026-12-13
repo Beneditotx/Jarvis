@@ -12,6 +12,8 @@ Atualizado em 13/12/2026.
 - Tela cheia do próprio Jarvis não aciona mais o modo jogo.
 - Etapa 2, Centro de Comando: `centro.html` em cada monitor além do principal. "Abrir Centro de Comando" mostra os auxiliares em EM ESPERA (cadeado); "ativar monitor" abre o Holodesk com anéis de luz, os auxiliares desbloqueiam (cadeado abre, painéis de hora, CPU/GPU, memória, rede e sensores) e ele fala a confirmação; "desativar monitor" volta tudo a EM ESPERA; "encerrar" fecha. Fecha sozinho no modo jogo.
 
+- Overlay de FPS também fora de jogo: roda > HARDWARE > OVERLAY ou "mostrar overlay de FPS"; mede o app da frente pelo RivaTuner.
+
 ## Próximo
 - Usuário testar as Etapas 1 e 2 no Jarvis real (só testadas no navegador e com simulação).
 - Etapa 3: gestos com a webcam. Etapas 4 a 6 conforme `decisoes.md`.
