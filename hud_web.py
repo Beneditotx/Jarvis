@@ -65,6 +65,8 @@ u32.MonitorFromWindow.restype = u32.MonitorFromPoint.restype = ctypes.c_void_p  
 u32.MonitorFromWindow.argtypes = [wt.HWND, wt.DWORD]
 u32.MonitorFromPoint.argtypes = [wt.POINT, wt.DWORD]
 u32.GetMonitorInfoW.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+# sem isto o -1/-2 (HWND_TOPMOST/NOTOPMOST) ia como inteiro de 32 bits e o Windows ignorava: a janela não subia
+u32.SetWindowPos.argtypes = [wt.HWND, wt.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_uint]
 ICONE = PASTA / "jarvis.ico"
 ATIVOS = {"ouvindo", "pensando", "falando", "carregando", "iniciando"}  # estados que trazem o HUD à frente
 TITULO_NOTCH, TITULO_AJ = "Jarvis Notch", "Ajustes do Jarvis"
@@ -127,8 +129,11 @@ class _ApiHolo:  # holodesk.html
     def __init__(self, hud_):
         self._hud = hud_
 
-    def fechar(self):
-        self._hud.holodesk("desativar")
+    def fechar(self):  # Esc ou mão aberta: com o Centro de Comando aberto, fecha os monitores extras também
+        if self._hud._laterais:
+            self._hud.centro("encerrar")
+        else:
+            self._hud.holodesk("desativar")
 
     def comando(self, nome):
         self._hud._comando(str(nome))
@@ -357,7 +362,7 @@ class HUD(hud.HUD):
                     pass
             elif acao == "ativar" and not aberto:
                 self._holo = webview.create_window(TITULO_HOLO, url=(PASTA / "holodesk.html").as_uri(), x=0, y=0,
-                                                   fullscreen=True, frameless=True, background_color="#02060a",
+                                                   fullscreen=True, frameless=True, easy_drag=False, background_color="#02060a",
                                                    js_api=_ApiHolo(self))
                 self._holo.events.closed += lambda: (setattr(self, "_holo", None), self._parar_gestos())  # Alt+F4
                 self._holo.events.shown += lambda: (_por_icone(TITULO_HOLO), _trazer_para_frente(TITULO_HOLO))
@@ -383,7 +388,7 @@ class HUD(hud.HUD):
         return acao
 
     def centro(self, acao):
-        """Centro de Comando. abrir: monitores extras em EM ESPERA; ativar: Holodesk no principal e os extras
+        """Centro de Comando. espera: monitores extras em EM ESPERA; ativar: Holodesk no principal e os extras
         desbloqueiam; desativar: Holodesk fecha e os extras voltam a EM ESPERA; encerrar: fecha tudo.
         O estado mora num lugar só: extras desbloqueados = Holodesk aberto (o laço manda isso às janelas)."""
         if acao == "encerrar":
@@ -398,6 +403,11 @@ class HUD(hud.HUD):
             return 0
         if not self._laterais:
             self._abrir_laterais()
+        for j in list(self._laterais):  # sem roubar o foco, sobe acima do app que estiver no monitor extra
+            h = u32.FindWindowW(None, j.title)
+            if h:
+                u32.SetWindowPos(h, -1, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010)  # TOPMOST; NOSIZE | NOMOVE | NOACTIVATE
+                u32.SetWindowPos(h, -2, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010)  # NOTOPMOST: fica acima, sem prender no topo
         if acao == "ativar":
             antes = self._holo is not None
             self.holodesk("ativar")
@@ -408,7 +418,7 @@ class HUD(hud.HUD):
                 frase = (f"Todos os {n + 1} monitores desbloqueados, {s}." if n > 1 else
                          f"Monitor principal ativo e monitor auxiliar desbloqueado, {s}.")
                 threading.Timer(2.8, lambda: boca.falar(frase, threading.Event())).start()
-        elif acao == "desativar":
+        elif acao in ("desativar", "espera"):
             self.holodesk("desativar")
         return len(self._laterais)
 
@@ -418,7 +428,7 @@ class HUD(hud.HUD):
             titulo = TITULO_CENTRO.format(n)
             pronto = threading.Event()
             j = webview.create_window(titulo, url=(PASTA / "centro.html").as_uri(), x=l, y=t, width=r - l, height=b - t,
-                                      frameless=True, focus=False, shadow=False, background_color="#02060a", hidden=True)
+                                      frameless=True, easy_drag=False, focus=False, shadow=False, background_color="#02060a", hidden=True)
             j.events.loaded += pronto.set
             pronto.wait(15)
             j.show()  # e depois prepara: ao aparecer o WinForms religa o botão na barra de tarefas

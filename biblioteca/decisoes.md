@@ -11,3 +11,5 @@
 - **Telefonia (Etapa 6): caminho B** (aprovação pelo bot do Telegram + página de voz por Tailscale). Ligação real (Twilio/Telnyx + Vapi/ElevenLabs) só se ele quiser, depois de ver custo; nada de conta ou número ainda.
 - **FPS:** RivaTuner primeiro; média = todos os quadros desde que o jogo abriu; 1% low = 1% quadros mais lentos do último minuto.
 - Gestos movem o cursor real do Windows (não eventos só no Holodesk): funciona em qualquer janela, e o Holodesk já usa Pointer Events. A câmera só liga com o Holodesk aberto. Imagens só na memória.
+- Iniciar o Centro de Comando já abre o Holodesk (pedido do usuário); EM ESPERA só quando pedido. Janelas em tela cheia do Jarvis usam easy_drag=False: no pywebview, janela sem borda se arrasta por qualquer ponto, e a pinça a tirava da tela cheia.
+- Esc ou mão aberta no Holodesk com o Centro de Comando aberto encerra tudo (monitores extras também); "desativar monitor" por voz ainda deixa os extras EM ESPERA.

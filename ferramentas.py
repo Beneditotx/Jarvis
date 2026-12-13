@@ -393,7 +393,7 @@ class Ferramentas:
             return "Só há um monitor: o Holodesk faz o papel do Centro de Comando." + (
                 " Holodesk ativado." if acao == "ativar" else "")
         s = self.cfg.get("como_te_chamar", "senhor")
-        return {"abrir": f"DIZER: Centro de Comando em espera, {s}. Monitores auxiliares bloqueados.",
+        return {"espera": f"DIZER: Centro de Comando em espera, {s}. Monitores auxiliares bloqueados.",
                 "ativar": f"DIZER: Ativando o monitor principal, {s}.",
                 "desativar": f"DIZER: Monitor principal desativado. Todos os monitores em espera, {s}."}[acao]
 
@@ -689,11 +689,12 @@ ESQUEMAS = [
     _f("holodesk", "Ativa ou desativa o Holodesk: a interface holográfica em tela cheia com o núcleo do Jarvis e "
                    "janelas virtuais (sistema, hardware, ações, lembretes). Use para 'ativar Holodesk', 'wake up' etc.",
        acao={"type": "string", "enum": ["ativar", "desativar", "alternar"]}),
-    _f("centro_comando", "Centro de Comando nos monitores além do principal. abrir: mostra os monitores auxiliares "
-                         "bloqueados (EM ESPERA); ativar: 'ativar monitor', liga o Holodesk no principal e desbloqueia "
-                         "os auxiliares com painéis do sistema; desativar: 'desativar monitor', todos voltam a EM ESPERA; "
-                         "encerrar: fecha o Centro de Comando", ["acao"],
-       acao={"type": "string", "enum": ["abrir", "ativar", "desativar", "encerrar"]}),
+    _f("centro_comando", "Centro de Comando nos monitores além do principal. ativar: iniciar, abrir ou ligar o Centro "
+                         "de Comando, ou 'ativar monitor': liga o Holodesk no principal e desbloqueia os auxiliares com "
+                         "painéis do sistema; espera: só quando pedirem o Centro EM ESPERA/bloqueado (auxiliares com "
+                         "cadeado, sem Holodesk); desativar: 'desativar monitor', fecha o Holodesk e todos voltam a "
+                         "EM ESPERA; encerrar: fechar o Centro de Comando", ["acao"],
+       acao={"type": "string", "enum": ["ativar", "espera", "desativar", "encerrar"]}),
     _f("gestos", "Liga ou desliga o controle por gestos com a mão na webcam (abre o Holodesk)",
        ["acao"], acao={"type": "string", "enum": ["ativar", "desativar"]}),
     _f("overlay_fps", "Mostra ou esconde o overlay de FPS (FPS, 1% low, CPU, GPU, RAM, VRAM) fora de jogo, "

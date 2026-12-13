@@ -1,10 +1,10 @@
-"""Gestos com a mão na webcam: o indicador move o cursor, a pinça clica/arrasta, a mão aberta parada é "voltar"
+"""Gestos com a mão na webcam: a mão move o cursor como um touchpad (a partir de onde ele está), a pinça clica/arrasta, a mão aberta parada é "voltar"
 (Esc) e o punho fechado pausa. MediaPipe Hand Landmarker roda no processador; nenhuma imagem é gravada ou enviada.
 
 O cursor e os cliques são os do Windows (SetCursorPos/mouse_event): o Holodesk recebe os mesmos Pointer Events
 do mouse, e os gestos funcionam em qualquer janela enquanto estiverem ligados.
 """
-import ctypes, math, sys, threading, time, types, urllib.request
+import ctypes, ctypes.wintypes, math, sys, threading, time, types, urllib.request
 from pathlib import Path
 
 PASTA = Path(__file__).resolve().parent
@@ -12,8 +12,11 @@ MODELO = PASTA / "modelos" / "hand_landmarker.task"
 URL_MODELO = ("https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/latest/"
               "hand_landmarker.task")
 u32 = ctypes.windll.user32
-# área da imagem que vira a tela inteira: a mão não precisa ir até a borda da câmera
-AREA_X, AREA_Y = (0.18, 0.82), (0.15, 0.70)
+# movimento relativo, como touchpad: o cursor parte de onde está (antes a posição da mão na imagem era a posição na
+# tela, e a mão, que entra pela parte de baixo da câmera, sempre o jogava lá embaixo). Para cruzar a tela inteira a mão
+# anda esta fração da imagem; o punho pausa para reposicionar a mão, como levantar o dedo do touchpad.
+ALCANCE_X, ALCANCE_Y = 0.45, 0.35
+ESTABILIZAR_S = 0.25  # a mão que acabou de aparecer ainda está subindo para a frente da câmera: não move o cursor
 PINCA_FECHA, PINCA_ABRE = 0.30, 0.45  # distância polegar-indicador / tamanho da mão (histerese: não pisca)
 MAO_ABERTA_S, ESPERA_ESC_S, MAO_PARADA = 1.0, 1.5, 0.035  # parada = anda menos que isso (fração da imagem)
 
@@ -122,6 +125,7 @@ class Gestos:
             if not cap.isOpened():
                 raise RuntimeError(f"não consegui abrir a câmera {self.camera + 1}")
             fx, fy = _UmEuro(), _UmEuro()
+            anterior, cur, ponto_c = None, [0.0, 0.0], ctypes.wintypes.POINT()
             # tela principal (a do Holodesk)
             largura, altura = u32.GetSystemMetrics(0), u32.GetSystemMetrics(1)
             aberta_desde, ultimo_esc, falhas, t0, ms = None, -math.inf, 0, time.monotonic(), -1
@@ -143,24 +147,32 @@ class Gestos:
                 r = det.detect_for_video(mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb), ms)
                 if not r.hand_landmarks:
                     self._soltar()
-                    fx.x = fy.x = None  # volta sem arrastar o cursor do último ponto
+                    fx.x = fy.x = anterior = None  # ao voltar, recomeça do ponto onde o cursor está
                     aberta_desde = None
                     self.estado.update(mao=False, pinca=False, modo="procurando a mão")
                     continue
                 (x, y), pinca, dedos, punho = ler_pose(r.hand_landmarks[0])
                 if punho:  # punho: pausa (reposicionar a mão sem mexer o cursor)
                     self._soltar()
-                    fx.x = fy.x = None
+                    fx.x = fy.x = anterior = None
                     aberta_desde = None
                     self.estado.update(mao=True, pinca=False, modo="pausa")
                     continue
                 fechada = pinca < (PINCA_ABRE if self._apertado else PINCA_FECHA)
                 # move antes de apertar: o clique sai onde o cursor está
-                nx = (x - AREA_X[0]) / (AREA_X[1] - AREA_X[0])
-                ny = (y - AREA_Y[0]) / (AREA_Y[1] - AREA_Y[0])
-                cx = round(fx(min(max(nx, 0), 1), agora) * (largura - 1))
-                cy = round(fy(min(max(ny, 0), 1), agora) * (altura - 1))
-                u32.SetCursorPos(cx, cy)
+                hx, hy = fx(x, agora), fy(y, agora)
+                u32.GetCursorPos(ctypes.byref(ponto_c))
+                if anterior is None:  # mão (re)apareceu: parte do cursor atual
+                    visto_desde, cur = agora, [float(ponto_c.x), float(ponto_c.y)]
+                else:
+                    if abs(ponto_c.x - round(cur[0])) > 2 or abs(ponto_c.y - round(cur[1])) > 2:
+                        cur = [float(ponto_c.x), float(ponto_c.y)]  # o mouse de verdade mexeu: segue dali
+                    if agora - visto_desde > ESTABILIZAR_S:
+                        # float: movimentos lentos de menos de 1 px por quadro se somam em vez de sumir no arredondamento
+                        cur[0] = min(max(cur[0] + (hx - anterior[0]) / ALCANCE_X * largura, 0), largura - 1)
+                        cur[1] = min(max(cur[1] + (hy - anterior[1]) / ALCANCE_Y * altura, 0), altura - 1)
+                        u32.SetCursorPos(round(cur[0]), round(cur[1]))
+                anterior = (hx, hy)
                 self._apertar() if fechada else self._soltar()
                 # mão aberta (4 dedos esticados, sem pinça) PARADA por 1 s = Esc; mexer a mão aberta só move o cursor
                 if all(dedos) and not fechada:
