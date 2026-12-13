@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<style>
+  /* Holodesk: tela cheia no monitor principal. Núcleo circular no centro e "janelas virtuais" arrastáveis.
+     Contrato com o Python (hud_web.py): atualizar({estado, cerebro, d}); api: fechar, comando, ficha, lembretes.
+     Tudo usa Pointer Events: a Etapa 3 (gestos na webcam) só precisa gerar os mesmos eventos. */
+  :root { --ciano:#2fd8f5; --claro:#b8f4ff; --ambar:#ffb020; --vermelho:#ff4d5e; --cinza:#56707e;
+          --linha:rgba(47,216,245,.28); --cor:var(--ciano); --giro:14s; font-size:1.25vh; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  html, body { width:100%; height:100%; overflow:hidden; user-select:none; background:#02060a; color:#e3f7ff;
+               font-family:"Bahnschrift","Segoe UI",sans-serif; }
+  .mono { font-family:"Cascadia Mono",Consolas,monospace; }
+  /* fundo: grade fina, vinheta e varredura */
+  #fundo { position:fixed; inset:0; pointer-events:none;
+    background:radial-gradient(ellipse at center, rgba(47,216,245,.07), transparent 62%),
+               linear-gradient(rgba(47,216,245,.045) 1px, transparent 1px) 0 0 / 4rem 4rem,
+               linear-gradient(90deg, rgba(47,216,245,.045) 1px, transparent 1px) 0 0 / 4rem 4rem; }
+  #fundo::after { content:""; position:absolute; left:0; right:0; height:18vh; top:-18vh; opacity:.5;
+    background:linear-gradient(transparent, rgba(47,216,245,.06), transparent); animation:varre 7s linear infinite; }
+  @keyframes varre { to { top:100vh; } }
+
+  /* barra de cima */
+  #topo { position:fixed; left:2.4rem; right:2.4rem; top:1.8rem; display:flex; justify-content:space-between;
+          font-size:1.1rem; letter-spacing:.5rem; color:var(--ciano); }
+  #topo span:last-child { letter-spacing:.2rem; color:#7f9eab; }
+  #topo b { color:var(--cinza); font-weight:400; letter-spacing:.15rem; margin-left:1.6rem; }
+
+  /* núcleo */
+  #nucleo { position:fixed; left:50%; top:50%; width:46vh; height:46vh; transform:translate(-50%,-50%) scale(.6);
+            opacity:0; transition:transform 1s cubic-bezier(.16,1,.3,1), opacity .8s; }
+  body.vivo #nucleo { transform:translate(-50%,-50%); opacity:1; }
+  #nucleo svg { position:absolute; inset:0; width:100%; height:100%; overflow:visible; }
+  .gira { transform-origin:50% 50%; animation:girar var(--giro) linear infinite; }
+  .gira.inv { animation-direction:reverse; animation-duration:calc(var(--giro) * 1.7); }
+  .gira.lento { animation-duration:calc(var(--giro) * 3); }
+  @keyframes girar { to { transform:rotate(360deg); } }
+  /* ativação: dois anéis de luz saem do núcleo e a tela pisca de leve ("ativar monitor") */
+  .onda { position:fixed; left:50%; top:50%; width:46vh; height:46vh; margin:-23vh 0 0 -23vh; border-radius:50%;
+          border:.35rem solid var(--claro); box-shadow:0 0 4rem var(--ciano), inset 0 0 3rem var(--ciano);
+          opacity:0; pointer-events:none; }
+  body.vivo .onda { animation:onda 1.6s cubic-bezier(.2,.7,.3,1) .15s; }
+  body.vivo .onda.b { animation-delay:.5s; }
+  @keyframes onda { 0% { opacity:1; transform:scale(.25); } 100% { opacity:0; transform:scale(3.2); } }
+  #clarao { position:fixed; inset:0; pointer-events:none; background:radial-gradient(circle, rgba(184,244,255,.35), transparent 60%); opacity:0; }
+  body.vivo #clarao { animation:clarao 1.2s ease-out; }
+  @keyframes clarao { 15% { opacity:1; } 100% { opacity:0; } }
+  #centro { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; }
+  #hora { font-weight:300; font-size:6.4rem; letter-spacing:.2rem; text-shadow:0 0 2rem rgba(47,216,245,.5); }
+  #dia { font-size:1rem; letter-spacing:.4rem; color:#7f9eab; text-transform:uppercase; margin-top:.4rem; }
+  #estado { margin-top:1.6rem; font-size:1.05rem; letter-spacing:.6rem; color:var(--cor); transition:color .5s; }
+  #ia { margin-top:.6rem; font-size:.85rem; letter-spacing:.15rem; color:var(--cinza); }
+
+  /* janelas virtuais */
+  .jan { position:fixed; width:30rem; border:1px solid var(--linha); border-radius:.9rem; overflow:hidden;
+         background:linear-gradient(170deg, rgba(8,24,34,.92), rgba(3,9,14,.94)); box-shadow:0 0 3rem rgba(0,0,0,.6);
+         opacity:0; transform:scale(.92) translateY(1.5rem); transition:opacity .5s, transform .6s cubic-bezier(.16,1,.3,1), border-color .3s;
+         touch-action:none; }
+  body.vivo .jan { opacity:1; transform:none; transition-delay:calc(.35s + var(--i) * .08s); }
+  body.vivo .jan.arrastando, body.vivo .jan.pronta { transition-delay:0s; }
+  .jan.foco { border-color:rgba(184,244,255,.65); box-shadow:0 0 2.4rem rgba(47,216,245,.18); }
+  .jan.min { display:none; }
+  .jan header { display:flex; align-items:center; gap:.8rem; padding:.9rem 1.2rem; cursor:grab;
+                border-bottom:1px solid rgba(47,216,245,.14); font-size:.95rem; letter-spacing:.35rem; color:var(--ciano); }
+  .jan.arrastando header { cursor:grabbing; }
+  .jan header i { width:.5rem; height:.5rem; border-radius:50%; background:var(--ciano); box-shadow:0 0 .6rem var(--ciano); }
+  .jan header button { margin-left:auto; background:none; border:1px solid var(--linha); color:#7f9eab; border-radius:.3rem;
+                       width:1.8rem; height:1.6rem; font-size:1rem; line-height:1; cursor:pointer; }
+  .jan header button:hover { color:#fff; border-color:var(--claro); }
+  .jan .corpo { padding:1rem 1.2rem 1.2rem; font-size:1.05rem; }
+  .linha { display:grid; grid-template-columns:7.5rem 1fr; gap:.4rem 1rem; }
+  .linha .r { color:var(--ciano); font-size:.8rem; letter-spacing:.15rem; padding-top:.2rem; }
+  .linha .v { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-variant-numeric:tabular-nums; }
+  .barra { display:grid; grid-template-columns:4.5rem 1fr 4rem; align-items:center; gap:1rem; margin:.5rem 0; }
+  .barra .rot { font-size:.9rem; letter-spacing:.2rem; color:#bfe9f5; }
+  .barra .trilho { height:.45rem; border-radius:.3rem; background:rgba(47,216,245,.1); overflow:hidden; }
+  .barra .enche { display:block; height:100%; width:0; background:var(--ciano); box-shadow:0 0 .6rem currentColor;
+                  transition:width .9s cubic-bezier(.2,.8,.2,1), background .6s; }
+  .barra .num { text-align:right; font-size:1.2rem; font-variant-numeric:tabular-nums; }
+  .barra .leg { grid-column:2 / 4; margin-top:-.4rem; font-size:.85rem; color:var(--cinza); }
+  .acoes { display:grid; grid-template-columns:1fr 1fr; gap:.8rem; }
+  .acoes button { padding:1.1rem .8rem; border:1px solid var(--linha); border-radius:.6rem; background:rgba(47,216,245,.05);
+                  color:#e3f7ff; font:inherit; font-size:.95rem; letter-spacing:.25rem; cursor:pointer; transition:background .2s, border-color .2s; }
+  .acoes button:hover { background:rgba(47,216,245,.14); border-color:var(--claro); }
+  .acoes button:active { transform:scale(.97); }
+  ul.lista { list-style:none; display:grid; gap:.6rem; max-height:16rem; overflow:hidden; }
+  ul.lista li { display:flex; gap:1rem; font-size:1rem; }
+  ul.lista li b { color:var(--ambar); font-weight:400; min-width:7.5rem; font-variant-numeric:tabular-nums; }
+  .apagado { color:var(--cinza); }
+
+  /* doca: janelas minimizadas */
+  #doca { position:fixed; z-index:100000; left:50%; bottom:2rem; transform:translateX(-50%); display:flex; gap:.8rem; }
+  #doca button { padding:.6rem 1.2rem; border:1px solid var(--linha); border-radius:2rem; background:rgba(4,12,18,.9);
+                 color:var(--ciano); font:inherit; font-size:.85rem; letter-spacing:.25rem; cursor:pointer; }
+  #dica { position:fixed; right:2.4rem; bottom:2rem; font-size:.85rem; letter-spacing:.2rem; color:var(--cinza); }
+  #aviso { position:fixed; left:50%; top:calc(50% + 26vh); transform:translateX(-50%); font-size:1rem; letter-spacing:.3rem;
+           color:var(--claro); opacity:0; transition:opacity .3s; }
+</style>
+</head>
+<body>
+<div id="fundo"></div>
+<div id="topo"><span>HOLODESK · J.A.R.V.I.S</span><span id="data"></span></div>
+
+<div id="nucleo">
+  <svg viewBox="0 0 400 400">
+    <circle cx="200" cy="200" r="196" fill="none" stroke="#2fd8f5" stroke-opacity=".18" stroke-width="1"/>
+    <g class="gira lento"><circle cx="200" cy="200" r="188" fill="none" stroke="#2fd8f5" stroke-opacity=".35" stroke-width="1"
+       stroke-dasharray="2 10"/></g>
+    <g class="gira"><circle cx="200" cy="200" r="176" fill="none" stroke="var(--cor)" stroke-width="2.5" pathLength="100"
+       stroke-dasharray="22 8 6 8 30 26" stroke-linecap="round" opacity=".85"/></g>
+    <g class="gira inv"><circle cx="200" cy="200" r="160" fill="none" stroke="#b8f4ff" stroke-width="1" pathLength="100"
+       stroke-dasharray="40 10 5 45" opacity=".5"/></g>
+    <g class="gira lento" id="marcas"></g>
+    <circle cx="200" cy="200" r="132" fill="rgba(4,14,22,.85)" stroke="#2fd8f5" stroke-opacity=".3"/>
+    <g class="gira inv"><circle cx="200" cy="200" r="124" fill="none" stroke="var(--cor)" stroke-width="1.5" pathLength="100"
+       stroke-dasharray="12 13" opacity=".6"/></g>
+  </svg>
+  <div id="centro">
+    <div id="hora" class="mono">--:--</div>
+    <div id="dia"></div>
+    <div id="estado">INICIALIZANDO</div>
+    <div id="ia"></div>
+  </div>
+</div>
+<div class="onda"></div><div class="onda b"></div><div id="clarao"></div>
+<div id="aviso"></div>
+
+<section class="jan" id="j-sistema" style="--i:0; left:4%; top:12%">
+  <header><i></i>SISTEMA<button title="Minimizar">–</button></header>
+  <div class="corpo"><div id="barras"></div><div class="linha" id="sis-linhas" style="margin-top:.8rem"></div></div>
+</section>
+<section class="jan" id="j-hardware" style="--i:1; left:4%; top:52%">
+  <header><i></i>HARDWARE<button title="Minimizar">–</button></header>
+  <div class="corpo"><div class="linha" id="ficha"><div class="r">LENDO…</div><div></div></div></div>
+</section>
+<section class="jan" id="j-acoes" style="--i:2; right:4%; top:12%">
+  <header><i></i>AÇÕES<button title="Minimizar">–</button></header>
+  <div class="corpo"><div class="acoes">
+    <button data-cmd="voz">FALAR</button><button data-cmd="diagnostico">DIAGNÓSTICO</button>
+    <button data-cmd="clima">CLIMA</button><button data-cmd="noticias">NOTÍCIAS</button>
+    <button data-cmd="lembretes">LEMBRETES</button><button data-cmd="ajustes">AJUSTES</button>
+  </div></div>
+</section>
+<section class="jan" id="j-lembretes" style="--i:3; right:4%; top:48%">
+  <header><i></i>LEMBRETES<button title="Minimizar">–</button></header>
+  <div class="corpo"><ul class="lista" id="lembretes"><li class="apagado">Lendo…</li></ul></div>
+</section>
+
+<div id="doca"></div>
+<div id="dica" class="mono">ESC FECHA · ARRASTE AS JANELAS</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const api = () => window.pywebview && pywebview.api;
+const COR = { ciano:"#2fd8f5", claro:"#b8f4ff", ambar:"#ffb020", vermelho:"#ff4d5e", cinza:"#56707e" };
+const ESTADOS = { pronto:["ONLINE",COR.ciano,14], ouvindo:["OUVINDO",COR.claro,5], pensando:["PROCESSANDO",COR.ambar,2.5],
+  falando:["FALANDO",COR.ciano,5], carregando:["INICIALIZANDO",COR.ambar,2.5], iniciando:["INICIALIZANDO",COR.ambar,2.5] };
+
+// marcas em volta do núcleo
+$("marcas").innerHTML = Array.from({ length:72 }, (_, i) => {
+  const a = i * 5 * Math.PI / 180, r1 = i % 6 ? 140 : 135, r2 = 148;
+  return `<line x1="${200 + r1 * Math.cos(a)}" y1="${200 + r1 * Math.sin(a)}" x2="${200 + r2 * Math.cos(a)}" y2="${200 + r2 * Math.sin(a)}"
+           stroke="#2fd8f5" stroke-opacity="${i % 6 ? .25 : .7}" stroke-width="1"/>`; }).join("");
+
+// ---------- janelas virtuais: arrastar, focar, minimizar (Pointer Events) ----------
+let topo = 10;
+function focar(j) { document.querySelectorAll(".jan.foco").forEach(x => x.classList.remove("foco")); j.classList.add("foco"); j.style.zIndex = ++topo; }
+function minimizar(j) {
+  j.classList.add("min");
+  const b = document.createElement("button");
+  b.textContent = j.querySelector("header").firstChild.nextSibling.textContent.trim();
+  b.onclick = () => { j.classList.remove("min"); b.remove(); focar(j); };
+  $("doca").appendChild(b);
+}
+document.querySelectorAll(".jan").forEach(j => {
+  const cab = j.querySelector("header");
+  j.addEventListener("pointerdown", () => focar(j));
+  cab.querySelector("button").addEventListener("click", e => { e.stopPropagation(); minimizar(j); });
+  cab.addEventListener("pointerdown", e => {
+    if (e.target.closest("button")) return;
+    const r = j.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top;
+    j.style.left = `${r.left}px`; j.style.top = `${r.top}px`; j.style.right = "auto";  // passa a valer em pixels
+    j.classList.add("arrastando", "pronta");
+    cab.setPointerCapture(e.pointerId);
+    const mover = ev => {
+      j.style.left = `${Math.max(0, Math.min(innerWidth - r.width, ev.clientX - dx))}px`;
+      j.style.top = `${Math.max(0, Math.min(innerHeight - 40, ev.clientY - dy))}px`;
+    };
+    const soltar = () => { j.classList.remove("arrastando"); cab.removeEventListener("pointermove", mover); };
+    cab.addEventListener("pointermove", mover);
+    cab.addEventListener("pointerup", soltar, { once:true });
+    cab.addEventListener("pointercancel", soltar, { once:true });
+  });
+});
+document.querySelectorAll("[data-cmd]").forEach(b => b.addEventListener("click", () => {
+  avisar(b.textContent); if (api()) pywebview.api.comando(b.dataset.cmd); }));
+document.addEventListener("keydown", e => { if (e.key === "Escape" && api()) pywebview.api.fechar(); });
+function avisar(t) { const a = $("aviso"); a.textContent = `▸ ${t}`; a.style.opacity = 1; clearTimeout(avisar.t); avisar.t = setTimeout(() => a.style.opacity = 0, 1600); }
+
+// ---------- dados ----------
+function barra(nome) {
+  const el = document.createElement("div"); el.className = "barra";
+  el.innerHTML = `<span class="rot">${nome}</span><span class="trilho"><span class="enche"></span></span><span class="num">--</span><span class="leg">&nbsp;</span>`;
+  $("barras").appendChild(el);
+  return { enche:el.querySelector(".enche"), num:el.querySelector(".num"), leg:el.querySelector(".leg") };
+}
+const B = { cpu:barra("CPU"), gpu:barra("GPU"), ram:barra("RAM") };
+const corPor = (v, a, b) => v == null ? COR.cinza : v >= b ? COR.vermelho : v >= a ? COR.ambar : COR.ciano;
+const taxa = b => b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB/s` : `${Math.round(b / 1024)} KB/s`;
+function pinta(m, pct, cor, leg) {
+  m.enche.style.width = `${pct == null ? 0 : Math.max(0, Math.min(100, pct))}%`;
+  m.enche.style.background = m.enche.style.color = cor;
+  m.num.textContent = pct == null ? "OFF" : `${Math.round(pct)}%`;
+  m.leg.textContent = leg || " ";
+}
+function linhas(el, L) {  // [rótulo, valor] -> grade; valores vazios somem; textContent (dados de fora não viram HTML)
+  el.replaceChildren(...L.filter(([, v]) => v).flatMap(([r, v]) => {
+    const a = document.createElement("div"), b = document.createElement("div");
+    a.className = "r"; a.textContent = r; b.className = "v"; b.textContent = v; return [a, b]; }));
+}
+let ultimo = "";
+function atualizar(p) {
+  const e = ESTADOS[p.estado] || [String(p.estado || "").toUpperCase(), COR.ciano, 14];
+  if (p.estado !== ultimo) {
+    ultimo = p.estado;
+    document.documentElement.style.setProperty("--cor", e[1]);
+    document.documentElement.style.setProperty("--giro", `${e[2]}s`);
+    $("estado").textContent = e[0];
+  }
+  if (p.cerebro) $("ia").textContent = p.cerebro;
+  const d = p.d || {}, g = d.gpu, ghz = m => m ? `${(m / 1000).toFixed(2)} GHz` : "";
+  pinta(B.cpu, d.cpu, corPor(Math.max(d.cpu || 0, d.cpu_temp || 0), 70, 90),
+        [ghz(d.mhz), d.cpu_temp != null ? `${Math.round(d.cpu_temp)}°C` : "", d.cpu_watts ? `${Math.round(d.cpu_watts)} W` : ""].filter(Boolean).join(" · "));
+  if (g) pinta(B.gpu, g.uso, corPor(Math.max(g.uso, g.temp), 75, 87),
+               [`${Math.round(g.mhz || 0)} MHz`, `${Math.round(g.temp)}°C`, g.watts ? `${Math.round(g.watts)} W` : "", `${g.vram.toFixed(1)}/${Math.round(g.vram_total)} GB`].filter(Boolean).join(" · "));
+  else pinta(B.gpu, null, COR.cinza, "NVIDIA desligada");
+  pinta(B.ram, d.ram_pct, corPor(d.ram_pct, 80, 92), `${(d.ram || 0).toFixed(1)} / ${(d.ram_total || 0).toFixed(1)} GB` + (d.ram_mhz ? ` · ${d.ram_mhz} MT/s` : ""));
+  linhas($("sis-linhas"), [["DISCO", `L ${taxa(d.disco_l || 0)}   E ${taxa(d.disco_e || 0)}`], ["REDE", `↓ ${taxa(d.rede_d || 0)}   ↑ ${taxa(d.rede_u || 0)}`],
+    ["BATERIA", d.bateria ? `${Math.round(d.bateria[0])}%${d.bateria[1] ? " · carregando" : ""}` : ""]]);
+}
+function relogio() {
+  const a = new Date(), hms = a.toLocaleTimeString("pt-BR", { hour12:false });
+  $("hora").textContent = hms.slice(0, 5);
+  $("dia").textContent = a.toLocaleDateString("pt-BR", { weekday:"long", day:"numeric", month:"long" });
+  $("data").textContent = `${a.toLocaleDateString("pt-BR")} · ${hms}`;
+}
+setInterval(relogio, 1000); relogio();
+
+async function carregar() {  // ficha e lembretes: uma vez ao abrir (o Python chama de novo ao reabrir)
+  if (!api()) return;
+  const f = await pywebview.api.ficha();
+  if (f && !f.erro) {
+    const c = f.cpu, t = c.tipos, m = f.memoria, nv = f.gpus.find(x => x.ligada !== undefined) || f.gpus[0];
+    linhas($("ficha"), [["PROCESSADOR", c.nome], ["NÚCLEOS", t ? `${t.p[0]} P + ${t.e[0]} E · ${c.threads} threads` : `${c.nucleos} · ${c.threads} threads`],
+      ["MEMÓRIA", `${Math.round(m.total_gb)} GB ${m.tipo || ""} · ${m.mhz || "?"} MT/s`],
+      ["VÍDEO", nv ? nv.nome + (nv.ligada === false ? " (desligada)" : "") : ""], ["PLACA-MÃE", `${f.placa.fabricante || ""} ${f.placa.modelo || ""}`]]);
+  }
+  const L = await pywebview.api.lembretes();
+  $("lembretes").replaceChildren(...(L.length ? L : [["", "Nenhum lembrete."]]).slice(0, 8).map(([q, t]) => {
+    const li = document.createElement("li"), b = document.createElement("b"), s = document.createElement("span");
+    b.textContent = q; s.textContent = t; if (!q) li.className = "apagado"; li.append(b, s); return li; }));
+}
+window.addEventListener("pywebviewready", carregar);
+requestAnimationFrame(() => requestAnimationFrame(() => document.body.classList.add("vivo")));
+atualizar({ estado:"iniciando", d:{} });
+</script>
+</body>
+</html>

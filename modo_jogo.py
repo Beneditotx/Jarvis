@@ -19,6 +19,10 @@ ENTRAR_APOS, SAIR_APOS = 10, 60  # segundos com o gatilho ligado/desligado antes
 def tela_cheia():
     """True se o Windows diz que há um app em tela cheia (jogo, apresentação ou vídeo)."""
     estado = ctypes.c_int(0)
+    pid = ctypes.c_ulong(0)  # tela cheia do próprio Jarvis (Holodesk, apresentação) não é jogo
+    ctypes.windll.user32.GetWindowThreadProcessId(ctypes.windll.user32.GetForegroundWindow(), ctypes.byref(pid))
+    if pid.value == os.getpid():
+        return False
     try:
         if ctypes.windll.shell32.SHQueryUserNotificationState(ctypes.byref(estado)) != 0:
             return False

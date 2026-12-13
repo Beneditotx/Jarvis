@@ -1,0 +1,21 @@
+# Estado atual do Jarvis
+
+Atualizado em 13/12/2026.
+
+## Publicado
+- v1.4 no GitHub: ficha de hardware estilo CPU-Z/GPU-Z (CPU com P-cores e E-cores, GPU, memória, placa-mãe), submenu HARDWARE na roda e overlay do jogo com clock e consumo de CPU e GPU.
+
+## Pronto, ainda sem commit
+- Overlay do jogo: frequência da RAM (MT/s) e da VRAM (MHz); média de FPS desde que o jogo abriu; 1% low do último minuto, calculado com o histórico de frametimes do RivaTuner.
+- Voz: frase solta (avisos) usa uma frase fixa como contexto de tom na ElevenLabs; aviso de temperatura diz "a placa de vídeo".
+- Etapa 1, Holodesk: `holodesk.html` em tela cheia no monitor principal, com núcleo circular e janelas virtuais arrastáveis (Sistema, Hardware, Ações, Lembretes). Abre por voz ("ativar Holodesk"), pela fatia HOLODESK na roda; Esc fecha; fecha sozinho no modo jogo.
+- Tela cheia do próprio Jarvis não aciona mais o modo jogo.
+- Etapa 2, Centro de Comando: `centro.html` em cada monitor além do principal. "Abrir Centro de Comando" mostra os auxiliares em EM ESPERA (cadeado); "ativar monitor" abre o Holodesk com anéis de luz, os auxiliares desbloqueiam (cadeado abre, painéis de hora, CPU/GPU, memória, rede e sensores) e ele fala a confirmação; "desativar monitor" volta tudo a EM ESPERA; "encerrar" fecha. Fecha sozinho no modo jogo.
+
+## Próximo
+- Usuário testar as Etapas 1 e 2 no Jarvis real (só testadas no navegador e com simulação).
+- Etapa 3: gestos com a webcam. Etapas 4 a 6 conforme `decisoes.md`.
+
+## PC do usuário
+- Notebook com GPU híbrida (NVIDIA liga e desliga), webcam FHD, monitor principal ultrawide e um monitor vertical.
+- LibreHardwareMonitor e RivaTuner abertos; sem administrador.

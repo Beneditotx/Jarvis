@@ -2,7 +2,7 @@
 <html><head><meta charset="utf-8">
 <style>
   /* Overlay do jogo: FPS em destaque, estabilidade (1% low e gráfico do frametime) e 4 medidores compactos.
-     Contrato com o Python (hud_web.py): atualizar({d, fps:{fps, ms, low1, fonte} | null, erro}). Janela 256x148, cantos 14px. */
+     Contrato com o Python (hud_web.py): atualizar({d, fps:{fps, ms, media, low1, fonte} | null, erro}). Janela 256x156, cantos 14px. */
   :root { --ciano:#2fd8f5; --ok:#3dffa8; --medio:#ffc34d; --ruim:#ff5d5d; --apagado:#4a6070; --cinza:#6f8c99; }
   html, body { margin:0; width:100%; height:100%; overflow:hidden; background:#04080d; color:#e3f7ff;
     font:600 12px Bahnschrift, "Segoe UI", sans-serif; font-variant-numeric:tabular-nums; }
@@ -40,6 +40,7 @@
     <div class="s mono" id="cpu-s"></div><div class="s mono" id="gpu-s"></div>
     <div class="m" id="ram"><span class="n mono">RAM</span><span class="v"></span><span class="x mono"></span></div>
     <div class="m" id="vram"><span class="n mono">VRAM</span><span class="v"></span><span class="x mono"></span></div>
+    <div class="s mono" id="ram-s"></div><div class="s mono" id="vram-s"></div>
   </div>
 </div>
 <script>
@@ -78,8 +79,7 @@ function atualizar(p) {
   hist.push(q ? q.ms : null); if (hist.length > 60) hist.shift();
   $("c").style.setProperty("--cor", q ? corFps(q.fps) : "");
   $("fps").textContent = q ? f(q.fps) : "--";
-  const vistos = hist.filter(v => v != null), media = vistos.length ? 1000 / (vistos.reduce((a, b) => a + b) / vistos.length) : null;
-  $("dir").innerHTML = q ? `1% LOW <b>${f(q.low1)}</b><br>${f(q.ms, 1)} ms · MÉD <b>${f(media)}</b>`
+  $("dir").innerHTML = q ? `1% LOW <b>${f(q.low1)}</b><br>${f(q.ms, 1)} ms · MÉD <b>${f(q.media)}</b>`
                          : `<span style="display:inline-block;max-width:140px">${p.erro || "sem leitura"}</span>`;
   grafico();
   medidor("cpu", d.cpu, `${f(d.cpu)}%`, temp(d.cpu_temp, 95), quente(d.cpu_temp, 95));
@@ -94,6 +94,8 @@ function atualizar(p) {
   $("cpu-s").innerHTML = (d.mhz_p && d.mhz_e ? `P <b>${ghz(d.mhz_p)}</b> E <b>${ghz(d.mhz_e)}</b>`
                           : d.mhz ? `<b>${ghz(d.mhz)}</b> GHz` : "--") + w(d.cpu_watts);
   $("gpu-s").innerHTML = g ? `<b>${f(g.mhz)}</b> MHz` + w(g.watts) : "&nbsp;";
+  $("ram-s").innerHTML = d.ram_mhz ? `<b>${f(d.ram_mhz)}</b> MT/s` : "&nbsp;";
+  $("vram-s").innerHTML = g && g.mem_mhz ? `<b>${f(g.mem_mhz)}</b> MHz` : "&nbsp;";
   medidor("ram", d.ram_pct, `${f(d.ram_pct)}%`, `${f(d.ram, 1)} GB`, d.ram_pct >= 90 ? COR.ruim : "");
 }
 </script></body></html>

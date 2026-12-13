@@ -39,7 +39,7 @@ FRASES = {  # botões da roda que viram um pedido para a IA, como se fossem fala
     "noticias": "Quais são as principais notícias de hoje?", "lembretes": "Quais são os meus lembretes?",
     "jogo": "Ative o modo jogo."}
 FUNDO = "#050d14"
-OVERLAY_W, OVERLAY_H = 256, 148  # hud_overlay.html (overlay do jogo)
+OVERLAY_W, OVERLAY_H = 256, 156  # hud_overlay.html (overlay do jogo)
 u32, gdi = ctypes.windll.user32, ctypes.windll.gdi32
 u32.MonitorFromWindow.restype = u32.MonitorFromPoint.restype = ctypes.c_void_p  # HMONITOR (64 bits)
 u32.MonitorFromWindow.argtypes = [wt.HWND, wt.DWORD]
@@ -48,6 +48,22 @@ u32.GetMonitorInfoW.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
 ICONE = PASTA / "jarvis.ico"
 ATIVOS = {"ouvindo", "pensando", "falando", "carregando", "iniciando"}  # estados que trazem o HUD à frente
 TITULO_NOTCH, TITULO_AJ = "Jarvis Notch", "Ajustes do Jarvis"
+TITULO_HOLO = "Jarvis Holodesk"
+TITULO_CENTRO = "Jarvis Centro {}"  # uma janela por monitor além do principal
+
+
+def _monitores():
+    """[(esquerda, topo, direita, baixo, principal)] de cada monitor, em pixels de tela."""
+    lista = []
+
+    @ctypes.WINFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p)
+    def cada(h, _dc, _r, _p):
+        info = (ctypes.c_long * 10)(40)  # MONITORINFO: cbSize, rcMonitor(4), rcWork(4), dwFlags
+        u32.GetMonitorInfoW(h, info)
+        lista.append((info[1], info[2], info[3], info[4], bool(info[9] & 1)))
+        return 1
+    u32.EnumDisplayMonitors(None, None, cada, None)
+    return lista
 
 
 def _fator_tela():
@@ -85,6 +101,28 @@ CAMPOS_AJ = {"como_te_chamar", "cidade", "cerebro_online", "voz_elevenlabs", "vo
              "rotinas", "bom_dia", "avisos_bateria", "avisos_temperatura", "limite_temp_cpu", "limite_temp_gpu",
              "acoes_bloqueadas", "acoes_confirmar"}
 SEGURANCA = {"acoes_bloqueadas", "acoes_confirmar"}  # valem na hora, sem reiniciar
+
+
+class _ApiHolo:  # holodesk.html
+    def __init__(self, hud_):
+        self._hud = hud_
+
+    def fechar(self):
+        self._hud.holodesk("desativar")
+
+    def comando(self, nome):
+        self._hud._comando(str(nome))
+
+    def ficha(self):
+        return self._hud.sens.ficha()
+
+    def lembretes(self):
+        lem = getattr(self._hud, "lembretes", None)
+        if not lem:
+            return []
+        with lem.trava:
+            itens = sorted(lem.itens, key=lambda i: i["quando"])
+        return [[i["quando"][8:10] + "/" + i["quando"][5:7] + " " + i["quando"][11:16], i["texto"]] for i in itens]
 
 
 class _Api:  # o que o HTML pode chamar: window.pywebview.api.<método>
@@ -206,6 +244,8 @@ class HUD(hud.HUD):
         self.hwnd_notch, self._mouse_notch, self._pilula, self.ajustes = None, False, None, None
         self._no_jogo = False
         self.cfg_vivo = cfg            # o mesmo dicionário que as ferramentas usam (a aba Segurança vale na hora)
+        self._holo, self._trava_holo = None, threading.Lock()  # Holodesk (holodesk.html), aberto por voz/roda
+        self._laterais = []  # Centro de Comando (centro.html): EM ESPERA com o Holodesk fechado, painéis com ele aberto
         super().__init__(cfg, sensores)
 
     # ---------- comandos vindos do HTML (thread do pywebview) ----------
@@ -221,6 +261,8 @@ class HUD(hud.HUD):
             self._abrir_ajustes()
         elif nome == "overlay":
             self.alternar_overlay()
+        elif nome == "holodesk":
+            self.holodesk("alternar")
         elif nome == "ia":
             self.pedido_ia = True
         elif nome in FRASES:
@@ -260,6 +302,72 @@ class HUD(hud.HUD):
             f"document.documentElement.style.zoom = {z:.3f}")  # texto renderizado maior (nítido), não esticado
         self.ajustes.events.closed += lambda: setattr(self, "ajustes", None)
         self.ajustes.events.shown += lambda: _por_icone(TITULO_AJ)
+
+    def holodesk(self, acao="alternar"):
+        """Holodesk em tela cheia no monitor principal. Não fica por cima de tudo: Alt+Tab troca de app."""
+        with self._trava_holo:
+            aberto = self._holo is not None
+            if acao == "alternar":
+                acao = "desativar" if aberto else "ativar"
+            if acao == "desativar" and aberto:
+                janela, self._holo = self._holo, None
+                try:
+                    janela.destroy()
+                except Exception:
+                    pass
+            elif acao == "ativar" and not aberto:
+                self._holo = webview.create_window(TITULO_HOLO, url=(PASTA / "holodesk.html").as_uri(), x=0, y=0,
+                                                   fullscreen=True, frameless=True, background_color="#02060a",
+                                                   js_api=_ApiHolo(self))
+                self._holo.events.closed += lambda: setattr(self, "_holo", None)  # Alt+F4
+                self._holo.events.shown += lambda: _por_icone(TITULO_HOLO)
+        return acao
+
+    def centro(self, acao):
+        """Centro de Comando. abrir: monitores extras em EM ESPERA; ativar: Holodesk no principal e os extras
+        desbloqueiam; desativar: Holodesk fecha e os extras voltam a EM ESPERA; encerrar: fecha tudo.
+        O estado mora num lugar só: extras desbloqueados = Holodesk aberto (o laço manda isso às janelas)."""
+        if acao == "encerrar":
+            with self._trava_holo:
+                janelas, self._laterais = self._laterais, []
+            for j in janelas:
+                try:
+                    j.destroy()
+                except Exception:
+                    pass
+            self.holodesk("desativar")
+            return 0
+        if not self._laterais:
+            self._abrir_laterais()
+        if acao == "ativar":
+            antes = self._holo is not None
+            self.holodesk("ativar")
+            boca = getattr(self, "boca", None)
+            if boca and self._laterais and not antes:  # fala quando a animação de desbloqueio termina
+                s = self.cfg_vivo.get("como_te_chamar", "senhor")
+                n = len(self._laterais)
+                frase = (f"Todos os {n + 1} monitores desbloqueados, {s}." if n > 1 else
+                         f"Monitor principal ativo e monitor auxiliar desbloqueado, {s}.")
+                threading.Timer(2.8, lambda: boca.falar(frase, threading.Event())).start()
+        elif acao == "desativar":
+            self.holodesk("desativar")
+        return len(self._laterais)
+
+    def _abrir_laterais(self):
+        extras = [m for m in _monitores() if not m[4]]
+        for n, (l, t, r, b, _) in enumerate(extras, start=2):
+            titulo = TITULO_CENTRO.format(n)
+            pronto = threading.Event()
+            j = webview.create_window(titulo, url=(PASTA / "centro.html").as_uri(), x=l, y=t, width=r - l, height=b - t,
+                                      frameless=True, focus=False, shadow=False, background_color="#02060a", hidden=True)
+            j.events.loaded += pronto.set
+            pronto.wait(15)
+            j.show()  # e depois prepara: ao aparecer o WinForms religa o botão na barra de tarefas
+            h = self._preparar(titulo, atravessar=False)  # fora da barra de tarefas e do Alt+Tab, sem roubar o foco
+            if h:  # o pywebview desconta a borda que a janela sem moldura não tem
+                u32.SetWindowPos(h, 0, l, t, r - l, b - t, 0x0010 | 0x0004)
+            self._js(j, {"n": n, "centro": "ativo" if self._holo else "espera", "estado": self.estado, "d": self.dados})
+            self._laterais.append(j)
 
     def apresentar(self):
         """Apresentação animada em tela cheia (apresentacao.html); ela mesma se fecha no fim ou com Esc."""
@@ -465,6 +573,12 @@ class HUD(hud.HUD):
                     except Exception:
                         pass
                 self._js(self.janela, {"estado": self.estado, "cerebro": self.cerebro, "d": self.dados})
+            if self.estado == "jogo" and (self._holo or self._laterais):  # modo jogo libera as telas e a memória
+                self.centro("encerrar")
+            if self._holo:
+                self._js(self._holo, {"estado": self.estado, "cerebro": self.cerebro, "d": self.dados})
+            for j in list(self._laterais):
+                self._js(j, {"centro": "ativo" if self._holo else "espera", "estado": self.estado, "d": self.dados})
             if getattr(self, "_apres", None):  # apresentação aberta: confere a frase a cada 0,1 s
                 for _ in range(3):
                     self._sincronizar_apres()

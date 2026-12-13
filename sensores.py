@@ -120,6 +120,17 @@ class Sensores:
         self._io = self._ficha = None
         self.smi = shutil.which("nvidia-smi") or r"C:\Windows\System32\nvidia-smi.exe"
         psutil.cpu_percent(None)
+        self.ram_mhz = None  # velocidade da RAM (MT/s): não muda, lida uma vez em segundo plano
+        threading.Thread(target=self._ler_ram_mhz, daemon=True).start()
+
+    def _ler_ram_mhz(self):
+        try:
+            r = subprocess.run(["powershell", "-NoProfile", "-Command",
+                                "(Get-CimInstance Win32_PhysicalMemory | Select -First 1).ConfiguredClockSpeed"],
+                               capture_output=True, text=True, timeout=30, creationflags=SEM_JANELA)
+            self.ram_mhz = _numero(r.stdout)
+        except Exception:
+            pass
 
     # ---------- LibreHardwareMonitor ----------
     def lhm(self):
@@ -172,14 +183,14 @@ class Sensores:
         with self.trava:
             if agora - self._gpu_t < 2 or agora - self._gpu_falhou < 30:
                 return self._gpu
-        campos = "name,utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw,clocks.gr,fan.speed"
+        campos = "name,utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw,clocks.gr,fan.speed,clocks.mem"
         try:
             r = subprocess.run([self.smi, f"--query-gpu={campos}", "--format=csv,noheader,nounits"],
                                capture_output=True, text=True, timeout=4, creationflags=SEM_JANELA)
             v = [x.strip() for x in r.stdout.strip().splitlines()[0].split(",")]
             dado = {"nome": v[0].replace("NVIDIA GeForce ", ""), "uso": _numero(v[1]), "vram": _numero(v[2]) / 1024,
                     "vram_total": _numero(v[3]) / 1024, "temp": _numero(v[4]), "watts": _numero(v[5]),
-                    "mhz": _numero(v[6]), "fan": _numero(v[7])}
+                    "mhz": _numero(v[6]), "fan": _numero(v[7]), "mem_mhz": _numero(v[8])}
         except Exception:
             with self.trava:
                 self._gpu, self._gpu_falhou = None, agora
@@ -279,7 +290,7 @@ class Sensores:
             "mhz_p": mais_rapido("p-core"), "mhz_e": mais_rapido("e-core"),
             "cpu_temp": self._pegar(s, "cpu", "Temperature", ("Package", "Tctl", "Core Average", "Core Max")),
             "cpu_watts": self._pegar(s, "cpu", "Power", ("Package",)),
-            "ram": (v.total - v.available) / GB, "ram_total": v.total / GB, "ram_pct": v.percent,
+            "ram_mhz": self.ram_mhz, "ram": (v.total - v.available) / GB, "ram_total": v.total / GB, "ram_pct": v.percent,
             "gpu": g, "gpu_temp_lhm": self._pegar(s, "gpu", "Temperature", ("Core", "GPU")),
             "fans": [x["valor"] for x in s if x["tipo"] == "Fan" and x["valor"] > 0],
             "disco_temp": self._pegar(s, "disco", "Temperature"),

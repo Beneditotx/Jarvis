@@ -65,9 +65,9 @@ class Avisos:
                 g = self.sens.gpu()  # None com a placa NVIDIA desligada: aí simplesmente não avisa
                 gpu = g and g["temp"]
             agora = time.time()
-            for nome, temp, limite in (("processador", cpu, self.cfg.get("limite_temp_cpu", 95)),
-                                       ("placa de vídeo", gpu, self.cfg.get("limite_temp_gpu", 87))):
+            for nome, temp, limite in (("o processador", cpu, self.cfg.get("limite_temp_cpu", 95)),
+                                       ("a placa de vídeo", gpu, self.cfg.get("limite_temp_gpu", 87))):
                 if temp and temp >= limite and agora >= self.quente_ate.get(nome, 0):
                     self.quente_ate[nome] = agora + 600  # no máximo um aviso a cada 10 min
-                    saida.append(f"{s}, o {nome} está a {temp:.0f} graus. Vale aliviar a carga ou melhorar a ventilação.")
+                    saida.append(f"{s}, {nome} está a {temp:.0f} graus. Vale aliviar a carga ou melhorar a ventilação.")
         return saida

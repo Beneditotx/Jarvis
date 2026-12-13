@@ -145,6 +145,7 @@ def modo_voz():
     fer.estado = lambda: "jogo" if estado["jogo"] else "normal"
     if hud:
         fer.hud_obj, fer._sensores = hud, hud.sens
+        hud.lembretes = lem  # a janela de lembretes do Holodesk
 
     def marcar(e):
         if hud:

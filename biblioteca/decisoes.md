@@ -1,0 +1,12 @@
+# Decisões
+
+- **Sem administrador, sem exceção no antivírus.** Testes só por `python -` ou `python -c`, nunca arquivo .py de teste.
+- **Dados locais.** Chaves só em `chave_*.txt` (fora do git). Nunca publicar dados pessoais no repositório público.
+- **Holodesk na frente das janelas**, não como papel de parede animado: mais simples e estável. Não fica por cima de tudo (Alt+Tab funciona).
+- **"EM ESPERA" só quando o Centro de Comando é chamado**, para não ocupar o monitor vertical o tempo todo.
+- **Estado dos monitores centralizado no Python**: auxiliares desbloqueados = Holodesk aberto. O laço do HUD manda o estado às janelas; fechar o Holodesk (Esc, voz, Alt+F4) trava os auxiliares.
+- **Com um monitor só**, não há janela auxiliar: o Holodesk faz o papel do Centro de Comando.
+- **Gestos (Etapa 3) usam os mesmos Pointer Events** das janelas virtuais: a mão só substitui o mouse.
+- **Impressão 3D (Etapa 5) adiada** até o usuário dizer se tem impressora.
+- **Telefonia (Etapa 6): caminho B** (aprovação pelo bot do Telegram + página de voz por Tailscale). Ligação real (Twilio/Telnyx + Vapi/ElevenLabs) só se ele quiser, depois de ver custo; nada de conta ou número ainda.
+- **FPS:** RivaTuner primeiro; média = todos os quadros desde que o jogo abriu; 1% low = 1% quadros mais lentos do último minuto.

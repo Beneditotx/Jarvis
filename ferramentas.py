@@ -377,6 +377,26 @@ class Ferramentas:
     def ficha_hardware(self):
         return self.sensores.resumo_ficha()
 
+    def holodesk(self, acao="alternar"):
+        if self.hud_obj is None or not hasattr(self.hud_obj, "holodesk"):
+            return "ERRO: o Holodesk precisa do HUD ligado."
+        feito = self.hud_obj.holodesk(acao)
+        return "Holodesk ativado." if feito == "ativar" else "Holodesk desativado."
+
+    def centro_comando(self, acao):
+        if self.hud_obj is None or not hasattr(self.hud_obj, "centro"):
+            return "ERRO: o Centro de Comando precisa do HUD ligado."
+        n = self.hud_obj.centro(acao)
+        if acao == "encerrar":
+            return "Centro de Comando encerrado."
+        if not n:
+            return "Só há um monitor: o Holodesk faz o papel do Centro de Comando." + (
+                " Holodesk ativado." if acao == "ativar" else "")
+        s = self.cfg.get("como_te_chamar", "senhor")
+        return {"abrir": f"DIZER: Centro de Comando em espera, {s}. Monitores auxiliares bloqueados.",
+                "ativar": f"DIZER: Ativando o monitor principal, {s}.",
+                "desativar": f"DIZER: Monitor principal desativado. Todos os monitores em espera, {s}."}[acao]
+
     def hud(self, acao="alternar"):
         if self.hud_obj is None:
             return "ERRO: o HUD está desligado no config.json (\"hud\": false) ou só existe no modo de voz."
@@ -650,6 +670,14 @@ ESQUEMAS = [
     _f("ficha_hardware", "Ficha técnica do PC (como o CPU-Z e o GPU-Z): modelo do processador, núcleos, cache, "
                          "instruções, memória RAM (tipo, velocidade, módulos), placa-mãe, BIOS e placas de vídeo "
                          "(VRAM, driver, clocks, PCIe)"),
+    _f("holodesk", "Ativa ou desativa o Holodesk: a interface holográfica em tela cheia com o núcleo do Jarvis e "
+                   "janelas virtuais (sistema, hardware, ações, lembretes). Use para 'ativar Holodesk', 'wake up' etc.",
+       acao={"type": "string", "enum": ["ativar", "desativar", "alternar"]}),
+    _f("centro_comando", "Centro de Comando nos monitores além do principal. abrir: mostra os monitores auxiliares "
+                         "bloqueados (EM ESPERA); ativar: 'ativar monitor', liga o Holodesk no principal e desbloqueia "
+                         "os auxiliares com painéis do sistema; desativar: 'desativar monitor', todos voltam a EM ESPERA; "
+                         "encerrar: fecha o Centro de Comando", ["acao"],
+       acao={"type": "string", "enum": ["abrir", "ativar", "desativar", "encerrar"]}),
     _f("hud", "Mostra ou esconde o HUD (painel de desempenho na tela)",
        acao={"type": "string", "enum": ["mostrar", "esconder", "alternar"]}),
     _f("modo_jogo", "Ativa o modo jogo: libera a memória da IA e do reconhecimento de voz e fica dormindo até "

@@ -264,15 +264,17 @@ class Boca:
                                              headers={"xi-api-key": self.eleven_chave})
                 with urllib.request.urlopen(req, timeout=10) as r:
                     self.eleven_ajustes = json.load(r)
-            except Exception:
+            except Exception as e:
+                print(f"   ElevenLabs: não li os ajustes da voz ({type(e).__name__}); usando os padrões.")
                 self.eleven_ajustes = {"stability": 0.5, "similarity_boost": 0.75, "style": 0.0, "use_speaker_boost": True}
         veloc = self.velocidade * (self.eleven_ajustes.get("speed") or 1.0)
         # multilingual_v2: mais lento que o flash, mas fiel à voz clonada (o flash deixa ela fina).
         # Sem language_code, como no site: forçar "pt" puxava o sotaque para outro lado (aceita 0.7 a 1.2 de velocidade)
         corpo = {"text": texto, "model_id": "eleven_multilingual_v2",
                  "voice_settings": dict(self.eleven_ajustes, speed=min(1.2, max(0.7, veloc)))}
-        if anterior:  # cada frase é gerada sozinha: a anterior mantém o tom e o sotaque (frases curtas saíam estranhas)
-            corpo["previous_text"] = anterior
+        # cada frase é gerada sozinha: a anterior mantém o tom e o sotaque (frases curtas saíam estranhas).
+        # Frase solta (avisos, início de resposta): uma frase fixa ancora o tom, senão cada aviso saía num tom
+        corpo["previous_text"] = anterior or "Às suas ordens, Senhor."
         req = urllib.request.Request(
             f"https://api.elevenlabs.io/v1/text-to-speech/{self.eleven_voz}?output_format=mp3_44100_128",
             data=json.dumps(corpo).encode(),
