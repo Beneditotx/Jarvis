@@ -200,14 +200,27 @@ def foto(camera):
 
 
 def cameras():
-    """Nomes das câmeras que o Windows conhece (a ordem pode não bater com o número: use a prévia)."""
-    import json, subprocess
+    """Nomes das câmeras que o Windows conhece (a ordem pode não bater com o número: use a prévia).
+    As físicas vêm do Gerenciador de Dispositivos; as virtuais (NVIDIA Broadcast, OBS) só existem no registro do
+    DirectShow e entram depois delas, como o OpenCV as numera."""
+    import json, subprocess, winreg
+    nomes = []
     try:
         r = subprocess.run(["powershell", "-NoProfile", "-Command",
                             "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-PnpDevice -Class Camera -PresentOnly "
                             "-ErrorAction SilentlyContinue | Select -ExpandProperty FriendlyName | ConvertTo-Json -Compress"],
                            capture_output=True, timeout=20, creationflags=0x08000000)
         nomes = json.loads(r.stdout.decode("utf-8", "replace") or "[]")
-        return [nomes] if isinstance(nomes, str) else nomes
+        nomes = [nomes] if isinstance(nomes, str) else nomes
     except Exception:
-        return []
+        pass
+    try:
+        k = winreg.OpenKey(winreg.HKEY_CLASSES_ROOT, r"CLSID\{860BB310-5D01-11d0-BD3B-00A0C911CE86}\Instance")
+        for i in range(winreg.QueryInfoKey(k)[0]):
+            try:
+                nomes.append(winreg.QueryValueEx(winreg.OpenKey(k, winreg.EnumKey(k, i)), "FriendlyName")[0])
+            except OSError:
+                pass
+    except OSError:
+        pass
+    return nomes
