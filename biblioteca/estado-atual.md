@@ -16,9 +16,12 @@ Atualizado em 13/12/2026.
 
 - Etapa 3, gestos (gestos.py): "ativar gestos", botão GESTOS no Holodesk; câmera em Ajustes > Gestos, com prévia. A mão move o cursor como um touchpad (parte de onde ele está), pinça clica/arrasta, mão aberta 1 s = Esc, punho = pausa. Valem no PC todo (GESTOS na roda liga/desliga), não só no Holodesk; o modo jogo desliga. Cursor alcança todos os monitores. MediaPipe instalado com --no-deps; o modelo fica em modelos/ (baixado sozinho se faltar).
 
+- Interface nova (Fases A e B): `esfera.js` (esfera de partículas WebGL, reserva em Canvas 2D), `interface.html` (abre no lugar do Holodesk: chat digitado com os modos das ações rápidas, pedido falado e respostas na conversa, esfera reage ao estado e ao volume do microfone/voz, Esc para e depois fecha, botão de gestos) e `apresentacao_esfera.html` (usada pelo apresentar_se). Ajustes > "Interface nova" desligado volta para holodesk.html e apresentacao.html. Briefing "bora trabalhar" (ferramenta briefing) só com sensores e este arquivo.
+- Modo jogo segura com o PC carregado; "hey Jarvis" mais firme no jogo; hotwords com os comandos; voz com seed e frases emendadas.
+
 ## Próximo
-- Usuário testar as Etapas 1 e 2 no Jarvis real (só testadas no navegador e com simulação).
-- Etapa 3: gestos com a webcam. Etapas 4 a 6 conforme `decisoes.md`.
+- Usuário testar a interface nova no Jarvis real (testada no navegador e numa janela WebView2 de teste).
+- centro.html (monitores extras) ainda na estética antiga.
 
 ## PC do usuário
 - Notebook com GPU híbrida (NVIDIA liga e desliga), webcam FHD, monitor principal ultrawide e um monitor vertical.

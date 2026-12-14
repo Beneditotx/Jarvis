@@ -143,6 +143,7 @@ def modo_voz():
         print(f"Começando em MODO JOGO ({motivo_inicial}): a IA e o reconhecimento ficam fora da memória.")
     lem, fer, cer = montar(carregar_ia=not motivo_inicial)
     fer.estado = lambda: "jogo" if estado["jogo"] else "normal"
+    vig.gpu = lambda: fer.sensores.gpu()  # uso da placa de vídeo: segura o modo jogo enquanto o PC está carregado
     if hud:
         fer.hud_obj, fer._sensores = hud, hud.sens
         hud.lembretes = lem  # a janela de lembretes do Holodesk
@@ -155,6 +156,8 @@ def modo_voz():
     barge = Interrupcao()  # percebe o usuário falando por cima do Jarvis
     if hud:
         hud.boca = boca  # a apresentação acompanha a frase que está tocando e cala a voz se for fechada
+        if hasattr(hud, "falas"):
+            boca.ao_falar = hud.falas.append  # a interface nova mostra a resposta em texto
     bot = None
     try:  # falar com o Jarvis pelo celular (só liga se existir chave_telegram.txt)
         from telegram_bot import BotTelegram
@@ -194,6 +197,8 @@ def modo_voz():
                 print(f"   (eco da própria voz ignorado: {t})")
                 return
             print("\nVOCÊ:", t, f"  ({time.time() - t0:.1f} s para entender)")
+            if hud:
+                hud.voce = (time.time(), t)  # a interface nova mostra o pedido falado na conversa
             if re.search(r"\bdispensad[oa]s?\b", t, re.I):  # "dispensado": responde e para de ouvir até o próximo "hey Jarvis"
                 dispensado.set()
                 boca.falar(f"Às ordens, {CFG['como_te_chamar']}.", cancelar)
@@ -312,6 +317,8 @@ def modo_voz():
             try:
                 bloco = fila.get(timeout=1)
                 sem_audio = 0
+                if hud:
+                    hud.nivel_mic = float(bloco.std())  # volume do microfone: a esfera da interface pulsa com a sua voz
             except queue.Empty:
                 sem_audio += 1
                 continue
@@ -324,7 +331,9 @@ def modo_voz():
 
             # ---------- modo jogo: só escuta o "hey Jarvis" e avisa lembretes ----------
             if estado["jogo"]:
-                if vigia.acordou(bloco, CFG["sensibilidade_hey_jarvis"]):
+                # PC carregado (jogo rodando): o som do jogo não pode acordá-lo; só um "hey Jarvis" bem claro
+                limite = CFG.get("sensibilidade_hey_jarvis_em_carga", 0.9) if vig.carga_alta else CFG["sensibilidade_hey_jarvis"]
+                if vigia.acordou(bloco, limite):
                     boca.bipe()
                     sair_jogo(manual=True)
                     cancelar = threading.Event()
@@ -358,6 +367,13 @@ def modo_voz():
             pelo_hud = bool(hud and getattr(hud, "pedido_ouvir", False))  # "FALAR" na roda / clique no orbe
             if pelo_hud:
                 hud.pedido_ouvir = False
+            if hud and getattr(hud, "pedido_parar", False):  # Esc na interface nova: para de ouvir e de falar
+                hud.pedido_parar = False
+                cancelar.set()
+                cancelar, grav, conversa, tarefa = threading.Event(), None, False, None
+                boca.calar()
+                print("   ...parado pela interface")
+                continue
             if hud and getattr(hud, "pedido_ia", False):  # "IA LOCAL" na roda
                 hud.pedido_ia = False
                 cancelar.set()

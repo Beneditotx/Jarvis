@@ -19,6 +19,10 @@ ALCANCE_X, ALCANCE_Y = 0.45, 0.35
 ESTABILIZAR_S = 0.25  # a mão que acabou de aparecer ainda está subindo para a frente da câmera: não move o cursor
 PINCA_FECHA, PINCA_ABRE = 0.30, 0.45  # distância polegar-indicador / tamanho da mão (histerese: não pisca)
 MAO_ABERTA_S, ESPERA_ESC_S, MAO_PARADA = 1.0, 1.5, 0.035  # parada = anda menos que isso (fração da imagem)
+# fechar e abrir a pinça mexe a mão: sem travar, o cursor andava mais que os 4 px que o Windows tolera e todo clique
+# virava arrasto (e o duplo clique, que abre os ícones da área de trabalho, nunca caía no mesmo lugar).
+# Ao apertar, o cursor fica parado até a mão andar LIVRA_PX de verdade (aí é arrasto); ao soltar, fica parado um instante.
+TRAVA_APERTO_S, TRAVA_SOLTA_S, LIVRA_PX = 0.6, 0.25, 45
 
 
 def _mediapipe():
@@ -135,6 +139,7 @@ class Gestos:
             largura, altura = u32.GetSystemMetrics(0), u32.GetSystemMetrics(1)
             vx, vy, vw, vh = (u32.GetSystemMetrics(i) for i in (76, 77, 78, 79))
             aberta_desde, ultimo_esc, falhas, t0, ms = None, -math.inf, 0, time.monotonic(), -1
+            trava_ate, andou = 0.0, 0.0
             while not self._parar.is_set():
                 ok, quadro = cap.read()
                 if not ok:
@@ -165,6 +170,8 @@ class Gestos:
                     self.estado.update(mao=True, pinca=False, modo="pausa")
                     continue
                 fechada = pinca < (PINCA_ABRE if self._apertado else PINCA_FECHA)
+                if fechada != self._apertado:  # a pinça acabou de fechar ou abrir: segura o cursor no lugar
+                    trava_ate, andou = agora + (TRAVA_APERTO_S if fechada else TRAVA_SOLTA_S), 0.0
                 # move antes de apertar: o clique sai onde o cursor está
                 hx, hy = fx(x, agora), fy(y, agora)
                 u32.GetCursorPos(ctypes.byref(ponto_c))
@@ -175,9 +182,15 @@ class Gestos:
                         cur = [float(ponto_c.x), float(ponto_c.y)]  # o mouse de verdade mexeu: segue dali
                     if agora - visto_desde > ESTABILIZAR_S:
                         # float: movimentos lentos de menos de 1 px por quadro se somam em vez de sumir no arredondamento
-                        cur[0] = min(max(cur[0] + (hx - anterior[0]) / ALCANCE_X * largura, vx), vx + vw - 1)
-                        cur[1] = min(max(cur[1] + (hy - anterior[1]) / ALCANCE_Y * altura, vy), vy + vh - 1)
-                        u32.SetCursorPos(round(cur[0]), round(cur[1]))
+                        dx, dy = (hx - anterior[0]) / ALCANCE_X * largura, (hy - anterior[1]) / ALCANCE_Y * altura
+                        if agora < trava_ate and fechada == self._apertado:  # travado: o tremor da pinça não move
+                            andou += math.hypot(dx, dy)
+                            if andou > LIVRA_PX and fechada:  # andou de verdade com a pinça fechada: é arrasto
+                                trava_ate = 0.0
+                        if agora >= trava_ate:
+                            cur[0] = min(max(cur[0] + dx, vx), vx + vw - 1)
+                            cur[1] = min(max(cur[1] + dy, vy), vy + vh - 1)
+                            u32.SetCursorPos(round(cur[0]), round(cur[1]))
                 anterior = (hx, hy)
                 self._apertar() if fechada else self._soltar()
                 # mão aberta (4 dedos esticados, sem pinça) PARADA por 1 s = Esc; mexer a mão aberta só move o cursor
@@ -211,6 +224,8 @@ def foto(camera):
             ok, q = cap.read()
         if not ok:
             return None
+        if q.mean() < 4:  # ex.: a câmera virtual do NVIDIA Broadcast só manda preto para o OpenCV
+            return "preta"
         q = cv2.resize(cv2.flip(q, 1), (320, round(320 * q.shape[0] / q.shape[1])))
         return "data:image/jpeg;base64," + base64.b64encode(cv2.imencode(".jpg", q)[1]).decode()
     finally:
@@ -218,27 +233,53 @@ def foto(camera):
 
 
 def cameras():
-    """Nomes das câmeras que o Windows conhece (a ordem pode não bater com o número: use a prévia).
-    As físicas vêm do Gerenciador de Dispositivos; as virtuais (NVIDIA Broadcast, OBS) só existem no registro do
-    DirectShow e entram depois delas, como o OpenCV as numera."""
-    import json, subprocess, winreg
+    """Nomes das câmeras na ordem do DirectShow, a mesma em que o OpenCV (CAP_DSHOW) numera: o nome da posição i
+    é a câmera i. (O Gerenciador de Dispositivos lista em outra ordem e inclui câmeras infravermelhas que o
+    DirectShow não abre: a lista antiga trocava os nomes.)"""
+    import ctypes
+    from ctypes import POINTER, byref, c_void_p, c_ulong, c_wchar_p, c_long, WINFUNCTYPE
+    ole, aut = ctypes.OleDLL("ole32"), ctypes.WinDLL("oleaut32")
+
+    class GUID(ctypes.Structure):
+        _fields_ = [("a", ctypes.c_ulong), ("b", ctypes.c_ushort), ("c", ctypes.c_ushort), ("d", ctypes.c_ubyte * 8)]
+
+    def guid(t):
+        g = GUID()
+        ole.CLSIDFromString(c_wchar_p(t), byref(g))
+        return g
+
+    def chamar(obj, i, *args, tipos=()):  # método i da vtable de um objeto COM
+        vt = ctypes.cast(obj, POINTER(POINTER(c_void_p))).contents
+        return WINFUNCTYPE(c_long, c_void_p, *tipos)(vt[i])(obj, *args)
+
+    iniciou = ctypes.windll.ole32.CoInitializeEx(None, 0) in (0, 1)  # a thread pode já ter COM (pywebview): segue
     nomes = []
     try:
-        r = subprocess.run(["powershell", "-NoProfile", "-Command",
-                            "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-PnpDevice -Class Camera -PresentOnly "
-                            "-ErrorAction SilentlyContinue | Select -ExpandProperty FriendlyName | ConvertTo-Json -Compress"],
-                           capture_output=True, timeout=20, creationflags=0x08000000)
-        nomes = json.loads(r.stdout.decode("utf-8", "replace") or "[]")
-        nomes = [nomes] if isinstance(nomes, str) else nomes
-    except Exception:
-        pass
-    try:
-        k = winreg.OpenKey(winreg.HKEY_CLASSES_ROOT, r"CLSID\{860BB310-5D01-11d0-BD3B-00A0C911CE86}\Instance")
-        for i in range(winreg.QueryInfoKey(k)[0]):
-            try:
-                nomes.append(winreg.QueryValueEx(winreg.OpenKey(k, winreg.EnumKey(k, i)), "FriendlyName")[0])
-            except OSError:
-                pass
+        dev, enum = c_void_p(), c_void_p()
+        ole.CoCreateInstance(byref(guid("{62BE5D10-60EB-11d0-BD3B-00A0C911CE86}")), None, 1,
+                             byref(guid("{29840822-5B84-11D0-BD3B-00A0C911CE86}")), byref(dev))
+        hr = chamar(dev, 3, byref(guid("{860BB310-5D01-11d0-BD3B-00A0C911CE86}")), byref(enum), 0,
+                    tipos=(c_void_p, c_void_p, c_ulong))  # CreateClassEnumerator(câmeras)
+        if hr == 0 and enum.value:
+            iid_bag = guid("{55272A00-42CB-11CE-8135-00AA004BB851}")
+            while True:
+                mon, n = c_void_p(), c_ulong()
+                if chamar(enum, 3, 1, byref(mon), byref(n), tipos=(c_ulong, c_void_p, c_void_p)) != 0 or not n.value:
+                    break
+                bag, var = c_void_p(), (ctypes.c_byte * 24)()
+                nome = "Câmera sem nome"
+                if chamar(mon, 9, None, None, byref(iid_bag), byref(bag), tipos=(c_void_p, c_void_p, c_void_p, c_void_p)) == 0:
+                    if chamar(bag, 3, c_wchar_p("FriendlyName"), var, None, tipos=(c_wchar_p, c_void_p, c_void_p)) == 0:
+                        nome = c_wchar_p.from_buffer(var, 8).value or nome  # VARIANT com BSTR no deslocamento 8
+                        aut.VariantClear(var)
+                    chamar(bag, 2)  # Release
+                nomes.append(nome)
+                chamar(mon, 2)
+            chamar(enum, 2)
+        chamar(dev, 2)
     except OSError:
         pass
+    finally:
+        if iniciou:
+            ctypes.windll.ole32.CoUninitialize()
     return nomes

@@ -1,0 +1,513 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jarvis</title>
+<style>
+  /* Interface nova (Fase A: protótipo). Esfera de partículas no centro, conversa na lateral, ações rápidas e campo de fala.
+     Contrato com o Python (hud_web.py): atualizar({estado, cerebro, d, nivel, falas, voce, gestos}); pywebview.api.enviar(texto, modo),
+     ouvir(), parar(), fechar(), comando(nome). Sem pywebview (navegador) os estados são simulados pelo painel TESTE. */
+  :root { --fundo:#02050a; --tx:#e8f4ff; --tx2:#8ea6b8; --tx3:#5d7385; --linha:rgba(120,190,255,.14);
+          --vidro:rgba(10,20,32,.55); --azul:#3d8bff; --ciano:#22d3ee; --verde:#3cf7a8; --ouro:#ffd76a; --erro:#ff5a4a;
+          --cor:var(--ciano); --lat:clamp(260px, 19vw, 340px); }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  html, body { height:100%; background:var(--fundo); color:var(--tx); overflow:hidden;
+               font-family:"Segoe UI Variable Text","Segoe UI",sans-serif; }
+  .ic { font-family:"Segoe Fluent Icons","Segoe MDL2 Assets"; font-style:normal; line-height:1; }
+  button, input { font:inherit; color:inherit; }
+  :focus-visible { outline:2px solid var(--cor); outline-offset:2px; border-radius:10px; }
+  body[data-estado="repouso"]  { --cor:var(--ciano); }
+  body[data-estado="ouvindo"]  { --cor:var(--verde); }
+  body[data-estado="pensando"] { --cor:var(--azul); }
+  body[data-estado="falando"]  { --cor:var(--ouro); }
+  body[data-estado="erro"]     { --cor:var(--erro); }
+
+  #esfera { position:fixed; inset:0; width:100%; height:100%; z-index:0; }
+  /* halo suave atrás da esfera: no CSS sai de graça, no shader custaria por pixel */
+  #halo { position:fixed; z-index:1; pointer-events:none; border-radius:50%; transition:background 1.2s;
+          background:radial-gradient(circle, color-mix(in srgb, var(--cor) 26%, transparent), color-mix(in srgb, var(--cor) 6%, transparent) 42%, transparent 64%); }
+
+  #app { position:relative; z-index:2; height:100%; display:grid; grid-template-columns:var(--lat) minmax(0, 1fr); }
+
+  /* ---------- lateral: conversa ---------- */
+  #lateral { display:flex; flex-direction:column; gap:14px; padding:22px 18px; border-right:1px solid var(--linha);
+             background:linear-gradient(180deg, rgba(6,12,20,.82), rgba(4,8,14,.7)); backdrop-filter:blur(14px); min-height:0; }
+  #lateral h2 { font-family:Bahnschrift,"Segoe UI",sans-serif; font-weight:600; font-size:13px; letter-spacing:.32em; color:var(--tx2);
+                display:flex; align-items:center; gap:10px; }
+  #lateral h2 .ic { font-size:15px; color:var(--cor); }
+  .nova { display:flex; align-items:center; gap:10px; padding:11px 14px; border-radius:12px; cursor:pointer;
+          background:rgba(61,139,255,.1); border:1px solid rgba(61,139,255,.35); font-size:14px; transition:background .2s, border-color .2s; }
+  .nova:hover { background:rgba(61,139,255,.2); border-color:rgba(61,139,255,.6); }
+  .sec { font-size:11px; letter-spacing:.22em; color:var(--tx3); text-transform:uppercase; margin-top:6px; }
+  #historico { display:flex; flex-direction:column; gap:4px; max-height:22%; overflow:auto; }
+  #historico button { text-align:left; background:none; border:0; padding:8px 10px; border-radius:9px; color:var(--tx2);
+                      font-size:13px; cursor:pointer; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #historico button:hover, #historico button[aria-current] { background:rgba(255,255,255,.05); color:var(--tx); }
+  .vazio { font-size:13px; color:var(--tx3); padding:4px 2px; }
+  #conversa { flex:1; overflow:auto; display:flex; flex-direction:column; gap:10px; padding-right:4px; min-height:0; }
+  .msg { max-width:92%; padding:10px 13px; border-radius:14px; font-size:14px; line-height:1.45; }
+  .msg.eu { align-self:flex-end; background:rgba(61,139,255,.16); border:1px solid rgba(61,139,255,.28); border-bottom-right-radius:4px; }
+  .msg.jv { align-self:flex-start; background:var(--vidro); border:1px solid var(--linha); border-bottom-left-radius:4px; }
+  .msg.jv b { display:block; font-size:10.5px; letter-spacing:.24em; color:var(--cor); font-weight:600; margin-bottom:3px; }
+  ::-webkit-scrollbar { width:6px; } ::-webkit-scrollbar-thumb { background:rgba(255,255,255,.1); border-radius:3px; }
+
+  /* ---------- principal ---------- */
+  #principal { display:grid; grid-template-columns:minmax(0, 1fr); grid-template-rows:auto minmax(0, 1fr) auto auto; min-width:0; min-height:0; padding:18px clamp(16px, 3vw, 48px) 22px; gap:16px; }
+  #status { display:flex; align-items:center; gap:clamp(12px, 2vw, 28px); font-size:12px; letter-spacing:.2em; color:var(--tx2);
+            font-family:Bahnschrift,"Segoe UI",sans-serif; text-transform:uppercase; flex-wrap:wrap; }
+  #status .on { display:flex; align-items:center; gap:8px; color:var(--tx); }
+  #status .on i { width:8px; height:8px; border-radius:50%; background:var(--verde); box-shadow:0 0 10px var(--verde); }
+  #status b { color:var(--tx); font-weight:500; }
+  #status .dir { margin-left:auto; display:flex; gap:clamp(12px, 2vw, 28px); }
+  .mini { background:none; border:1px solid var(--linha); border-radius:8px; padding:4px 9px; cursor:pointer;
+          font-size:11px; letter-spacing:.14em; color:var(--tx2); }
+  .mini:hover { color:var(--tx); border-color:rgba(120,200,255,.4); }
+  #gestos[aria-pressed="true"] { color:var(--verde); border-color:var(--verde); }
+  #gestos.pinca { color:var(--ouro); border-color:var(--ouro); }
+  #gestos.erro { color:var(--erro); border-color:var(--erro); }
+  #status .dir { align-items:center; }
+  #menu { display:none; background:none; border:1px solid var(--linha); border-radius:9px; padding:7px 9px; cursor:pointer; }
+  #palco { position:relative; min-height:0; display:flex; flex-direction:column; align-items:center; justify-content:flex-end; }
+  /* a esfera fica no centro da tela inteira, não da coluna ao lado da conversa */
+  #lugar { position:fixed; left:50%; top:44%; transform:translate(-50%, -50%); width:min(50vh, 38vw); aspect-ratio:1; pointer-events:none; }
+  #nome { position:relative; text-align:center; pointer-events:none; margin-bottom:10px;
+          font-family:Bahnschrift,"Segoe UI",sans-serif; letter-spacing:.55em; font-size:clamp(13px, 1.1vw, 17px);
+          color:rgba(232,244,255,.85); text-shadow:0 0 18px rgba(0,0,0,.9); padding-left:.55em; }
+  #nome small { display:block; margin-top:8px; font-size:.68em; letter-spacing:.38em; color:var(--cor); transition:color .8s; }
+  #resposta { position:relative; max-width:min(860px, 92%); text-align:center; font-size:clamp(15px, 1.15vw, 19px); line-height:1.55;
+              color:var(--tx); text-shadow:0 1px 14px rgba(0,0,0,.95); min-height:3.1em; padding-bottom:4px; }
+  #resposta:empty::before { content:"Diga \"Ei Jarvis\" ou digite abaixo."; color:var(--tx3); }
+
+  #acoes { display:grid; grid-template-columns:repeat(5, minmax(0, 1fr)); gap:10px; max-width:1180px; width:100%; justify-self:center; }
+  .acao { position:relative; display:flex; align-items:center; gap:12px; padding:13px 15px; border-radius:14px; cursor:pointer; text-align:left;
+          background:var(--vidro); border:1px solid var(--linha); backdrop-filter:blur(10px); font-size:14px;
+          transition:transform .18s, border-color .2s, background .2s; }
+  .acao .ic { font-size:19px; width:34px; height:34px; display:grid; place-items:center; border-radius:10px; flex:none;
+              background:linear-gradient(135deg, rgba(61,139,255,.22), rgba(60,247,168,.14)); color:#bfe6ff; }
+  .acao:hover { transform:translateY(-2px); border-color:rgba(120,200,255,.4); background:rgba(14,28,44,.7); }
+  .acao[aria-pressed="true"] { border-color:var(--cor); box-shadow:0 0 0 1px var(--cor) inset; }
+  .acao[aria-disabled="true"] { cursor:default; opacity:.5; transform:none; }
+  .acao[aria-disabled="true"] .ic { filter:grayscale(1); }
+  .breve { position:absolute; top:6px; right:8px; font-size:9px; letter-spacing:.14em; color:var(--ouro); }
+
+  #entrada { max-width:1180px; width:100%; justify-self:center; display:flex; flex-direction:column; gap:8px; }
+  #modo { display:none; align-self:flex-start; align-items:center; gap:8px; font-size:12px; letter-spacing:.12em; padding:5px 6px 5px 12px;
+          border-radius:20px; border:1px solid var(--cor); color:var(--tx); background:rgba(0,0,0,.4); }
+  #modo.on { display:flex; }
+  #modo button { background:none; border:0; cursor:pointer; color:var(--tx2); padding:2px 6px; border-radius:10px; }
+  .barra { display:flex; align-items:center; gap:10px; padding:8px 8px 8px 14px; border-radius:18px;
+           background:rgba(8,16,26,.78); border:1px solid color-mix(in srgb, var(--cor) 45%, transparent);
+           box-shadow:0 0 30px color-mix(in srgb, var(--cor) 12%, transparent); transition:border-color .6s, box-shadow .6s; backdrop-filter:blur(14px); }
+  #indicador { display:flex; align-items:center; gap:8px; font-size:11px; letter-spacing:.2em; color:var(--cor); min-width:104px;
+               font-family:Bahnschrift,"Segoe UI",sans-serif; transition:color .6s; }
+  #indicador i { width:9px; height:9px; border-radius:50%; background:var(--cor); box-shadow:0 0 12px var(--cor); }
+  body[data-estado="ouvindo"] #indicador i, body[data-estado="falando"] #indicador i { animation:pulsa 1s ease-in-out infinite; }
+  body[data-estado="pensando"] #indicador i { animation:pulsa .5s ease-in-out infinite; }
+  @keyframes pulsa { 50% { transform:scale(1.6); opacity:.6; } }
+  #texto { flex:1; min-width:0; background:none; border:0; outline:none; font-size:16px; padding:10px 4px; }
+  #texto::placeholder { color:var(--tx3); }
+  .bt { width:44px; height:44px; border-radius:13px; border:1px solid var(--linha); background:rgba(255,255,255,.04);
+        cursor:pointer; display:grid; place-items:center; font-size:18px; transition:background .2s, border-color .2s; }
+  .bt:hover { background:rgba(255,255,255,.09); }
+  #mic[aria-pressed="true"] { background:color-mix(in srgb, var(--verde) 22%, transparent); border-color:var(--verde); }
+  #enviar { background:linear-gradient(135deg, #2f6bff, #19b6d8); border:0; }
+
+  /* ---------- painel de teste (só no protótipo) ---------- */
+  #teste { position:fixed; right:16px; top:58px; z-index:5; display:flex; flex-direction:column; gap:6px; padding:10px;
+           border-radius:12px; background:rgba(0,0,0,.72); border:1px dashed rgba(255,215,106,.5); font-size:12px; }
+  #teste summary { cursor:pointer; color:var(--ouro); letter-spacing:.18em; font-size:10.5px; }
+  #teste .linha { display:flex; gap:5px; flex-wrap:wrap; margin-top:6px; max-width:260px; }
+  #teste button { padding:5px 9px; border-radius:7px; border:1px solid rgba(255,255,255,.16); background:rgba(255,255,255,.05); cursor:pointer; }
+  #teste button[aria-pressed="true"] { border-color:var(--ouro); color:var(--ouro); }
+  #teste .info { color:var(--tx3); font-variant-numeric:tabular-nums; }
+
+  /* um monitor estreito: a conversa vira gaveta e a esfera não aperta */
+  @media (min-width: 1101px) {
+    #principal { padding-right:calc(var(--lat) + clamp(16px, 3vw, 48px)); }
+    #status { margin-right:calc(-1 * var(--lat)); }
+  }
+
+  /* ---------- painéis (os do Holodesk antigo): arrastáveis e minimizáveis ---------- */
+  .jan { position:fixed; z-index:3; width:clamp(270px, 17vw, 390px); border-radius:16px; overflow:hidden; touch-action:none;
+         background:rgba(8,16,26,.72); border:1px solid var(--linha); backdrop-filter:blur(14px); box-shadow:0 14px 40px rgba(0,0,0,.5);
+         transition:border-color .2s, box-shadow .2s; }
+  .jan::before { content:""; position:absolute; inset:0 0 auto 0; height:2px; background:linear-gradient(90deg, var(--azul), var(--ciano), var(--verde), var(--ouro)); opacity:.7; }
+  .jan.foco { border-color:rgba(120,200,255,.42); box-shadow:0 14px 50px rgba(0,0,0,.6), 0 0 30px rgba(34,211,238,.08); }
+  .jan.min { display:none; }
+  .jan header { display:flex; align-items:center; gap:10px; padding:12px 14px 10px; cursor:grab; font-family:Bahnschrift,"Segoe UI",sans-serif;
+                font-size:11.5px; letter-spacing:.3em; color:var(--tx2); }
+  .jan.arrastando header { cursor:grabbing; }
+  .jan header .ic { color:var(--cor); font-size:14px; transition:color .6s; }
+  .jan header button { margin-left:auto; background:none; border:1px solid var(--linha); color:var(--tx3); border-radius:7px;
+                       width:24px; height:22px; cursor:pointer; line-height:1; }
+  .jan header button:hover { color:var(--tx); }
+  .jan .corpo { padding:2px 14px 14px; font-size:13px; }
+  .lin { display:grid; grid-template-columns:92px 1fr; gap:6px 12px; }
+  .lin .r { color:var(--tx3); font-size:10.5px; letter-spacing:.14em; padding-top:2px; }
+  .lin .v { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-variant-numeric:tabular-nums; }
+  .med { display:grid; grid-template-columns:44px 1fr 44px; align-items:center; gap:10px; margin:8px 0; }
+  .med .rot { font-size:11px; letter-spacing:.16em; color:var(--tx2); }
+  .med .trilho { height:5px; border-radius:3px; background:rgba(255,255,255,.07); overflow:hidden; }
+  .med .enche { display:block; height:100%; width:0; border-radius:3px; transition:width .9s cubic-bezier(.2,.8,.2,1), background .6s; }
+  .med .num { text-align:right; font-variant-numeric:tabular-nums; }
+  .med .leg { grid-column:2 / 4; margin-top:-5px; font-size:11px; color:var(--tx3); }
+  .botoes { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .botoes button { padding:10px 8px; border-radius:10px; border:1px solid var(--linha); background:rgba(255,255,255,.035); cursor:pointer;
+                   font-size:11.5px; letter-spacing:.16em; transition:background .2s, border-color .2s; }
+  .botoes button:hover { background:rgba(61,139,255,.14); border-color:rgba(120,200,255,.4); }
+  ul.lembretes { list-style:none; display:grid; gap:8px; max-height:240px; overflow:auto; }
+  ul.lembretes li { display:flex; gap:12px; } ul.lembretes b { color:var(--ouro); font-weight:400; min-width:84px; font-variant-numeric:tabular-nums; }
+  ul.lembretes .apagado { color:var(--tx3); }
+  #doca { position:fixed; z-index:6; left:50%; top:46px; transform:translateX(-50%); display:flex; gap:8px; }
+  #doca button { padding:6px 14px; border-radius:20px; border:1px solid var(--linha); background:rgba(8,16,26,.85); cursor:pointer;
+                 font-size:11px; letter-spacing:.2em; color:var(--tx2); }
+  #doca button:hover { color:var(--tx); }
+
+  @media (max-width: 1100px) {
+    #app { grid-template-columns:minmax(0, 1fr); }
+    #lateral { position:fixed; inset:0 auto 0 0; width:min(340px, 88vw); z-index:4; transform:translateX(-102%); transition:transform .25s; }
+    body.gaveta #lateral { transform:none; box-shadow:0 0 60px rgba(0,0,0,.8); }
+    #menu { display:block; }
+    #acoes { grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); }
+  }
+  @media (max-height: 760px) { .acao { padding:9px 12px; } .acao .ic { width:28px; height:28px; font-size:16px; } }
+  @media (prefers-reduced-motion: reduce) { * { transition:none !important; animation:none !important; } }
+</style>
+</head>
+<body data-estado="repouso">
+<canvas id="esfera" aria-hidden="true"></canvas>
+<div id="halo"></div>
+
+<div id="app">
+  <aside id="lateral" aria-label="Conversa">
+    <h2><i class="ic">&#xE8BD;</i>CHAT</h2>
+    <button class="nova" id="nova"><i class="ic">&#xE710;</i>Nova conversa</button>
+    <div class="sec">Histórico</div>
+    <div id="historico"><div class="vazio">Nenhuma conversa anterior.</div></div>
+    <div class="sec">Conversa atual</div>
+    <div id="conversa" aria-live="polite"></div>
+  </aside>
+
+  <main id="principal">
+    <div id="status">
+      <button id="menu" aria-label="Abrir a conversa"><i class="ic">&#xE700;</i></button>
+      <span class="on"><i></i>SISTEMAS ONLINE</span>
+      <span id="cerebro">IA: —</span>
+      <span class="dir"><button id="gestos" class="mini" aria-pressed="false" title="Liga/desliga os gestos com a mão">&#x270B; GESTOS</button>
+        <span>CPU <b id="cpu">—</b></span><span>GPU <b id="gpu">—</b></span><b id="hora">--:--</b>
+        <button id="fechar" class="mini" aria-label="Fechar">&#x2715;</button></span>
+    </div>
+
+    <section id="palco">
+      <div id="lugar"></div>
+      <div id="nome">J.A.R.V.I.S.<small id="rotulo">EM REPOUSO</small></div>
+      <p id="resposta" aria-live="polite"></p>
+    </section>
+
+    <nav id="acoes" aria-label="Ações rápidas"></nav>
+
+    <div id="entrada">
+      <div id="modo" role="status"><span id="modo-nome"></span><button id="modo-x" aria-label="Sair do modo">&#x2715;</button></div>
+      <div class="barra">
+        <span id="indicador" role="status"><i></i><span id="ind-tx">PRONTO</span></span>
+        <input id="texto" type="text" autocomplete="off" placeholder="Fale com o JARVIS ou digite aqui..." aria-label="Mensagem para o Jarvis">
+        <button class="bt" id="mic" aria-pressed="false" aria-label="Falar"><i class="ic">&#xE720;</i></button>
+        <button class="bt" id="enviar" aria-label="Enviar"><i class="ic">&#xE724;</i></button>
+      </div>
+    </div>
+  </main>
+</div>
+
+<section class="jan" id="j-sistema" style="left:calc(var(--lat) + 2.5vw); top:11%"><header><i class="ic">&#xE9D9;</i>SISTEMA<button title="Minimizar">–</button></header>
+  <div class="corpo"><div id="barras"></div><div class="lin" id="sis-linhas" style="margin-top:10px"></div></div></section>
+<section class="jan" id="j-hardware" style="left:calc(var(--lat) + 2.5vw); top:52%"><header><i class="ic">&#xE7F4;</i>HARDWARE<button title="Minimizar">–</button></header>
+  <div class="corpo"><div class="lin" id="ficha"><div class="r">LENDO…</div><div></div></div></div></section>
+<section class="jan" id="j-acoes" style="right:2.5vw; top:11%"><header><i class="ic">&#xE945;</i>AÇÕES<button title="Minimizar">–</button></header>
+  <div class="corpo"><div class="botoes">
+    <button data-cmd="voz">FALAR</button><button data-cmd="diagnostico">DIAGNÓSTICO</button>
+    <button data-cmd="clima">CLIMA</button><button data-cmd="noticias">NOTÍCIAS</button>
+    <button data-cmd="lembretes">LEMBRETES</button><button data-cmd="ajustes">AJUSTES</button>
+  </div></div></section>
+<section class="jan" id="j-lembretes" style="right:2.5vw; top:48%"><header><i class="ic">&#xE823;</i>LEMBRETES<button title="Minimizar">–</button></header>
+  <div class="corpo"><ul class="lembretes" id="lembretes"><li class="apagado">Lendo…</li></ul></div></section>
+<div id="doca"></div>
+
+<details id="teste" open>
+  <summary>PROTÓTIPO · TESTE</summary>
+  <div class="linha" id="estados"></div>
+  <div class="linha"><button id="red" aria-pressed="false">Movimento reduzido</button><button id="bora">"Bora trabalhar?"</button></div>
+  <div class="info" id="info"></div>
+</details>
+
+<script src="esfera.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const lugar = $("lugar");
+const esfera = new Esfera($("esfera"), { lugar: () => {
+  const r = lugar.getBoundingClientRect();
+  return { x: r.left + r.width / 2, y: r.top + r.height / 2, r: r.width * .4 };
+} });
+function halo() {
+  const r = lugar.getBoundingClientRect(), s = r.width * 1.25;
+  Object.assign($("halo").style, { left: `${r.left + r.width / 2 - s / 2}px`, top: `${r.top + r.height / 2 - s / 2}px`, width: `${s}px`, height: `${s}px` });
+}
+addEventListener("resize", halo); halo();
+
+// ---------- estado ----------
+const ROTULOS = { repouso: ["EM REPOUSO", "PRONTO"], ouvindo: ["OUVINDO", "OUVINDO"], pensando: ["PROCESSANDO", "PENSANDO"],
+                  falando: ["RESPONDENDO", "FALANDO"], erro: ["FALHA", "ERRO"] };
+let estadoAtual = "repouso";
+function estado(e) {
+  if (!ROTULOS[e]) return;
+  esfera.estado(e);
+  if (e === "erro") {  // pulso curto: a tela volta sozinha ao estado de antes
+    mostrar("erro"); setTimeout(() => mostrar(estadoAtual), 1200); return;
+  }
+  estadoAtual = e; mostrar(e);
+  $("mic").setAttribute("aria-pressed", e === "ouvindo");
+  document.querySelectorAll("#estados button").forEach(b => b.setAttribute("aria-pressed", b.dataset.e === e));
+}
+function mostrar(e) {
+  document.body.dataset.estado = e;
+  $("rotulo").textContent = ROTULOS[e][0]; $("ind-tx").textContent = ROTULOS[e][1];
+}
+
+// ---------- ações rápidas ----------
+// [id, rótulo, ícone, instrução inicial (o que o modo pede) ou null = ainda sem ferramenta no Jarvis]
+const ACOES = [
+  ["imagem", "Criar imagem", "", null],
+  ["video", "Gerar vídeo", "", null],
+  ["pesquisar", "Pesquisar", "", "O que devo pesquisar na internet?"],
+  ["analisar", "Analisar", "", "O que devo analisar? Posso olhar a sua tela."],
+  ["escrever", "Escrever", "", "O que devo escrever, e para quem?"],
+  ["resumir", "Resumir", "", "Cole o texto ou diga qual arquivo devo resumir."],
+  ["traduzir", "Traduzir", "", "O que devo traduzir, e para qual idioma?"],
+  ["programar", "Programar", "", "Descreva o código: linguagem, o que ele faz e onde vai rodar."],
+  ["aprender", "Aprender", "", "O que você quer aprender? Explico passo a passo."],
+  ["ideias", "Ideias", "", "Sobre o que você quer ideias?"],
+];
+let modo = null;
+$("acoes").innerHTML = ACOES.map(([id, nome, ic, inst]) =>
+  `<button class="acao" data-id="${id}" ${inst ? 'aria-pressed="false"' : 'aria-disabled="true" title="Ainda não disponível no Jarvis"'}>` +
+  `<i class="ic">${ic}</i>${nome}${inst ? "" : '<span class="breve">EM BREVE</span>'}</button>`).join("");
+$("acoes").addEventListener("click", ev => {
+  const b = ev.target.closest(".acao"); if (!b || b.getAttribute("aria-disabled") === "true") return;
+  escolherModo(modo === b.dataset.id ? null : b.dataset.id);
+});
+function escolherModo(id) {
+  modo = id;
+  const a = ACOES.find(x => x[0] === id);
+  document.querySelectorAll(".acao[aria-pressed]").forEach(b => b.setAttribute("aria-pressed", b.dataset.id === id));
+  $("modo").classList.toggle("on", !!a);
+  $("modo-nome").textContent = a ? `MODO: ${a[1].toUpperCase()}` : "";
+  $("texto").placeholder = a ? a[3] : "Fale com o JARVIS ou digite aqui...";
+  $("texto").focus();
+}
+$("modo-x").onclick = () => escolherModo(null);
+
+// ---------- conversa ----------
+function mensagem(quem, txt) {
+  const m = document.createElement("div");
+  m.className = `msg ${quem}`;
+  if (quem === "jv") { const b = document.createElement("b"); b.textContent = "JARVIS"; m.appendChild(b); }
+  m.appendChild(document.createTextNode(txt));
+  $("conversa").appendChild(m); $("conversa").scrollTop = 1e9;
+  return m;
+}
+let digitando = 0;
+async function responder(txt) {  // a resposta aparece sob a esfera e na conversa
+  const id = ++digitando, el = $("resposta");
+  el.textContent = "";
+  for (let i = 1; i <= txt.length; i++) {
+    if (id !== digitando) return;
+    el.textContent = txt.slice(0, i);
+    await new Promise(r => setTimeout(r, 18));
+  }
+}
+const ponte = () => window.pywebview && pywebview.api;
+let simulacao = null;
+function enviar() {
+  const txt = $("texto").value.trim(); if (!txt) return;
+  $("texto").value = "";
+  mensagem("eu", modo ? `[${ACOES.find(a => a[0] === modo)[1]}] ${txt}` : txt);
+  if (ponte()) { resp = null; estado("pensando"); pywebview.api.enviar(txt, modo); return; }
+  simular("Protótipo: aqui entra a resposta real do Jarvis, ligada na Fase B.");
+}
+function simular(resposta) {  // só no navegador: pensando -> falando -> repouso, com a voz simulada
+  clearTimeout(simulacao);
+  estado("pensando");
+  simulacao = setTimeout(() => {
+    estado("falando"); mensagem("jv", resposta); responder(resposta);
+    simulacao = setTimeout(() => estado("repouso"), 900 + resposta.length * 30);
+  }, 1300);
+}
+function parar() {  // Esc: para de ouvir/falar
+  clearTimeout(simulacao); digitando++;
+  if (ponte()) pywebview.api.parar();
+  estado("repouso");
+}
+$("enviar").onclick = enviar;
+$("texto").addEventListener("keydown", e => { if (e.key === "Enter") enviar(); });
+addEventListener("keydown", e => {
+  if (e.key !== "Escape") return;
+  if (document.body.classList.contains("gaveta")) document.body.classList.remove("gaveta");
+  else if (estadoAtual === "repouso" && ponte()) pywebview.api.fechar();  // já parado: Esc (ou mão aberta) fecha
+  else parar();
+});
+$("fechar").onclick = () => ponte() ? pywebview.api.fechar() : window.close();
+$("gestos").onclick = async () => { if (ponte()) { const r = await pywebview.api.comando("gestos"); if (r) $("rotulo").textContent = r; } };
+$("mic").onclick = () => {
+  if (estadoAtual === "ouvindo" || estadoAtual === "falando") return parar();
+  if (ponte()) pywebview.api.ouvir();
+  estado("ouvindo");
+};
+$("nova").onclick = () => {
+  const msgs = $("conversa").querySelectorAll(".msg");
+  if (msgs.length) {
+    const h = $("historico"); h.querySelector(".vazio")?.remove();
+    const b = document.createElement("button"); b.textContent = msgs[0].textContent; h.prepend(b);
+  }
+  $("conversa").innerHTML = ""; $("resposta").textContent = ""; escolherModo(null); parar();
+};
+$("menu").onclick = () => document.body.classList.toggle("gaveta");
+
+// ---------- painéis: arrastar, focar, minimizar (Pointer Events: os gestos da mão também arrastam) ----------
+let camada = 10;
+function focar(j) { document.querySelectorAll(".jan.foco").forEach(x => x.classList.remove("foco")); j.classList.add("foco"); j.style.zIndex = ++camada; }
+function minimizar(j) {
+  j.classList.add("min");
+  const b = document.createElement("button");
+  b.textContent = [...j.querySelector("header").childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join("").trim();
+  b.onclick = () => { j.classList.remove("min"); b.remove(); focar(j); };
+  $("doca").appendChild(b);
+}
+document.querySelectorAll(".jan").forEach(j => {
+  const cab = j.querySelector("header");
+  j.addEventListener("pointerdown", () => focar(j));
+  cab.querySelector("button").addEventListener("click", e => { e.stopPropagation(); minimizar(j); });
+  cab.addEventListener("pointerdown", e => {
+    if (e.target.closest("button")) return;
+    const r = j.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top;
+    Object.assign(j.style, { left: `${r.left}px`, top: `${r.top}px`, right: "auto" });  // passa a valer em pixels
+    j.classList.add("arrastando");
+    cab.setPointerCapture(e.pointerId);
+    const mover = ev => {
+      j.style.left = `${Math.max(0, Math.min(innerWidth - r.width, ev.clientX - dx))}px`;
+      j.style.top = `${Math.max(0, Math.min(innerHeight - 40, ev.clientY - dy))}px`;
+    };
+    const soltar = () => { j.classList.remove("arrastando"); cab.removeEventListener("pointermove", mover); };
+    cab.addEventListener("pointermove", mover);
+    cab.addEventListener("pointerup", soltar, { once: true });
+    cab.addEventListener("pointercancel", soltar, { once: true });
+  });
+});
+if (innerWidth < 1500) document.querySelectorAll(".jan").forEach(minimizar);  // tela estreita: ficam na doca, a esfera não some
+document.querySelectorAll("[data-cmd]").forEach(b => b.addEventListener("click", async () => {
+  if (!ponte()) return;
+  const r = await pywebview.api.comando(b.dataset.cmd);
+  $("rotulo").textContent = r || b.textContent;
+}));
+const CORES = { ok: "var(--ciano)", meio: "var(--ouro)", alto: "var(--erro)", off: "var(--tx3)" };
+function barra(nome) {
+  const el = document.createElement("div"); el.className = "med";
+  el.innerHTML = `<span class="rot">${nome}</span><span class="trilho"><span class="enche"></span></span><span class="num">--</span><span class="leg">&nbsp;</span>`;
+  $("barras").appendChild(el);
+  return { enche: el.querySelector(".enche"), num: el.querySelector(".num"), leg: el.querySelector(".leg") };
+}
+const B = { cpu: barra("CPU"), gpu: barra("GPU"), ram: barra("RAM") };
+const corPor = (v, a, b) => v == null ? CORES.off : v >= b ? CORES.alto : v >= a ? CORES.meio : CORES.ok;
+const taxa = b => b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB/s` : `${Math.round(b / 1024)} KB/s`;
+function pinta(m, pct, cor, leg) {
+  m.enche.style.width = `${pct == null ? 0 : Math.max(0, Math.min(100, pct))}%`;
+  m.enche.style.background = cor;
+  m.num.textContent = pct == null ? "OFF" : `${Math.round(pct)}%`;
+  m.leg.textContent = leg || " ";
+}
+function linhas(el, L) {  // [rótulo, valor]; textContent: dados de fora não viram HTML
+  el.replaceChildren(...L.filter(([, v]) => v).flatMap(([r, v]) => {
+    const a = document.createElement("div"), b = document.createElement("div");
+    a.className = "r"; a.textContent = r; b.className = "v"; b.textContent = v; return [a, b]; }));
+}
+function paineis(d) {
+  const g = d.gpu, ghz = m => m ? `${(m / 1000).toFixed(2)} GHz` : "";
+  pinta(B.cpu, d.cpu, corPor(Math.max(d.cpu || 0, d.cpu_temp || 0), 70, 90),
+        [ghz(d.mhz), d.cpu_temp != null ? `${Math.round(d.cpu_temp)}°C` : "", d.cpu_watts ? `${Math.round(d.cpu_watts)} W` : ""].filter(Boolean).join(" · "));
+  if (g) pinta(B.gpu, g.uso, corPor(Math.max(g.uso, g.temp), 75, 87),
+               [`${Math.round(g.mhz || 0)} MHz`, `${Math.round(g.temp)}°C`, g.watts ? `${Math.round(g.watts)} W` : "", `${(g.vram || 0).toFixed(1)}/${Math.round(g.vram_total || 0)} GB`].filter(Boolean).join(" · "));
+  else pinta(B.gpu, null, CORES.off, "NVIDIA desligada");
+  pinta(B.ram, d.ram_pct, corPor(d.ram_pct, 80, 92), `${(d.ram || 0).toFixed(1)} / ${(d.ram_total || 0).toFixed(1)} GB` + (d.ram_mhz ? ` · ${d.ram_mhz} MT/s` : ""));
+  linhas($("sis-linhas"), [["DISCO", `L ${taxa(d.disco_l || 0)}   E ${taxa(d.disco_e || 0)}`], ["REDE", `↓ ${taxa(d.rede_d || 0)}   ↑ ${taxa(d.rede_u || 0)}`],
+    ["BATERIA", d.bateria ? `${Math.round(d.bateria[0])}%${d.bateria[1] ? " · carregando" : ""}` : ""]]);
+}
+async function lembretes() {
+  const L = await pywebview.api.lembretes();
+  $("lembretes").replaceChildren(...(L.length ? L : [["", "Nenhum lembrete."]]).slice(0, 8).map(([q, t]) => {
+    const li = document.createElement("li"), b = document.createElement("b"), s = document.createElement("span");
+    b.textContent = q; s.textContent = t; if (!q) li.className = "apagado"; li.append(b, s); return li; }));
+}
+async function carregarPaineis() {  // ficha uma vez; lembretes a cada minuto
+  const f = await pywebview.api.ficha();
+  if (f && !f.erro) {
+    const c = f.cpu, t = c.tipos, m = f.memoria, nv = f.gpus.find(x => x.ligada !== undefined) || f.gpus[0];
+    linhas($("ficha"), [["PROCESSADOR", c.nome], ["NÚCLEOS", t ? `${t.p[0]} P + ${t.e[0]} E · ${c.threads} threads` : `${c.nucleos} · ${c.threads} threads`],
+      ["MEMÓRIA", `${Math.round(m.total_gb)} GB ${m.tipo || ""} · ${m.mhz || "?"} MT/s`],
+      ["VÍDEO", nv ? nv.nome + (nv.ligada === false ? " (desligada)" : "") : ""], ["PLACA-MÃE", `${f.placa.fabricante || ""} ${f.placa.modelo || ""}`]]);
+  }
+  lembretes(); setInterval(lembretes, 60000);
+}
+addEventListener("pywebviewready", carregarPaineis);
+
+// ---------- dados do Jarvis ----------
+// frases chegam assim que são geradas; as que vêm em seguida (menos de 8 s) são a mesma resposta
+let resp = null, textoResp = "", ultimaFala = 0, ultimoVoce = null;  // null: o 1º pacote só marca o pedido antigo
+function falaDoJarvis(f) {
+  if (!resp || Date.now() - ultimaFala > 8000) { resp = mensagem("jv", ""); textoResp = ""; }
+  textoResp += (textoResp ? " " : "") + f;
+  resp.lastChild.textContent = textoResp; ultimaFala = Date.now();
+  digitando++; $("resposta").textContent = textoResp; $("conversa").scrollTop = 1e9;
+}
+const painelTeste = $("teste");
+addEventListener("pywebviewready", () => painelTeste.remove());  // no Jarvis de verdade o painel de teste some
+const ESTADO_HUD = { pronto: "repouso", ouvindo: "ouvindo", pensando: "pensando", falando: "falando", carregando: "pensando" };
+function atualizar(p) {
+  if (p.estado) {
+    esfera.pausar(p.estado === "jogo");  // no modo jogo a esfera para: o jogo fica com a placa de vídeo
+    if (ESTADO_HUD[p.estado] && ESTADO_HUD[p.estado] !== estadoAtual) estado(ESTADO_HUD[p.estado]);
+  }
+  if (p.cerebro) $("cerebro").textContent = p.cerebro;
+  if (p.nivel != null) esfera.nivel(p.nivel);
+  if (p.voce && p.voce[0] !== ultimoVoce) { if (ultimoVoce !== null) { mensagem("eu", p.voce[1]); resp = null; } ultimoVoce = p.voce[0]; }
+  else if (ultimoVoce === null) ultimoVoce = 0;
+  for (const f of p.falas || []) falaDoJarvis(f);
+  if ("gestos" in p) {
+    const g = p.gestos, b = $("gestos");
+    b.setAttribute("aria-pressed", !!(g && g.ligado));
+    b.classList.toggle("pinca", !!(g && g.pinca)); b.classList.toggle("erro", !!(g && g.erro));
+    b.title = g && g.erro ? `Gestos: ${g.erro}` : g && g.ligado ? `Gestos: ${g.modo}` : "Liga/desliga os gestos com a mão";
+  }
+  if (p.erro) estado("erro");
+  const d = p.d || {};
+  if (p.d) paineis(d);
+  if (d.cpu != null) $("cpu").textContent = `${Math.round(d.cpu)}%`;
+  if (d.gpu && d.gpu.uso != null) $("gpu").textContent = `${Math.round(d.gpu.uso)}%`;
+}
+setInterval(() => { $("hora").textContent = new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }); }, 1000);
+
+// ---------- painel de teste ----------
+$("estados").innerHTML = Object.keys(ROTULOS).map(e => `<button data-e="${e}">${e[0].toUpperCase() + e.slice(1)}</button>`).join("");
+$("estados").addEventListener("click", ev => { const b = ev.target.closest("button"); if (b) estado(b.dataset.e); });
+$("red").onclick = () => { const v = $("red").getAttribute("aria-pressed") !== "true"; $("red").setAttribute("aria-pressed", v); esfera.reduzido(v); };
+// briefing simulado: na Fase B vem dos sensores e de biblioteca/estado-atual.md; aqui nenhum número é inventado
+$("bora").onclick = () => { mensagem("eu", "Ei Jarvis, bora trabalhar?");
+  simular("Às suas ordens, Senhor. Protótipo: o briefing real (sistemas, etapa do projeto e próximo passo) entra na Fase B."); };
+let fala = 0;  // voz simulada: sem o Python, ouvindo/falando ganham um nível que oscila como fala
+setInterval(() => {
+  fala += .25;
+  if (!ponte() && painelTeste.isConnected) esfera.nivel(["ouvindo", "falando"].includes(estadoAtual) ? Math.max(0, Math.sin(fala * 2.3) * Math.sin(fala * .9) + Math.random() * .35) : 0);
+  if (painelTeste.isConnected) $("info").textContent = `${esfera.modo.toUpperCase()} · ${esfera.fps} fps · ${esfera.n} partículas`;
+}, 80);
+estado("repouso");
+</script>
+</body>
+</html>

@@ -48,6 +48,7 @@ sentence by sentence while he is still thinking. You can interrupt him at any ti
 | 💬 | **Messages** | *"Lê minhas notificações"* → read my notifications · send WhatsApp messages |
 | 📝 | **Notes** | *"Anota na lista de mercado: leite"* → add milk to the shopping list |
 | 📊 | **PC health** | *"Como está o PC?"* → CPU, RAM, temperatures, on-screen HUD and in-game FPS |
+| 🔮 | **Sphere interface** | *"Ativa o Holodesk"* (open the Holodesk): text chat, PC panels and a particle sphere that reacts to the voice; *"apresente-se"* plays the intro show |
 | ⚡ | **Power** | Shut down / restart / sleep / hibernate the PC (always asks for confirmation) |
 | 🔁 | **Routines** | Create a "study mode" that opens your apps and music with one command |
 | ☀️ | **Good morning** | On the first chat of the day: reminders, weather and news |

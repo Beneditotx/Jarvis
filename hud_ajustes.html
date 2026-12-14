@@ -3,62 +3,101 @@
 <head>
 <meta charset="utf-8">
 <style>
+  /* mesmo visual da interface nova: vidro escuro, gradiente azul-ciano-verde, Bahnschrift nos títulos.
+     A janela não tem moldura do Windows: a barra de cima é nossa (arrasta, minimiza, maximiza, fecha). */
+  :root { --fundo:#03070d; --tx:#e8f4ff; --tx2:#8ea6b8; --tx3:#5d7385; --linha:rgba(120,190,255,.14);
+          --vidro:rgba(12,24,38,.62); --azul:#3d8bff; --ciano:#22d3ee; --verde:#3cf7a8; --ouro:#ffd76a; --erro:#ff5a4a; }
   * { box-sizing:border-box; margin:0; padding:0; }
-  html, body { background:#070f16; color:#e1f5ff; font:14px "Segoe UI",sans-serif; height:100%; overflow:hidden; user-select:none; }
-  body { display:flex; }
-  nav { width:170px; background:#050b10; border-right:1px solid #10242f; padding:18px 10px; display:flex; flex-direction:column; gap:4px; }
-  nav h1 { font:600 15px Bahnschrift,sans-serif; letter-spacing:3px; color:#00d8ff; margin:0 8px 16px; }
-  nav button { all:unset; padding:9px 12px; border-radius:8px; color:#9fbac6; cursor:pointer; display:flex; gap:10px; align-items:center; }
-  nav button i { font:normal 15px "Segoe MDL2 Assets","Segoe Fluent Icons"; }
-  nav button:hover { background:#0c1c26; color:#e1f5ff; }
-  nav button.ativo { background:#0d2a38; color:#00d8ff; }
+  html, body { color:var(--tx); font:14px "Segoe UI Variable Text","Segoe UI",sans-serif; height:100%; overflow:hidden; user-select:none;
+               background:radial-gradient(ellipse 70% 60% at 85% 0%, rgba(61,139,255,.10), transparent 60%),
+                          radial-gradient(ellipse 60% 50% at 0% 100%, rgba(60,247,168,.06), transparent 60%), var(--fundo); }
+  body { display:flex; flex-direction:column; border:1px solid var(--linha); }
+  :focus-visible { outline:2px solid var(--ciano); outline-offset:2px; }
+  ::-webkit-scrollbar { width:10px; } ::-webkit-scrollbar-thumb { background:rgba(120,190,255,.16); border-radius:5px; border:3px solid transparent; background-clip:padding-box; }
+
+  #barra { height:40px; flex:none; display:flex; align-items:center; gap:10px; padding-left:14px; position:relative;
+           border-bottom:1px solid var(--linha); background:rgba(4,10,18,.7); }
+  #barra::after { content:""; position:absolute; left:0; right:0; bottom:-1px; height:1px; opacity:.55;
+                  background:linear-gradient(90deg, var(--azul), var(--ciano), var(--verde), transparent 70%); }
+  #barra img { width:18px; height:18px; }
+  #barra .titulo { flex:1; font:600 12px Bahnschrift,"Segoe UI",sans-serif; letter-spacing:.32em; color:var(--tx2); }
+  #barra .titulo b { color:var(--tx); font-weight:600; }
+  #barra button { all:unset; width:46px; height:40px; display:grid; place-items:center; cursor:pointer; color:var(--tx2);
+                  font:10px "Segoe Fluent Icons","Segoe MDL2 Assets"; transition:background .15s, color .15s; }
+  #barra button:hover { background:rgba(120,190,255,.10); color:var(--tx); }
+  #barra button.x:hover { background:#c42b1c; color:#fff; }
+  #corpo { flex:1; display:flex; min-height:0; }
+
+  nav { width:190px; flex:none; padding:16px 10px; display:flex; flex-direction:column; gap:3px; overflow-y:auto;
+        background:rgba(6,13,22,.55); border-right:1px solid var(--linha); }
+  nav h1 { font:600 11px Bahnschrift,sans-serif; letter-spacing:.32em; color:var(--tx3); margin:0 10px 12px; }
+  nav button { all:unset; position:relative; padding:9px 12px; border-radius:10px; color:var(--tx2); cursor:pointer;
+               display:flex; gap:11px; align-items:center; transition:background .15s, color .15s; }
+  nav button i { font:normal 15px "Segoe Fluent Icons","Segoe MDL2 Assets"; }
+  nav button:hover { background:rgba(120,190,255,.07); color:var(--tx); }
+  nav button.ativo { background:linear-gradient(90deg, rgba(61,139,255,.18), rgba(34,211,238,.06)); color:var(--tx); }
+  nav button.ativo::before { content:""; position:absolute; left:0; top:9px; bottom:9px; width:3px; border-radius:2px;
+                             background:linear-gradient(var(--azul), var(--ciano), var(--verde)); }
+  nav button.ativo i { color:var(--ciano); }
   main { flex:1; display:flex; flex-direction:column; min-width:0; }
-  #conteudo { flex:1; overflow-y:auto; padding:22px 26px; }
-  h2 { font:600 18px Bahnschrift,sans-serif; letter-spacing:1px; margin-bottom:16px; }
-  .campo { background:#0a1720; border:1px solid #12293a; border-radius:10px; padding:12px 14px; margin-bottom:10px;
-           display:flex; align-items:center; gap:16px; }
+  #conteudo { flex:1; overflow-y:auto; padding:24px 28px; }
+  h2 { font:600 15px Bahnschrift,sans-serif; letter-spacing:.3em; text-transform:uppercase; margin-bottom:18px; }
+  h3 { font:600 12px Bahnschrift,sans-serif; letter-spacing:.24em; margin:24px 0 6px; color:var(--tx2); }
+  .campo { background:var(--vidro); border:1px solid var(--linha); border-radius:14px; padding:13px 16px; margin-bottom:10px;
+           display:flex; align-items:center; gap:16px; transition:border-color .2s; }
+  .campo:hover { border-color:rgba(120,190,255,.26); }
   .campo > div:first-child { flex:1; min-width:0; }
-  .rot { font-weight:600; } .dica { font-size:12px; color:#6f8c99; margin-top:2px; }
-  input[type=text], select, textarea { background:#050d14; color:#e1f5ff; border:1px solid #1b3a4d; border-radius:6px; padding:6px 8px;
-           font:13px "Segoe UI",sans-serif; width:230px; outline:none; }
-  input[type=text]:focus, select:focus, textarea:focus { border-color:#00d8ff; }
+  .rot { font-weight:600; } .dica { font-size:12px; color:var(--tx3); margin-top:3px; line-height:1.45; }
+  input[type=text], select, textarea { background:rgba(2,6,12,.75); color:var(--tx); border:1px solid rgba(120,190,255,.18); border-radius:9px;
+           padding:7px 10px; font:13px "Segoe UI",sans-serif; width:240px; outline:none; transition:border-color .2s, box-shadow .2s; }
+  input[type=text]:focus, select:focus, textarea:focus { border-color:var(--ciano); box-shadow:0 0 0 3px rgba(34,211,238,.12); }
+  select option { background:#08121d; }
   textarea { height:110px; resize:none; }
   .faixa { display:flex; align-items:center; gap:10px; }
-  input[type=range] { width:170px; accent-color:#00d8ff; }
-  .faixa span { width:38px; text-align:right; font-variant-numeric:tabular-nums; color:#a0f0ff; }
-  .chave { position:relative; width:42px; height:22px; flex:none; }
+  input[type=range] { width:170px; accent-color:var(--ciano); }
+  .faixa span { width:40px; text-align:right; font-variant-numeric:tabular-nums; color:var(--ciano); }
+  .chave { position:relative; width:44px; height:24px; flex:none; }
   .chave input { opacity:0; width:100%; height:100%; position:absolute; cursor:pointer; z-index:1; }
-  .chave b { position:absolute; inset:0; border-radius:11px; background:#1b3a4d; transition:.2s; }
-  .chave b::after { content:""; position:absolute; left:3px; top:3px; width:16px; height:16px; border-radius:50%; background:#cfe; transition:.2s; }
-  .chave input:checked + b { background:#00a8cc; } .chave input:checked + b::after { left:23px; }
-  footer { border-top:1px solid #10242f; padding:12px 26px; display:flex; gap:10px; align-items:center; }
-  footer #msg { flex:1; color:#6f8c99; font-size:12.5px; }
-  footer button { all:unset; padding:8px 16px; border-radius:8px; cursor:pointer; font-weight:600; }
-  #salvar { background:#0d2a38; color:#00d8ff; } #salvar:hover { background:#123a4d; }
-  #reiniciar { background:#00a8cc; color:#021; } #reiniciar:hover { background:#00c4ee; }
+  .chave b { position:absolute; inset:0; border-radius:12px; background:rgba(120,190,255,.14); border:1px solid rgba(120,190,255,.2); transition:.2s; }
+  .chave b::after { content:""; position:absolute; left:3px; top:3px; width:16px; height:16px; border-radius:50%; background:var(--tx2); transition:.2s; }
+  .chave input:checked + b { background:linear-gradient(90deg, var(--azul), var(--ciano)); border-color:transparent; box-shadow:0 0 12px rgba(34,211,238,.3); }
+  .chave input:checked + b::after { left:23px; background:#fff; }
+  .chave input:focus-visible + b { outline:2px solid var(--ciano); outline-offset:2px; }
+  footer { border-top:1px solid var(--linha); padding:12px 28px; display:flex; gap:10px; align-items:center; background:rgba(4,10,18,.6); }
+  footer #msg { flex:1; color:var(--tx3); font-size:12.5px; }
+  footer button, .botao { all:unset; padding:8px 16px; border-radius:10px; cursor:pointer; font-weight:600; transition:filter .15s, background .15s; }
+  #salvar, .botao { background:rgba(120,190,255,.08); border:1px solid rgba(120,190,255,.22); color:var(--tx); }
+  #salvar:hover, .botao:hover { background:rgba(120,190,255,.16); }
+  #reiniciar, .botao.forte { background:linear-gradient(90deg, var(--azul), var(--ciano)); color:#02101a; border:0; }
+  #reiniciar:hover, .botao.forte:hover { filter:brightness(1.12); }
+  footer button:focus-visible, .botao:focus-visible { outline:2px solid var(--ciano); outline-offset:2px; }
   .campo.largo { flex-direction:column; align-items:stretch; }
-  .marcas { display:grid; grid-template-columns:repeat(auto-fill, minmax(190px, 1fr)); gap:6px; margin-top:4px; }
-  .marca { display:flex; gap:8px; align-items:center; padding:6px 9px; border-radius:7px; background:#050d14;
-           border:1px solid #12293a; cursor:pointer; font-size:12.5px; }
-  .marca:hover { border-color:#1f4a60; } .marca input { accent-color:#00d8ff; }
-  .marca:has(input:checked) { border-color:#00a8cc; background:#0a2230; color:#bff4ff; }
-  .botao { all:unset; padding:8px 14px; border-radius:8px; cursor:pointer; font-weight:600; background:#0d2a38; color:#00d8ff; }
-  .botao:hover { background:#123a4d; } .botao.forte { background:#00a8cc; color:#021; } .botao.forte:hover { background:#00c4ee; }
+  .marcas { display:grid; grid-template-columns:repeat(auto-fill, minmax(190px, 1fr)); gap:6px; margin-top:6px; }
+  .marca { display:flex; gap:8px; align-items:center; padding:7px 10px; border-radius:9px; background:rgba(2,6,12,.6);
+           border:1px solid rgba(120,190,255,.12); cursor:pointer; font-size:12.5px; }
+  .marca:hover { border-color:rgba(120,190,255,.3); } .marca input { accent-color:var(--ciano); }
+  .marca:has(input:checked) { border-color:rgba(34,211,238,.55); background:rgba(34,211,238,.08); color:var(--tx); }
   .botao[disabled] { opacity:.45; pointer-events:none; }
-  .arq { display:flex; align-items:center; gap:12px; background:#0a1720; border:1px solid #12293a; border-radius:10px;
+  .arq { display:flex; align-items:center; gap:12px; background:var(--vidro); border:1px solid var(--linha); border-radius:12px;
          padding:10px 14px; margin-bottom:8px; }
   .arq .nome { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:600; }
-  .arq select { width:110px; } .arq .st { width:230px; font-size:12px; color:#6f8c99; }
-  .arq .st.ok { color:#5fe0a0; cursor:pointer; } .arq .st.erro { color:#ff8a7a; }
+  .arq select { width:110px; } .arq .st { width:230px; font-size:12px; color:var(--tx3); }
+  .arq .st.ok { color:var(--verde); cursor:pointer; } .arq .st.erro { color:var(--erro); }
   .tabconv { width:100%; border-collapse:collapse; font-size:12.5px; margin-top:6px; }
-  .tabconv td { padding:8px 10px; border-bottom:1px solid #10242f; vertical-align:top; color:#a5c6d3; }
-  .tabconv td:first-child { color:#e1f5ff; font-weight:600; width:150px; }
-  .tabconv b { color:#00d8ff; font-weight:600; }
-  h3 { font:600 14px Bahnschrift,sans-serif; letter-spacing:1px; margin:22px 0 4px; color:#9fbac6; }
+  .tabconv td { padding:8px 10px; border-bottom:1px solid var(--linha); vertical-align:top; color:var(--tx2); }
+  .tabconv td:first-child { color:var(--tx); font-weight:600; width:150px; }
+  .tabconv b { color:var(--ciano); font-weight:600; }
 </style>
 </head>
 <body>
-<nav id="abas"><h1>JARVIS</h1></nav>
+<header id="barra" class="pywebview-drag-region" ondblclick="if (!event.target.closest('button')) janela('maximizar')">
+  <img src="jarvis.png" alt=""><span class="titulo"><b>JARVIS</b> · AJUSTES</span>
+  <button onclick="janela('minimizar')" title="Minimizar" aria-label="Minimizar">&#xE921;</button>
+  <button onclick="janela('maximizar')" title="Maximizar" aria-label="Maximizar" id="b-max">&#xE922;</button>
+  <button class="x" onclick="janela('fechar')" title="Fechar" aria-label="Fechar">&#xE8BB;</button>
+</header>
+<div id="corpo">
+<nav id="abas"><h1>CONFIGURAÇÕES</h1></nav>
 <main>
   <div id="conteudo"></div>
   <footer>
@@ -67,6 +106,7 @@
     <button id="reiniciar">Salvar e reiniciar</button>
   </footer>
 </main>
+</div>
 <script>
 // [chave, rótulo, dica, tipo, opções]; tipos: texto, faixa [min,max,passo], chave, lista [[valor,rótulo]...], linhas
 const ABAS = [
@@ -97,6 +137,7 @@ const ABAS = [
     ["segundos_de_conversa_aberta", "Conversa aberta (s)", "Tempo para continuar sem dizer \"hey Jarvis\" de novo.", "faixa", [0, 15, 1]],
     ["usar_gpu_na_fala", "Reconhecimento de voz", "Automático usa a placa de vídeo quando ela está ligada.", "lista", [["auto","Automático"],[false,"Sempre no processador"]]]]],
   ["HUD", "", [
+    ["interface_nova", "Interface nova (esfera de partículas)", "Usada pelo Holodesk, pelo Centro de Comando e pela apresentação. Desligado: volta para as telas antigas.", "chave"],
     ["hud_notch", "Pílula no topo da tela", "Minimizado, o Jarvis vira uma pílula no topo (desligado: some de vez).", "chave"],
     ["hud_escala", "Tamanho do HUD", "", "faixa", [1, 2.2, 0.1]],
     ["hud_pilula", "Tamanho da pílula", "1 = automático pelo monitor (resolução e tamanho da tela). Ajuste fino daqui.", "faixa", [0.6, 1.6, 0.05]],
@@ -108,10 +149,10 @@ const ABAS = [
     ["modo_jogo_tela_cheia", "Tela cheia conta como jogo", "", "chave"],
     ["overlay_fps", "Overlay de FPS no jogo", "", "chave"],
     ["jogos", "Lista de jogos", "Um executável por linha.", "linhas"]]],
-  ["Gestos", "", [
-    ["camera_gestos", "Câmera dos gestos", "\"Hey Jarvis, ativar gestos\" liga a câmera e o controle do mouse no PC todo; "desativar gestos" (ou GESTOS na roda) desliga, e o modo jogo também. A imagem fica só na memória, nada é gravado.", "lista", "cameras"]],
-    () => `<div class="campo"><div><div class="rot">Prévia</div><div class="dica">Câmeras deste PC: ${esc((listas.nomes_cameras || []).join(", ") || "nenhuma encontrada")}.
-      A ordem dos nomes pode não ser a dos números: confira pela foto. A câmera IR (Windows Hello) mostra imagem escura e cinza.</div></div>
+  ["Gestos", "&#xE7C9;", [
+    ["camera_gestos", "Câmera dos gestos", "\"Hey Jarvis, ativar gestos\" liga a câmera e o controle do mouse no PC todo; \"desativar gestos\" (ou GESTOS na roda) desliga, e o modo jogo também. A imagem fica só na memória, nada é gravado.", "lista", "cameras"]],
+    () => `<div class="campo"><div><div class="rot">Prévia</div><div class="dica">Confira pela foto antes de salvar. Use a câmera de verdade: a do NVIDIA Broadcast só manda imagem preta para o Jarvis,
+      e se o Broadcast usa a mesma câmera, os dois dividem a imagem.</div></div>
       <button class="botao" onclick="previa()">Ver foto</button></div><img id="previa" style="display:none;max-width:320px;border-radius:8px;margin-top:10px">
       <div class="dica" style="margin-top:14px">Mão = move o cursor como um touchpad, a partir de onde ele está · pinça (polegar no indicador) = clicar; segurar = arrastar ·
       mão aberta parada 1 s = Esc, só nas janelas do Jarvis (fecha o Holodesk) · punho = pausa, para reposicionar a mão.</div>`],
@@ -125,6 +166,11 @@ const ABAS = [
   ["Conversor", "", [], conversor] ];
 
 const api = () => window.pywebview && pywebview.api;
+async function janela(acao) {  // botões da barra de título (a janela não tem a moldura do Windows)
+  if (!api()) return;
+  const max = await pywebview.api.janela(acao);
+  document.getElementById("b-max").innerHTML = max ? "&#xE923;" : "&#xE922;";
+}
 let cfg = {}, listas = {};
 
 function campo([k, rot, dica, tipo, op]) {

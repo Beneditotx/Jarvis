@@ -45,6 +45,7 @@ frase a frase, enquanto ainda está pensando, e você pode interromper a qualque
 | 💬 | **Mensagens** | *"Lê minhas notificações"*, *"manda no WhatsApp pra mãe que vou chegar tarde"* |
 | 📝 | **Notas** | *"Anota na lista de mercado: leite"* |
 | 📊 | **Saúde do PC** | *"Como está o PC?"*, temperaturas, HUD na tela e FPS nos jogos |
+| 🔮 | **Interface de esfera** | *"Ativa o Holodesk"*: conversa por texto, painéis do PC e uma esfera de partículas que reage à voz; *"apresente-se"* abre a apresentação |
 | ⚡ | **Energia** | *"Desliga / reinicia / suspende / hiberna o PC"* (sempre pede confirmação) |
 | 🔁 | **Rotinas** | *"Cria a rotina estudo: abrir Notion e tocar lofi"*, depois *"modo estudo"* |
 | ☀️ | **Bom dia** | Na primeira conversa da manhã: lembretes, clima e notícias |

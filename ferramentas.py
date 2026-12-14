@@ -15,7 +15,7 @@ LEEM_DE_FORA = {"ler_tela", "ver_tela", "pesquisar_web", "noticias", "ler_notifi
 SENSIVEIS = {"digitar", "memorizar", "esquecer", "criar_rotina", "rotina", "fechar_app", "abrir_site", "abrir_arquivo",
              "abrir_app", "enviar_print_telegram", "escrever_nota", "apagar_nota", "converter_arquivo"}
 NAO_FECHAR = {"explorer", "svchost", "csrss", "winlogon", "wininit", "lsass", "services",
-              "dwm", "system", "smss", "ollama", "ollama app", "python", "pythonw", "cmd",
+              "dwm", "system", "smss", "ollama", "ollama app", "python", "pythonw", "jarvis", "cmd",
               "windowsterminal", "conhost", "registry"}
 APELIDOS = {"navegador": "chrome", "vscode": "visual studio code", "vs code": "visual studio code",
             "explorador de arquivos": "file explorer", "zap": "whatsapp", "word": "word"}
@@ -351,6 +351,38 @@ class Ferramentas:
     def modo_jogo(self):
         self.pedido_modo_jogo = True
         return "Modo jogo será ativado assim que você terminar de falar. Para voltar, o usuário diz hey Jarvis."
+
+    def briefing(self):
+        """"Bora trabalhar": só dados que existem aqui (sensores e biblioteca/estado-atual.md), nada inventado."""
+        partes = []
+        try:
+            d = self.sensores.leitura()
+            partes.append(f"processador em {d['cpu']:.0f}%, RAM {d['ram']:.1f} de {d['ram_total']:.0f} GB")
+            if (d.get("gpu") or {}).get("uso") is not None:
+                partes.append(f"placa de vídeo em {d['gpu']['uso']:.0f}%")
+            if d.get("cpu_temp") is not None:
+                partes.append(f"processador a {d['cpu_temp']:.0f} graus")
+            if d.get("bateria"):
+                partes.append(f"bateria {d['bateria'][0]:.0f}%" + (" na tomada" if d["bateria"][1] else ""))
+        except Exception:
+            partes.append("sem leitura dos sensores agora")
+        secoes, atual = {}, None
+        try:
+            for linha in (self.pasta / "biblioteca" / "estado-atual.md").read_text(encoding="utf-8").splitlines():
+                if linha.startswith("## "):
+                    atual = linha[3:].strip().lower()
+                elif atual and linha.startswith("- "):
+                    secoes.setdefault(atual, []).append(linha[2:].strip())
+        except OSError:
+            pass
+        curto = lambda itens: [re.split(r"(?<=[.:;])\s", x, maxsplit=1)[0][:160] for x in itens]  # 1ª frase basta
+        pronto = curto(next((v for k, v in secoes.items() if k.startswith("pronto")), []))
+        proximo = curto(next((v for k, v in secoes.items() if k.startswith("próximo")), []))
+        return ("Dados reais para o briefing (use só estes; o que não estiver aqui, diga que não há dado, e nunca "
+                "invente números de vendas, caixa ou metas). Responda em 3 frases curtas, como um mordomo. "
+                f"Sistemas: online; {'; '.join(partes)}. "
+                f"Pronto no projeto, ainda sem publicar: {' | '.join(pronto[-3:]) or 'não há dado'}. "
+                f"Próximo passo anotado: {' | '.join(proximo[:2]) or 'não há dado'}.")
 
     def apresentar_se(self):
         if self.hud_obj is not None and hasattr(self.hud_obj, "apresentar"):
@@ -703,6 +735,8 @@ ESQUEMAS = [
        acao={"type": "string", "enum": ["mostrar", "esconder", "alternar"]}),
     _f("modo_jogo", "Ativa o modo jogo: libera a memória da IA e do reconhecimento de voz e fica dormindo até "
                     "o usuário dizer hey Jarvis. Use quando ele pedir modo jogo, liberar RAM ou que você descanse"),
+    _f("briefing", "Briefing curto para começar a trabalhar: estado do PC e etapa atual do projeto do Jarvis. Use quando "
+                   "disserem 'bora trabalhar', 'vamos trabalhar', 'briefing' ou 'status do projeto'"),
     _f("apresentar_se", "Abre uma apresentação animada em tela cheia e devolve o texto da sua apresentação. "
                         "Use quando pedirem para você se apresentar, dizer quem é ou o que sabe fazer. "
                         "Chame sem dizer nada antes: o texto da apresentação é falado automaticamente"),

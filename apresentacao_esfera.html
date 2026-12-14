@@ -1,0 +1,601 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Jarvis</title>
+<style>
+  /* Apresentação cinematográfica na estética nova. Cada frase da voz dispara um ato:
+     "Permita..." a semente de luz explode em estrelas · "Eu sou o Jarvis" o nome se decodifica gigante ·
+     "Todos os sistemas..." as partículas implodem na esfera (onda de choque, clarão, anéis do HUD) ·
+     "Assumo/Pesquiso/..." um feixe leva a esfera até cada módulo · "Basta dizer..." os módulos orbitam a esfera.
+     Mesmo contrato da apresentacao.html (hud_web.py): falando(frase|null), nivel(0..1), pywebview.api.fechar();
+     Esc/duplo clique fecham. Sem a voz (aberta no navegador) segue sozinha pelo relógio. */
+  :root { --fundo:#02050a; --tx:#e8f4ff; --tx2:#8ea6b8; --tx3:#5d7385; --azul:#3d8bff; --ciano:#22d3ee; --verde:#3cf7a8;
+          --ouro:#ffd76a; --linha:rgba(120,190,255,.16); --vidro:rgba(7,15,26,.88); --grad:linear-gradient(90deg, var(--azul), var(--ciano), var(--verde), var(--ouro)); }
+  * { box-sizing:border-box; margin:0; padding:0; cursor:none !important; }
+  html, body { width:100%; height:100%; background:var(--fundo); color:var(--tx); overflow:hidden; user-select:none;
+               font-family:"Segoe UI Variable Text","Segoe UI",sans-serif; }
+  .mono { font-family:"Cascadia Mono","Consolas",monospace; }
+  .ic { font-family:"Segoe Fluent Icons","Segoe MDL2 Assets"; font-style:normal; }
+  #palco { position:fixed; inset:0; }
+  body.tremer #palco { animation:tremer .55s cubic-bezier(.36,.07,.19,.97); }
+  @keyframes tremer { 10%,90% { transform:translate(-2px,1px); } 20%,80% { transform:translate(4px,-3px); }
+                      30%,50%,70% { transform:translate(-7px,4px); } 40%,60% { transform:translate(7px,-4px); } }
+  #esfera { position:absolute; inset:0; width:100%; height:100%; }
+  /* tudo por cima do canvas (ele é opaco) soma luz com "screen" */
+  .luz { position:absolute; pointer-events:none; mix-blend-mode:screen; }
+  .vinheta { position:fixed; inset:0; pointer-events:none; background:radial-gradient(ellipse at 50% 46%, transparent 42%, rgba(0,0,0,.88)); }
+
+  /* chão em perspectiva: aparece quando os sistemas ligam */
+  /* a grade anda por transform (só a placa de vídeo compõe; mexer no background redesenhava tudo a cada quadro) */
+  #chao { position:absolute; left:-50%; right:-50%; bottom:-6vh; height:46vh; opacity:0; transition:opacity 2.5s; overflow:hidden;
+          transform:perspective(60vh) rotateX(72deg); transform-origin:50% 100%; -webkit-mask-image:linear-gradient(transparent, #000 60%); }
+  #chao::before { content:""; position:absolute; left:0; right:0; top:-7vh; bottom:0;
+          background:linear-gradient(rgba(34,211,238,.22) 1px, transparent 1px) 0 0 / 7vh 7vh,
+                     linear-gradient(90deg, rgba(61,139,255,.22) 1px, transparent 1px) 0 0 / 7vh 7vh; will-change:transform; }
+  body.online #chao::before { animation:chao 3s linear infinite; }
+  @keyframes chao { to { transform:translateY(7vh); } }
+  body.online #chao { opacity:.55; }
+
+  /* brilho atrás da esfera: cresce com a voz */
+  #brilho { left:var(--sx); top:var(--sy); width:calc(var(--er) * 4.2); height:calc(var(--er) * 4.2); transform:translate(-50%,-50%);
+            border-radius:50%; background:radial-gradient(circle, rgba(61,139,255,.22), rgba(34,211,238,.08) 38%, transparent 68%);
+            opacity:calc(.35 + var(--nv, 0) * .9); transition:opacity .15s; }
+
+  /* anéis do HUD em volta da esfera: se desenham ao ligar */
+  #aneis { left:var(--sx); top:var(--sy); width:calc(var(--er) * 2.9); height:calc(var(--er) * 2.9); overflow:visible; opacity:0;
+           transform:translate(-50%,-50%) scale(.7) rotate(-40deg); transition:opacity 1.6s, transform 2.4s cubic-bezier(.16,1,.3,1); }
+  body.online #aneis { opacity:.9; transform:translate(-50%,-50%); }
+  body.fim #aneis { opacity:.45; }
+  #aneis circle, #aneis path { fill:none; vector-effect:non-scaling-stroke; }
+  #aneis .gira { transform-origin:0 0; animation:girar var(--v, 40s) linear infinite; }  /* o centro do viewBox é 0,0 */
+  #aneis .inv { animation-direction:reverse; }
+  @keyframes girar { to { transform:rotate(360deg); } }
+  #aneis .marcas { opacity:0; transition:opacity 1.5s 1s; } body.online #aneis .marcas { opacity:1; }
+
+  /* ondas de choque e clarão */
+  .onda { left:var(--sx); top:var(--sy); width:calc(var(--er) * 2); height:calc(var(--er) * 2); border-radius:50%;
+          border:.5vmin solid rgba(189,243,255,.9); box-shadow:0 0 4vmin var(--ciano), inset 0 0 3vmin var(--azul);
+          transform:translate(-50%,-50%) scale(.6); animation:onda 1.7s cubic-bezier(.1,.7,.25,1) forwards; will-change:transform, opacity; }
+  .onda.fina { border-width:.2vmin; animation-duration:1.2s; }
+  @keyframes onda { 0% { opacity:1; } 100% { opacity:0; transform:translate(-50%,-50%) scale(var(--ate, 5)); } }
+  #clarao { position:fixed; inset:0; pointer-events:none; opacity:0;
+            background:radial-gradient(circle at var(--sx) var(--sy), rgba(255,255,255,.95), rgba(140,220,255,.5) 25%, transparent 65%); }
+  #clarao.vai { animation:clarao 1.1s ease-out; }
+  @keyframes clarao { 8% { opacity:1; } 100% { opacity:0; } }
+
+  /* nome gigante decodificando */
+  #nome { position:fixed; left:50%; top:46%; transform:translate(-50%,-50%) scale(1.15); white-space:nowrap; opacity:0;
+          font:600 17vmin Bahnschrift,"Segoe UI",sans-serif; letter-spacing:4.5vmin; padding-left:4.5vmin; mix-blend-mode:screen;
+          background:var(--grad); -webkit-background-clip:text; color:transparent; will-change:transform, opacity;
+          transition:opacity .8s, transform 3.5s cubic-bezier(.2,.8,.2,1); }
+  body.nome #nome { opacity:1; transform:translate(-50%,-50%) scale(1); }
+  body.nome-sai #nome { opacity:0; transform:translate(-50%,-50%) scale(1.6); transition:opacity 1s, transform 1.2s; }
+  #subnome { position:fixed; left:50%; top:calc(46% + 12vmin); transform:translateX(-50%); font-size:1.6vmin; letter-spacing:1.2vmin;
+             color:var(--tx2); opacity:0; transition:opacity .8s .6s; white-space:nowrap; padding-left:1.2vmin; }
+  body.nome #subnome { opacity:1; } body.nome-sai #subnome { opacity:0; transition-delay:0s; }
+
+  #topo { position:fixed; top:3vmin; left:50%; transform:translateX(-50%); display:flex; gap:4vmin; font-size:1.15vmin;
+          letter-spacing:.42vmin; color:var(--tx3); opacity:0; transition:opacity 1.2s; white-space:nowrap; font-family:Bahnschrift,"Segoe UI",sans-serif; }
+  body.ligado #topo { opacity:1; }
+  #topo b { color:var(--tx); font-weight:500; }
+
+  #rotulo { position:fixed; left:var(--sx); top:calc(var(--sy) + var(--er) * 1.62); transform:translateX(-50%); text-align:center; opacity:0;
+            transition:opacity 1s; white-space:nowrap; }
+  body.online #rotulo { opacity:1; transition-delay:.9s; }
+  #rotulo b { display:block; font-family:Bahnschrift,"Segoe UI",sans-serif; font-weight:500; font-size:2.4vmin; letter-spacing:1.4vmin;
+              padding-left:1.4vmin; background:var(--grad); -webkit-background-clip:text; color:transparent; }
+  #status { display:block; margin-top:1.2vmin; font-size:1.1vmin; letter-spacing:.5vmin; color:var(--ciano); }
+
+  #boot { position:fixed; left:4vmin; bottom:6vmin; width:40vmin; font-size:1.15vmin; color:var(--tx2); opacity:0; transition:opacity .8s; }
+  body.ligado #boot { opacity:1; } body.online #boot { opacity:0; }
+  #boot .t { color:var(--tx3); } #boot .ok { color:var(--verde); }
+  #boot .barra { margin-top:1.4vmin; height:2px; background:rgba(255,255,255,.07); border-radius:2px; overflow:hidden; }
+  #carga { display:block; height:100%; width:0; background:linear-gradient(90deg, var(--azul), var(--verde)); transition:width .4s; }
+  #pct { position:fixed; right:4vmin; bottom:6vmin; font:300 9vmin Bahnschrift,"Segoe UI",sans-serif; color:rgba(232,244,255,.1);
+         font-variant-numeric:tabular-nums; opacity:0; transition:opacity .8s; }
+  body.ligado #pct { opacity:1; } body.online #pct { opacity:0; }
+
+  #tele { position:fixed; right:4vmin; top:9vmin; text-align:right; opacity:0; transition:opacity 1s 1.2s; }
+  body.online #tele { opacity:1; } body.modulos #tele { opacity:0; transition-delay:0s; }
+  #hora { font-family:Bahnschrift,"Segoe UI",sans-serif; font-size:6vmin; font-weight:300; letter-spacing:.3vmin; }
+  #data { font-size:1.5vmin; color:var(--tx2); text-transform:capitalize; margin-top:.6vmin; }
+  .medidor { display:grid; grid-template-columns:auto auto; gap:.3vmin 2vmin; justify-content:end; margin-top:1.6vmin; font-size:1.1vmin; letter-spacing:.2vmin; color:var(--tx3); }
+  .medidor b { color:var(--tx); font-weight:400; }
+
+  /* feixe da esfera até o cartão do módulo */
+  #feixe { position:fixed; inset:0; width:100%; height:100%; pointer-events:none; overflow:visible; }
+  #feixe path { fill:none; stroke:url(#g-feixe); stroke-width:2; stroke-linecap:round; filter:drop-shadow(0 0 6px #22d3ee);
+                stroke-dasharray:var(--len) var(--len); stroke-dashoffset:var(--len); opacity:0; }
+  #feixe path.vai { animation:feixe 1.1s cubic-bezier(.6,0,.2,1) forwards; }
+  @keyframes feixe { 0% { opacity:1; } 55% { stroke-dashoffset:0; opacity:1; } 100% { stroke-dashoffset:calc(var(--len) * -1); opacity:.2; } }
+  #feixe circle { fill:#fff; filter:drop-shadow(0 0 8px #22d3ee) drop-shadow(0 0 16px #3d8bff); opacity:0; }
+
+  /* módulos: cartões de vidro à direita da esfera */
+  #mods { position:fixed; left:48vw; top:47%; width:min(46vw, 92vmin); }
+  .mod { position:absolute; inset:0 auto auto 0; width:100%; opacity:0; pointer-events:none;
+         transform:translate(8vmin, -50%) scale(.94); transform-origin:0 50%; will-change:transform, opacity;
+         transition:opacity .6s, transform 1s cubic-bezier(.2,.8,.2,1); }
+  .mod.ativo { opacity:1; transform:translate(0, -50%); transition-delay:.45s; }
+  /* sem backdrop-filter: com a esfera mexendo atrás, o desfoque era refeito a cada quadro e travava */
+  .painel { padding:4vmin 4.4vmin; border-radius:2.4vmin; background:var(--vidro);
+            border:1px solid var(--linha); box-shadow:0 0 0 1px rgba(255,255,255,.02) inset, 0 3vmin 8vmin rgba(0,0,0,.55); position:relative; overflow:hidden; }
+  .painel::before { content:""; position:absolute; inset:0 0 auto 0; height:2px; background:var(--grad); transform:scaleX(0); transform-origin:0 50%;
+                    transition:transform 1s .7s cubic-bezier(.6,0,.2,1); }
+  .mod.ativo .painel::before { transform:scaleX(1); }
+  /* varredura de luz que atravessa o cartão quando ele chega */
+  .painel::after { content:""; position:absolute; top:0; bottom:0; width:30%; left:-40%; pointer-events:none;
+                   background:linear-gradient(100deg, transparent, rgba(189,243,255,.13), transparent); }
+  .mod.ativo .painel::after { animation:varre 1.3s .9s ease-in-out; }
+  @keyframes varre { to { left:120%; } }
+  .num { position:absolute; right:3vmin; top:1vmin; font:600 15vmin Bahnschrift,"Segoe UI",sans-serif; line-height:1;
+         background:linear-gradient(180deg, rgba(61,139,255,.2), transparent 75%); -webkit-background-clip:text; color:transparent; }
+  .cab { font-size:1.15vmin; letter-spacing:.42vmin; color:var(--ciano); position:relative; }
+  .cab em { color:var(--tx3); font-style:normal; }
+  .mod h2 { font-family:Bahnschrift,"Segoe UI",sans-serif; font-weight:400; font-size:4.6vmin; margin:1.4vmin 0 1.2vmin; letter-spacing:.1vmin; position:relative; }
+  .mod h2 b { font-weight:600; background:linear-gradient(90deg, var(--ciano), var(--verde)); -webkit-background-clip:text; color:transparent; }
+  .mod p { font-size:2vmin; line-height:1.5; color:var(--tx2); max-width:92%; position:relative; }
+  .itens { display:grid; grid-template-columns:1fr 1fr; gap:1.4vmin; margin-top:3vmin; position:relative; }
+  .item { display:flex; gap:1.4vmin; align-items:center; padding:1.4vmin 1.6vmin; border-radius:1.4vmin; background:rgba(255,255,255,.03);
+          border:1px solid rgba(255,255,255,.05); opacity:0; transform:translateY(1.6vmin) scale(.96); transition:opacity .5s, transform .6s cubic-bezier(.2,.8,.2,1); }
+  .mod.ativo .item { opacity:1; transform:none; }
+  .item .ic { width:4.4vmin; height:4.4vmin; flex:none; display:grid; place-items:center; border-radius:1.1vmin; font-size:2.1vmin; color:#cfeeff;
+              background:linear-gradient(135deg, rgba(61,139,255,.28), rgba(60,247,168,.16)); }
+  .item div { font-size:1.75vmin; } .item span { display:block; font-size:1.35vmin; color:var(--tx3); margin-top:.3vmin; }
+
+  #linha { position:fixed; left:50%; bottom:4vmin; transform:translateX(-50%); display:flex; gap:1vmin; opacity:0; transition:opacity .8s; }
+  body.modulos #linha, body.fim #linha { opacity:1; }
+  #linha div { font-size:1vmin; letter-spacing:.25vmin; color:var(--tx3); padding-top:1vmin; width:13vmin; border-top:2px solid rgba(255,255,255,.08); transition:color .4s, border-color .4s; }
+  #linha .feito { color:var(--tx2); border-color:rgba(60,247,168,.45); }
+  #linha .ativo { color:var(--tx); border-color:var(--ouro); }
+
+  #fala { position:fixed; left:50%; bottom:10vmin; transform:translateX(-50%); width:min(80vw, 150vmin); text-align:center;
+          font-size:2.3vmin; line-height:1.5; color:var(--tx); text-shadow:0 2px 18px #000; min-height:3.5vmin; }
+  body.modulos #fala, body.nome #fala, body.fim #fala { opacity:0; }
+
+  /* final: os seis módulos orbitam a esfera */
+  /* elipse inclinada, como o anel de um planeta: o JS põe cada ícone; os de trás ficam menores e apagados */
+  #orbita { left:var(--sx); top:var(--sy); width:0; height:0; opacity:0; transition:opacity 1.2s; mix-blend-mode:normal; }
+  body.fim #orbita { opacity:1; }
+  #orbita .o { position:absolute; left:0; top:0; width:7vmin; height:7vmin; margin:-3.5vmin; display:grid; place-items:center;
+               border-radius:50%; border:1px solid var(--linha); background:rgba(8,18,30,.9);
+               box-shadow:0 0 2.4vmin rgba(34,211,238,.18); }
+  #orbita .o i { font-size:2.6vmin; color:#d6f3ff; }
+  #fim { position:fixed; left:50%; top:min(calc(var(--sy) + var(--er) * 1.95), calc(100% - 16vmin)); transform:translateX(-50%); text-align:center; opacity:0;
+         transition:opacity 1.2s .8s; white-space:nowrap; }
+  body.fim #fim { opacity:1; }
+  #fim h3 { font-size:1.3vmin; letter-spacing:.6vmin; color:var(--tx2); font-weight:400; }
+  #fim h1 { margin-top:1.2vmin; font-family:Bahnschrift,"Segoe UI",sans-serif; font-weight:300; font-size:3.6vmin; letter-spacing:.5vmin; }
+  #fim h1 b { font-weight:600; background:linear-gradient(90deg, var(--ouro), #fff3c4, var(--ouro)); background-size:200% 100%;
+              -webkit-background-clip:text; color:transparent; animation:ouro 2.4s linear infinite; }
+  @keyframes ouro { to { background-position:-200% 0; } }
+  body.fim #rotulo { opacity:0; }
+  #pular { position:fixed; right:3vmin; bottom:3vmin; font-size:1vmin; letter-spacing:.3vmin; color:var(--tx3); }
+  body.sair #palco > :not(#esfera), body.sair > :not(#palco) { opacity:0 !important; transition:opacity .8s !important; }
+  body.apagar { opacity:0; transition:opacity 1.2s; }
+  /* aquecimento: na tela preta do começo, tudo existe quase transparente por um instante, para o navegador montar as
+     camadas antes da hora (montar na hora do "online" dava um soluço visível) */
+  :is(#aneis, #chao, #orbita, #tele, #rotulo, #fim, #nome, .mod, #linha, #topo, #boot) { will-change:opacity, transform; }
+  body.aquecer :is(#aneis, #chao, #orbita, #tele, #rotulo, #fim, #nome, .mod, #linha) { opacity:.02 !important; transition:none !important; }
+  @media (prefers-reduced-motion: reduce) { body.tremer #palco { animation:none; } #clarao.vai { animation-duration:.3s; } }
+</style>
+</head>
+<body>
+<div id="palco">
+  <canvas id="esfera"></canvas>
+  <div id="chao" class="luz"></div>
+  <div id="brilho" class="luz"></div>
+  <svg id="aneis" class="luz" viewBox="-100 -100 200 200">
+    <defs><linearGradient id="g-anel" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#3d8bff"/><stop offset=".5" stop-color="#22d3ee"/><stop offset="1" stop-color="#3cf7a8"/></linearGradient></defs>
+    <g class="gira" style="--v:60s"><circle r="97" pathLength="100" stroke="url(#g-anel)" stroke-width="1" opacity=".5"/></g>
+    <g class="gira inv" style="--v:24s"><circle r="90" pathLength="100" stroke="#bdf3ff" stroke-width="1.6" stroke-dasharray="22 6 3 6 40 23" opacity=".55"/></g>
+    <g class="gira marcas" style="--v:90s" id="ticks"></g>
+    <g class="gira" style="--v:14s"><path d="M -74 0 A 74 74 0 0 1 0 -74" pathLength="100" stroke="#22d3ee" stroke-width="2.2" opacity=".9"/>
+      <path d="M 74 0 A 74 74 0 0 1 0 74" pathLength="100" stroke="#3cf7a8" stroke-width="2.2" opacity=".9"/></g>
+  </svg>
+  <div id="ondas"></div>
+  <div id="orbita" class="luz"></div>
+</div>
+<div class="vinheta"></div>
+<div id="clarao"></div>
+<svg id="feixe"><defs><linearGradient id="g-feixe" x1="0" y1="0" x2="1" y2="0">
+  <stop offset="0" stop-color="#3d8bff" stop-opacity="0"/><stop offset=".4" stop-color="#22d3ee"/><stop offset="1" stop-color="#3cf7a8"/></linearGradient></defs>
+  <path id="raio"/><circle id="faisca" r="5"/></svg>
+<div id="nome"></div>
+<div id="subnome" class="mono">ASSISTENTE PESSOAL · RODANDO NESTE PC</div>
+<div id="topo"><span>SISTEMA <b>J.A.R.V.I.S.</b></span><span>PROTOCOLO <b>PT-BR</b></span><span>ACESSO <b>PROPRIETÁRIO</b></span></div>
+<div id="rotulo"><b>J.A.R.V.I.S.</b><span id="status" class="mono">INICIALIZANDO</span></div>
+<div id="boot" class="mono"><div id="linhas"></div><div class="barra"><i id="carga"></i></div></div>
+<div id="pct" class="mono">00</div>
+<div id="tele"><div id="hora">--:--:--</div><div id="data"></div><div class="medidor mono" id="medidores"></div></div>
+<div id="mods"></div>
+<div id="linha" class="mono"></div>
+<div id="fala"></div>
+<div id="fim"><h3>ÀS SUAS ORDENS</h3><h1>DIGA "HEY <b>JARVIS</b>"</h1></div>
+<div id="pular" class="mono">ESC PARA FECHAR</div>
+
+<script src="esfera.js"></script>
+<script>
+// cada módulo: número, nome curto, título, frase, segundos (sem voz), itens [ícone, nome, detalhe], ícone da órbita
+const MODS = [
+  ["01", "CONTROLE", "Controle do <b>sistema</b>", "Abro programas, toco suas músicas, ajusto o volume e digito por você.", 7.5, [
+    ["&#xE71D;","Programas","Abre e fecha qualquer app"], ["&#xE8D6;","Música","Spotify, YouTube e mídia"],
+    ["&#xE767;","Volume","Sobe, baixa, pausa e pula"], ["&#xE765;","Ditado","Escreve na janela ativa"]], "&#xE71D;"],
+  ["02", "REDE", "Acesso à <b>rede</b>", "Pesquiso na internet e trago as notícias e o clima em tempo real.", 6.5, [
+    ["&#xE721;","Pesquisa","Respostas atualizadas da web"], ["&#xE774;","Notícias","As manchetes do momento"],
+    ["&#xE753;","Clima","Agora e próximos dias"], ["&#xE71B;","Sites","Abre qualquer endereço"]], "&#xE721;"],
+  ["03", "AGENDA", "Agenda e <b>visão</b>", "Cuido dos seus lembretes, alarmes, notas e rotinas, e consigo ver o que está na sua tela.", 8, [
+    ["&#xE823;","Lembretes","Alarmes, timers e avisos"], ["&#xE70B;","Notas","Cria, lê e edita"],
+    ["&#xE8F4;","Rotinas","Vários passos num comando"], ["&#xE7B3;","Visão","Entende o que está na tela"]], "&#xE823;"],
+  ["04", "COMUNICAÇÃO", "<b>Comunicação</b>", "Envio mensagens no WhatsApp com a sua autorização, e atendo você pelo Telegram, de onde estiver.", 8, [
+    ["&#xE8BD;","WhatsApp","Mensagens por voz"], ["&#xE8FB;","Autorização","Nada sai sem o seu sim"],
+    ["&#xE715;","Telegram","Controle o PC pelo celular"], ["&#xE77B;","Memória","Lembra o que você contar"]], "&#xE8BD;"],
+  ["05", "DESEMPENHO", "Desempenho e <b>jogos</b>", "Monitoro o hardware e, quando você joga, entro em modo jogo e mostro o desempenho em tempo real.", 8.5, [
+    ["&#xE9D9;","Monitoramento","CPU, placa de vídeo e RAM"], ["&#xE7FC;","Modo jogo","Libera memória sozinho"],
+    ["&#xE9F9;","Overlay de FPS","Desempenho durante o jogo"], ["&#xE7BA;","Alertas","Bateria e temperatura"]], "&#xE9D9;"],
+  ["06", "PROTEÇÃO", "Arquivos e <b>proteção</b>", "Converto seus arquivos e protejo o sistema: nada sensível acontece sem a sua autorização.", 7.5, [
+    ["&#xE8AB;","Conversor","Documentos, imagens, áudio e vídeo"], ["&#xE72E;","Bloqueios","Você escolhe o que eu posso fazer"],
+    ["&#xE81C;","Histórico","Cada ação fica registrada"], ["&#xE83D;","Blindagem","Conteúdo de fora não me dá ordens"]], "&#xE8AB;"],
+];
+// início da frase falada que liga cada módulo (ferramentas.py → apresentar_se)
+const CHAVES = ["Assumo", "Pesquiso", "Cuido", "Envio", "Monitoro", "Converto"];
+const $ = id => document.getElementById(id), espera = s => new Promise(r => setTimeout(r, s * 1000));
+const B = document.body.classList;
+const calmo = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+// ---------- esfera: semente de luz → explosão de estrelas → implosão na esfera; nos módulos vai para a esquerda ----------
+const lugarAlvo = { x: .5, y: .46, r: .004 }, lugar = { ...lugarAlvo };
+let vel = .3, raioCss = 0;  // rápido na semente (as batidas), depois cada ato escolhe
+const esfera = new Esfera($("esfera"), { montado: false, particulas: 18000, lugar: () => {
+  for (const k in lugar) lugar[k] += (lugarAlvo[k] - lugar[k]) * vel;
+  // ao lado do cartão o raio também respeita a largura: em tela 4:3 a esfera invadia o texto
+  const r = Math.min(lugar.r * Math.min(innerWidth, innerHeight), lugar.x < .4 ? innerWidth * .19 : 1e9);
+  const st = document.body.style, x = lugar.x * innerWidth, y = lugar.y * innerHeight;
+  if (Math.abs(r - raioCss) > .5) st.setProperty("--er", `${raioCss = r}px`);
+  st.setProperty("--sx", `${x}px`); st.setProperty("--sy", `${y}px`);
+  return { x, y, r };
+} });
+esfera.montar(0, 9);
+function mover(x, r, v = .05) { lugarAlvo.x = x; lugarAlvo.r = r; vel = v; }
+
+// marcas do anel do HUD
+$("ticks").innerHTML = Array.from({ length: 120 }, (_, i) => {
+  const a = i * 3 * Math.PI / 180, r1 = i % 10 ? 82 : 78, r2 = 85;
+  return `<line x1="${r1 * Math.cos(a)}" y1="${r1 * Math.sin(a)}" x2="${r2 * Math.cos(a)}" y2="${r2 * Math.sin(a)}"
+           stroke="#78beff" stroke-opacity="${i % 10 ? .25 : .8}" stroke-width="1" vector-effect="non-scaling-stroke"/>`; }).join("");
+// ícones da órbita final
+$("orbita").innerHTML = MODS.map(m => `<div class="o"><i class="ic">${m[6]}</i></div>`).join("");
+const orbs = [...$("orbita").children];
+let giroOrb = 0, abre = 0;
+(function orbitar() {
+  requestAnimationFrame(orbitar);
+  if (!B.contains("fim")) { abre = 0; return; }
+  giroOrb += .0035; abre += (1 - abre) * .03;  // a órbita se abre a partir da esfera
+  const rx = raioCss * 1.75 * abre, ry = raioCss * .5 * abre;
+  orbs.forEach((o, i) => {
+    const a = giroOrb + i / orbs.length * Math.PI * 2, frente = Math.sin(a);  // y positivo = na frente da esfera
+    o.style.transform = `translate(${Math.cos(a) * rx}px, ${frente * ry}px) scale(${.72 + .28 * (frente * .5 + .5)})`;
+    o.style.opacity = .35 + .65 * (frente * .5 + .5);
+    o.style.zIndex = frente > 0 ? 2 : 1;
+  });
+})();
+
+// ---------- efeitos ----------
+function onda(ate = 5, fina = false) {
+  const o = document.createElement("div");
+  o.className = "onda luz" + (fina ? " fina" : ""); o.style.setProperty("--ate", ate);
+  $("ondas").appendChild(o); setTimeout(() => o.remove(), 1800);
+}
+function clarao() { const c = $("clarao"); c.classList.remove("vai"); void c.offsetWidth; c.classList.add("vai"); }
+function tremer() { const b = document.body.classList; b.remove("tremer"); void document.body.offsetWidth; b.add("tremer"); }
+const GLIFOS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789#%&@$<>/\\";
+async function decodificar(el, final, dur = 1.4) {  // letras aleatórias que vão travando da esquerda para a direita
+  const t0 = performance.now();
+  while (true) {
+    const p = Math.min(1, (performance.now() - t0) / (dur * 1000));
+    el.textContent = [...final].map((c, i) => c === " " || i < p * final.length ? c : GLIFOS[Math.random() * GLIFOS.length | 0]).join("");
+    if (p >= 1) return;
+    await espera(.045);
+  }
+}
+
+// ---------- som: tudo sintetizado aqui, sem arquivo; abaixa quando o Jarvis fala ----------
+let som = null;
+function trilha() {
+  try {
+    const ctx = new AudioContext(), mestre = ctx.createGain(), abafar = ctx.createGain(), t = ctx.currentTime;
+    mestre.gain.setValueAtTime(0, t); mestre.gain.linearRampToValueAtTime(1, t + 3);
+    mestre.connect(abafar).connect(ctx.destination);
+    const eco = ctx.createDelay(1), volta = ctx.createGain();
+    eco.delayTime.value = .38; volta.gain.value = .35; eco.connect(volta).connect(eco); eco.connect(mestre);
+    const filtro = ctx.createBiquadFilter(), tapete = ctx.createGain();
+    filtro.type = "lowpass"; filtro.frequency.value = 260; filtro.Q.value = 2; tapete.gain.value = .018;
+    filtro.connect(tapete).connect(mestre);
+    for (const [f, tipo] of [[55, "sawtooth"], [55.3, "sawtooth"], [82.4, "triangle"], [110.2, "sine"]]) {
+      const o = ctx.createOscillator(); o.type = tipo; o.frequency.value = f; o.connect(filtro); o.start();
+    }
+    const lfo = ctx.createOscillator(), prof = ctx.createGain();
+    lfo.frequency.value = .07; prof.gain.value = 150; lfo.connect(prof).connect(filtro.frequency); lfo.start();
+    som = { ctx, mestre, abafar, eco, filtro };
+    ctx.resume();
+  } catch (e) { som = null; }
+}
+function ruido(dur) {
+  const { ctx } = som, b = ctx.createBuffer(1, Math.floor(ctx.sampleRate * dur), ctx.sampleRate), d = b.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  const r = ctx.createBufferSource(); r.buffer = b; return r;
+}
+function batida(vol = .5) {  // pulso grave, como um coração
+  if (!som) return;
+  const { ctx, mestre } = som, t = ctx.currentTime, o = ctx.createOscillator(), g = ctx.createGain();
+  o.frequency.setValueAtTime(90, t); o.frequency.exponentialRampToValueAtTime(38, t + .25);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.001, t + .4);
+  o.connect(g).connect(mestre); o.start(t); o.stop(t + .45);
+}
+function estrondo(vol = 1) {  // impacto: grave que despenca + estalo de ruído
+  if (!som) return;
+  const { ctx, mestre, eco } = som, t = ctx.currentTime;
+  const o = ctx.createOscillator(), g = ctx.createGain();
+  o.type = "sine"; o.frequency.setValueAtTime(140, t); o.frequency.exponentialRampToValueAtTime(28, t + 1.6);
+  g.gain.setValueAtTime(.9 * vol, t); g.gain.exponentialRampToValueAtTime(.001, t + 2.4);
+  o.connect(g).connect(mestre); o.start(t); o.stop(t + 2.5);
+  const n = ruido(1.5), f = ctx.createBiquadFilter(), gn = ctx.createGain();
+  f.type = "lowpass"; f.frequency.setValueAtTime(4000, t); f.frequency.exponentialRampToValueAtTime(120, t + 1.4);
+  gn.gain.setValueAtTime(.35 * vol, t); gn.gain.exponentialRampToValueAtTime(.001, t + 1.5);
+  n.connect(f).connect(gn); gn.connect(mestre); gn.connect(eco); n.start(t);
+}
+function subida(dur) {  // ruído que sobe de tom antes de um impacto
+  if (!som) return;
+  const { ctx, mestre } = som, t = ctx.currentTime, n = ruido(dur), f = ctx.createBiquadFilter(), g = ctx.createGain();
+  f.type = "bandpass"; f.Q.value = 4; f.frequency.setValueAtTime(200, t); f.frequency.exponentialRampToValueAtTime(5000, t + dur);
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.09, t + dur * .9); g.gain.linearRampToValueAtTime(0, t + dur);
+  n.connect(f).connect(g).connect(mestre); n.start(t);
+}
+function acorde(freqs, dur = 6, vol = .05) {  // camada brilhante que abre devagar
+  if (!som) return;
+  const { ctx, mestre, eco } = som, t = ctx.currentTime;
+  for (const [i, fq] of freqs.entries()) {
+    for (const det of [-6, 6]) {
+      const o = ctx.createOscillator(), g = ctx.createGain(), f = ctx.createBiquadFilter();
+      o.type = "sawtooth"; o.frequency.value = fq; o.detune.value = det;
+      f.type = "lowpass"; f.frequency.setValueAtTime(300, t); f.frequency.exponentialRampToValueAtTime(2600, t + dur * .4);
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol / freqs.length, t + .08 + i * .05);
+      g.gain.setTargetAtTime(0, t + dur * .5, dur * .2);
+      o.connect(f).connect(g); g.connect(mestre); g.connect(eco); o.start(t); o.stop(t + dur * 1.5);
+    }
+  }
+}
+function varrer() {
+  if (!som) return;
+  const { ctx, mestre } = som, agora = ctx.currentTime, dur = 1.1, r = ruido(dur), f = ctx.createBiquadFilter(), g = ctx.createGain();
+  f.type = "bandpass"; f.Q.value = 3;
+  f.frequency.setValueAtTime(300, agora); f.frequency.exponentialRampToValueAtTime(3200, agora + dur);
+  g.gain.setValueAtTime(0, agora); g.gain.linearRampToValueAtTime(.05, agora + .45); g.gain.linearRampToValueAtTime(0, agora + dur);
+  r.connect(f).connect(g).connect(mestre); r.start(agora);
+  const o = ctx.createOscillator(), go = ctx.createGain();  // "ping" de confirmação
+  o.frequency.value = 1568; go.gain.setValueAtTime(0, agora + .55); go.gain.linearRampToValueAtTime(.02, agora + .56);
+  go.gain.exponentialRampToValueAtTime(.0001, agora + 1.3);
+  o.connect(go); go.connect(mestre); go.connect(som.eco); o.start(agora + .5); o.stop(agora + 1.4);
+}
+function silenciar() {
+  if (!som) return;
+  const { ctx, mestre } = som; som = null;
+  mestre.gain.cancelScheduledValues(ctx.currentTime); mestre.gain.setTargetAtTime(0, ctx.currentTime, .25);
+  setTimeout(() => ctx.close(), 1500);
+}
+addEventListener("pointerdown", () => som && som.ctx.resume());
+
+// ---------- telemetria: leituras reais do navegador ----------
+const MED = [["NÚCLEOS LÓGICOS", navigator.hardwareConcurrency || "--"],
+  ["RESOLUÇÃO", `${screen.width * devicePixelRatio | 0}×${screen.height * devicePixelRatio | 0}`],
+  ["ENLACE", navigator.onLine ? "ATIVO" : "OFFLINE"], ["IDIOMA", navigator.language.toUpperCase()]];
+$("medidores").innerHTML = MED.map(([a, b]) => `<span>${a}</span><b>${b}</b>`).join("");
+setInterval(() => {
+  const d = new Date();
+  $("hora").textContent = d.toLocaleTimeString("pt-BR", { hour12: false });
+  $("data").textContent = d.toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+}, 250);
+
+// ---------- módulos ----------
+MODS.forEach(([n, curto, t, frase, , itens]) => {
+  const m = document.createElement("div");
+  m.className = "mod";
+  m.innerHTML = `<div class="painel"><div class="num">${n}</div><div class="cab mono">MÓDULO ${n} <em>//</em> <span class="dec">${curto}</span></div>` +
+    `<h2>${t}</h2><p>${frase}</p><div class="itens">` +
+    itens.map(([ic, a, b], k) => `<div class="item" style="transition-delay:${1 + k * .12}s"><i class="ic">${ic}</i><div>${a}<span>${b}</span></div></div>`).join("")
+    + "</div></div>";
+  $("mods").appendChild(m);
+  const d = document.createElement("div"); d.textContent = `${n} ${curto}`; $("linha").appendChild(d);
+});
+const mods = [...$("mods").children], marcos = [...$("linha").children];
+async function feixe() {  // raio de luz da borda da esfera até o cartão, com uma faísca correndo
+  await espera(.05);
+  const x0 = lugarAlvo.x * innerWidth + Math.min(lugarAlvo.r * Math.min(innerWidth, innerHeight), innerWidth * .19) * 1.05;
+  const y0 = lugarAlvo.y * innerHeight, r = $("mods").getBoundingClientRect(), x1 = r.left + 8, y1 = r.top;
+  const p = $("raio"), d = `M${x0} ${y0} C ${x0 + (x1 - x0) * .5} ${y0 - innerHeight * .08}, ${x0 + (x1 - x0) * .6} ${y1}, ${x1} ${y1}`;
+  p.setAttribute("d", d);
+  const len = p.getTotalLength();
+  p.style.setProperty("--len", len); p.classList.remove("vai"); void p.getBoundingClientRect(); p.classList.add("vai");
+  const f = $("faisca"), t0 = performance.now();
+  (function anda() {
+    const k = Math.min(1, (performance.now() - t0) / 600), pt = p.getPointAtLength(len * (1 - (1 - k) ** 3));
+    f.setAttribute("cx", pt.x); f.setAttribute("cy", pt.y); f.style.opacity = k < 1 ? 1 : 0;
+    if (k < 1) requestAnimationFrame(anda);
+  })();
+}
+
+// ---------- voz: o Jarvis manda o volume do que está tocando (0..1); a esfera fica dourada e pulsa com ele ----------
+let falandoAgora = false;
+function nivel(x) {
+  esfera.nivel(x);
+  document.body.style.setProperty("--nv", x.toFixed(2));
+  const fala = x > .05;
+  if (fala !== falandoAgora && document.body.classList.contains("online")) {
+    falandoAgora = fala; esfera.estado(fala ? "falando" : "repouso");
+  }
+  if (som) som.abafar.gain.setTargetAtTime(fala ? .5 : 1, som.ctx.currentTime, .3);  // a voz fica na frente
+}
+
+// ---------- legenda: a frase falada aparece sendo "digitada" ----------
+let legendaId = 0;
+async function legenda(txt) {
+  const id = ++legendaId, el = $("fala");
+  for (let i = 1; i <= txt.length; i++) {
+    if (id !== legendaId) return;
+    el.textContent = txt.slice(0, i);
+    await espera(.022);
+  }
+}
+
+// ---------- atos ----------
+let etapa = "semente", porVoz = false, timerFim = null;
+async function semente() {  // um ponto de luz no escuro, batendo como um coração
+  esfera.estado("pensando");
+  for (let i = 0; i < 2 && etapa === "semente"; i++) {
+    batida(.55); lugarAlvo.r = .012; await espera(.18); lugarAlvo.r = .004; await espera(.12);
+    batida(.35); await espera(.75);
+  }
+}
+function despertar() {  // a semente explode em estrelas que enchem a tela
+  if (etapa !== "semente") return;
+  etapa = "intro";
+  B.add("ligado");
+  estrondo(.8); clarao(); if (!calmo) tremer(); onda(9);
+  mover(.5, .3, .09);   // as partículas, ainda espalhadas, voam para fora com o raio
+  esfera.montar(.02, 3);
+  setTimeout(() => { vel = .05; inicializar(); }, 900);
+}
+const BOOT = ["NÚCLEO NEURAL", "RECONHECIMENTO DE VOZ", "SÍNTESE DE VOZ", "SENSORES DE HARDWARE", "ENLACE DE REDE",
+  "MÓDULO DE CONVERSÃO", "PROTOCOLOS DE SEGURANÇA", "INTERFACE DE PARTÍCULAS"];
+async function inicializar() {
+  const caixa = $("linhas"), t0 = performance.now();
+  for (const [i, txt] of BOOT.entries()) {
+    if (B.contains("online")) return;
+    const l = document.createElement("div"), t = ((performance.now() - t0) / 1000).toFixed(3).padStart(7, "0");
+    l.innerHTML = `<span class="t">[${t}]</span> ${txt} <span class="ok"></span>`;
+    caixa.appendChild(l);
+    await espera(.45 + Math.random() * .4);
+    if (B.contains("online")) return;
+    l.querySelector(".ok").textContent = "ONLINE";
+    const c = (i + 1) / BOOT.length;
+    $("carga").style.width = `${c * 92}%`; $("pct").textContent = String(Math.round(c * 92)).padStart(2, "0");
+    esfera.montar(.05 + c * .45, 1.2);  // as estrelas vão se juntando, mas a esfera só fecha no "online"
+  }
+}
+async function nome() {  // "Eu sou o Jarvis": o nome se decodifica gigante sobre as estrelas
+  if (B.contains("nome") || B.contains("online")) return;
+  despertar();
+  B.add("nome"); varrer();
+  await decodificar($("nome"), "JARVIS", 1.3);
+}
+function online() {  // implosão: tudo vira a esfera, com onda de choque, clarão e o HUD se desenhando
+  if (B.contains("online")) return;
+  despertar();
+  B.add("nome-sai");
+  setTimeout(() => B.remove("nome", "nome-sai"), 1400);
+  subida(.7);
+  setTimeout(() => {
+    $("carga").style.width = "100%";
+    esfera.montar(1, 7); esfera.estado("repouso");
+    mover(.5, .3, .08);
+    B.add("online");
+    estrondo(1); clarao(); if (!calmo) tremer();
+    onda(6); setTimeout(() => onda(4, true), 180); setTimeout(() => onda(8, true), 420);
+    acorde([220, 277.18, 329.63, 440], 7, .06);
+    decodificar($("status"), "TODOS OS SISTEMAS ONLINE", .9);
+    if (etapa === "intro") etapa = "online";
+  }, 650);
+}
+function modulo(i) {
+  if (etapa === i) return;
+  online();
+  etapa = i;
+  varrer();
+  B.add("modulos");
+  mover(.25, .26, .06);
+  esfera.estado("pensando");  // "projeta" o módulo: giro rápido e ondas, depois volta
+  setTimeout(() => esfera.estado(falandoAgora ? "falando" : "repouso"), 1000);
+  onda(3.5, true);
+  setTimeout(feixe, i === 0 ? 900 : 150);  // no primeiro a esfera ainda está indo para o lado
+  mods.forEach((m, j) => m.classList.toggle("ativo", i === j));
+  marcos.forEach((m, j) => { m.classList.toggle("ativo", i === j); m.classList.toggle("feito", j < i); });
+  decodificar(mods[i].querySelector(".dec"), MODS[i][1], .8);
+  decodificar($("status"), `MÓDULO ${MODS[i][0]} · ${MODS[i][1]}`, .6);
+}
+function final() {  // os módulos orbitam a esfera; "diga hey Jarvis" em dourado
+  if (etapa === "fim") return;
+  online();
+  etapa = "fim";
+  mods.forEach(m => m.classList.remove("ativo"));
+  marcos.forEach(m => { m.classList.remove("ativo"); m.classList.add("feito"); });
+  B.remove("modulos"); B.add("fim");
+  mover(.5, .27, .05);
+  setTimeout(() => { onda(7); estrondo(.5); acorde([261.63, 329.63, 392, 523.25], 8, .07); }, 500);
+  $("status").textContent = "AGUARDANDO COMANDO";
+}
+let fechando = false;
+function fechar() {
+  if (fechando) return;
+  fechando = true;
+  silenciar();
+  B.add("sair");
+  esfera.montar(0, 2.2); mover(lugarAlvo.x, .5, .03);  // as partículas se espalham pela tela ao sair
+  setTimeout(() => B.add("apagar"), 700);
+  setTimeout(() => window.pywebview && pywebview.api ? pywebview.api.fechar() : window.close(), 1900);
+}
+addEventListener("keydown", e => { if (e.key === "Escape") fechar(); });
+addEventListener("dblclick", fechar);
+
+// o Jarvis chama falando(frase) quando uma frase começa a tocar, e falando(null) quando para
+function falando(txt) {
+  clearTimeout(timerFim);
+  if (txt) {
+    porVoz = true;
+    legenda(txt);
+    const i = CHAVES.findIndex(k => txt.startsWith(k));
+    if (i >= 0) modulo(i);
+    else if (/^(Basta|Às suas)/.test(txt)) final();
+    else if (/^Todos os sistemas/.test(txt)) online();
+    else if (/^Eu sou/.test(txt)) nome();
+    else despertar();  // "Permita que eu me apresente..."
+    return;
+  }
+  if (porVoz)
+    timerFim = setTimeout(fechar, etapa === "fim" ? 3000 : 5000);
+}
+
+// só começa quando a esfera já está sendo desenhada (o WebView2 leva um instante para pintar a tela cheia)
+const desenhando = new Promise(r => { let n = 0; (function f() { if (++n > 15) r(); else requestAnimationFrame(f); })(); });
+(async () => {
+  await Promise.race([desenhando, espera(4)]);
+  B.add("aquecer"); $("nome").textContent = "JARVIS"; $("orbita").style.visibility = "visible";
+  await espera(.5);
+  B.remove("aquecer"); $("nome").textContent = "";
+  trilha();
+  await espera(.5);
+  await semente();
+  if (porVoz) return;
+  await espera(.6);
+  if (porVoz) return;  // sem a voz (aberta no navegador): segue pelo relógio, com a voz simulada
+  despertar(); legenda("Permita que eu me apresente.");
+  await espera(3.2); if (porVoz) return;
+  nome(); legenda("Eu sou o Jarvis, seu assistente pessoal, rodando aqui mesmo no seu computador.");
+  await espera(3.6); if (porVoz) return;
+  online(); legenda("Todos os sistemas estão online.");
+  await espera(3.2);
+  for (let i = 0; i < mods.length; i++) {
+    if (porVoz) return;
+    modulo(i); legenda(MODS[i][3]);
+    const fim = performance.now() + MODS[i][4] * 1000;
+    while (performance.now() < fim - 1500) { nivel(Math.max(0, Math.sin(performance.now() / 90) * .6 + Math.random() * .4)); await espera(.08); }
+    nivel(0); await espera(1.5);
+  }
+  if (porVoz) return;
+  final(); legenda("Basta dizer hey Jarvis. Às suas ordens.");
+  await espera(7);
+  fechar();
+})();
+</script>
+</body>
+</html>

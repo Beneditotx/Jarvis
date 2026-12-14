@@ -83,8 +83,10 @@ class Ouvido:
         except Exception:
             nomes = []
         # frases de exemplo ensinam o Whisper o jeito dos pedidos (sem elas "que horas são" virava "que oração")
+        # comandos do próprio Jarvis: "Apresente-se" saía "A presença", e Holodesk não é palavra que o Whisper conheça
         return (f"Jarvis, que horas são? Como está o tempo em {self.cfg.get('cidade', '')}? Abre o Spotify, o WhatsApp, "
-                f"o YouTube, o Discord, o Steam, o Chrome e o Telegram. " + ", ".join(nomes))
+                f"o YouTube, o Discord, o Steam, o Chrome e o Telegram. Apresente-se. Ativar o Holodesk, iniciar o "
+                f"Centro de Comando, ativar gestos, modo jogo, mostrar o overlay de FPS. Dispensado. " + ", ".join(nomes))
 
     def _transcrever(self, audio, vad=True):
         seg, _ = self.modelo.transcribe(audio.astype(np.float32) / 32768, language="pt",
@@ -178,6 +180,8 @@ class Boca:
         self.ditas = collections.deque(maxlen=8)    # (instante, frase) já tocadas: reconhece o próprio eco
         self.niveis = collections.deque(maxlen=60)  # (instante, volume) do que foi tocado: separa o eco da voz do usuário
         self._anterior = (None, None)   # (pedido, texto) da última frase gerada: dá continuidade ao tom
+        self._ids = []  # request-id da ElevenLabs das frases já geradas desta resposta
+        self.ao_falar = None  # a interface nova mostra cada frase assim que ela é gerada
         threading.Thread(target=self._sintetizar, daemon=True).start()
         threading.Thread(target=self._tocar, daemon=True).start()
 
@@ -185,6 +189,8 @@ class Boca:
         if not texto.strip():
             return
         print("JARVIS:", texto)
+        if self.ao_falar:
+            self.ao_falar(texto)
         original, texto = texto, _para_fala(texto)
         with self.trava:
             self.pendentes += 1
@@ -256,7 +262,7 @@ class Boca:
         d = miniaudio.decode(mp3, output_format=miniaudio.SampleFormat.SIGNED16, nchannels=1, sample_rate=24000)
         return np.array(d.samples, dtype=np.int16), 24000
 
-    def _por_eleven(self, texto, anterior=None):
+    def _por_eleven(self, texto, anterior=None, ids=None):
         import json, urllib.request, miniaudio
         if self.eleven_ajustes is None:  # os ajustes salvos na voz, no site da ElevenLabs (lidos uma vez)
             try:
@@ -276,12 +282,16 @@ class Boca:
         # cada frase é gerada sozinha: a anterior mantém o tom e o sotaque (frases curtas saíam estranhas).
         # Frase solta (avisos, início de resposta): uma frase fixa ancora o tom, senão cada aviso saía num tom
         corpo["previous_text"] = anterior or "Às suas ordens, Senhor."
+        if ids:  # frases já geradas desta resposta: a ElevenLabs emenda o tom nelas (vale mais que o previous_text)
+            corpo["previous_request_ids"] = ids[-3:]
         req = urllib.request.Request(
             f"https://api.elevenlabs.io/v1/text-to-speech/{self.eleven_voz}?output_format=mp3_44100_128",
             data=json.dumps(corpo).encode(),
             headers={"xi-api-key": self.eleven_chave, "Content-Type": "application/json"})
         with urllib.request.urlopen(req, timeout=20) as r:
             mp3 = r.read()
+            if ids is not None and r.headers.get("request-id"):
+                ids.append(r.headers["request-id"])
         d = miniaudio.decode(mp3, output_format=miniaudio.SampleFormat.SIGNED16, nchannels=1, sample_rate=24000)
         return np.array(d.samples, dtype=np.int16), 24000
 
@@ -289,24 +299,26 @@ class Boca:
         while True:
             texto, cancelar, quando, original = self.textos.get()
             pedido, ultimo = self._anterior
+            if pedido is not cancelar:
+                self._ids = []  # resposta nova: emenda só nas frases dela
             self._anterior = (cancelar, texto)
             anterior = ultimo if pedido is cancelar else None  # só a frase anterior da MESMA resposta
             if quando <= self.cortado:
                 cancelar = _CANCELADO
-            self.audios.put((self._gerar(texto, cancelar, anterior), cancelar, quando, original))
+            self.audios.put((self._gerar(texto, cancelar, anterior, self._ids), cancelar, quando, original))
 
     def gerar(self, texto):
         """Áudio (int16, taxa) de um texto, sem tocar: usado nas respostas em áudio do Telegram."""
         return self._gerar(_para_fala(texto), threading.Event())
 
-    def _gerar(self, texto, cancelar, anterior=None):
+    def _gerar(self, texto, cancelar, anterior=None, ids=None):
         """ElevenLabs -> voz da Microsoft -> Piper offline, o primeiro que funcionar."""
         import urllib.error
         audio = None
         if not cancelar.is_set() and self.eleven_chave and time.time() > self.eleven_ate:
             for tentativa in (1, 2):
                 try:
-                    audio = self._por_eleven(texto, anterior)
+                    audio = self._por_eleven(texto, anterior, ids)
                     break
                 except Exception as e:
                     http = isinstance(e, urllib.error.HTTPError)
@@ -444,12 +456,15 @@ class Vigia:
         from openwakeword.model import Model
         from openwakeword.vad import VAD
         self.oww = Model(wakeword_models=["hey_jarvis"], inference_framework="onnx")
-        self.vad, self.mudo_ate = VAD(), 0
+        self.vad, self.mudo_ate, self.seguidos = VAD(), 0, 0
 
     def acordou(self, bloco, limite):
         nota = max(self.oww.predict(bloco).values())
-        if nota < limite or time.time() < self.mudo_ate:
+        # dois blocos seguidos (160 ms): um "hey Jarvis" de verdade fica alto por vários; pico solto de ruído/jogo não
+        self.seguidos = self.seguidos + 1 if nota >= limite else 0
+        if self.seguidos < 2 or time.time() < self.mudo_ate:
             return False
+        self.seguidos = 0
         self.mudo_ate = time.time() + 2
         self.oww.reset()
         return True

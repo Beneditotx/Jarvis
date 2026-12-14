@@ -4,7 +4,8 @@ Gatilhos automáticos (todos ajustáveis no config.json):
   - um jogo da lista "jogos" está aberto;
   - algum programa está em tela cheia (jogos, e também vídeos em tela cheia);
   - sobrou menos que "ram_livre_minima_gb" de memória disponível.
-Para sair sozinho, nenhum gatilho pode estar ativo por 1 minuto e precisa haver RAM
+Para sair sozinho, nenhum gatilho pode estar ativo por 1 minuto (no modo jogo, processador ou placa de vídeo acima
+de "alto_uso_pct" também conta: a tela cheia de jogos sem bordas some por minutos e ele acordava no meio da partida) e precisa haver RAM
 suficiente para recarregar tudo sem sufocar o PC.
 """
 import ctypes, os, time
@@ -57,15 +58,36 @@ class Vigilante:
         self.online = bool(cfg.get("cerebro_online"))
         self.uso = USO_ONLINE_GB if self.online else USO_DO_JARVIS_GB
         self.desde, self.ultimo, self.suprimido = None, None, False
+        self.alto_pct = cfg.get("alto_uso_pct", 60)
+        self.gpu = None  # função que devolve a leitura da NVIDIA ({"uso": %...} ou None); o jarvis.py liga
+        self.carga_alta, self._cpu = False, psutil.cpu_times()
+
+    def _uso_alto(self):
+        """Processador (média desde a última checagem, ~5 s) ou placa de vídeo acima de alto_uso_pct."""
+        t = psutil.cpu_times()
+        total = sum(t) - sum(self._cpu)
+        cpu = 100 * (1 - (t.idle - self._cpu.idle) / total) if total > 0 else 0.0
+        self._cpu = t
+        try:
+            gpu = ((self.gpu() if self.gpu else None) or {}).get("uso") or 0
+        except Exception:
+            gpu = 0
+        self.carga_alta = cpu >= self.alto_pct or gpu >= self.alto_pct
+        return self.carga_alta, cpu, gpu
 
     def motivo(self, em_jogo):
         """Por que o modo jogo deveria estar ligado agora (texto) ou None."""
+        # mede sempre no modo jogo (antes dos retornos abaixo): carga_alta também endurece o "hey Jarvis"
+        alto, cpu, gpu = self._uso_alto() if em_jogo else (False, 0, 0)
+        self.carga_alta = alto
         if self.jogos:
             for p in psutil.process_iter(["name"]):
                 if (p.info["name"] or "").lower() in self.jogos:
                     return f"jogo aberto ({p.info['name']})"
         if self.usar_tela_cheia and tela_cheia():
             return "programa em tela cheia"
+        if alto:
+            return f"PC em alto uso (processador {cpu:.0f}%, placa de vídeo {gpu:.0f}%)"
         livre = ram_disponivel_gb()
         # com o cérebro online, dormir solta menos de 1 GB: não vale ficar surdo por falta de RAM
         if not em_jogo and not self.online and livre < self.ram_minima:

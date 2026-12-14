@@ -9,6 +9,7 @@
   "threads_da_fala": 8,
   "voz_online": "pt-BR-AntonioNeural",
   "sensibilidade_hey_jarvis": 0.3,
+  "sensibilidade_hey_jarvis_em_carga": 0.9,
   "sensibilidade_interromper": 0.2,
   "voz_elevenlabs": "4XmhZ74tBbUVCXIYNMMo",
   "silencio_para_terminar": 0.4,
@@ -16,6 +17,7 @@
   "velocidade_da_voz": 1.05,
   "modo_jogo_automatico": true,
   "modo_jogo_tela_cheia": true,
+  "alto_uso_pct": 60,
   "ram_livre_minima_gb": 1.5,
   "jogos": [
     "VALORANT-Win64-Shipping.exe",
@@ -36,5 +38,6 @@
   "alto_falante": null,
   "hud_notch": true,
   "overlay_fps": true,
+  "interface_nova": true,
   "rotinas": []
 }

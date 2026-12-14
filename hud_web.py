@@ -6,7 +6,7 @@ então os cliques vão direto para o que estiver atrás. O visual fica em hud_we
 O pywebview exige a thread principal: o jarvis.py roda a voz numa thread e chama rodar_janelas().
 Mesma interface do hud.HUD (estado, cerebro, sens, mostrar/esconder/alternar, atalho global).
 """
-import ctypes, ctypes.wintypes as wt, json, math, os, queue, threading, time
+import collections, ctypes, ctypes.wintypes as wt, json, math, os, queue, threading, time
 from pathlib import Path
 
 import webview
@@ -58,7 +58,7 @@ FRASES = {  # botões da roda que viram um pedido para a IA, como se fossem fala
     "diagnostico": "Como está o meu PC agora?", "clima": "Como está o clima hoje?",
     "noticias": "Quais são as principais notícias de hoje?", "lembretes": "Quais são os meus lembretes?",
     "jogo": "Ative o modo jogo."}
-FUNDO = "#050d14"
+FUNDO = "#03070d"
 OVERLAY_W, OVERLAY_H = 256, 156  # hud_overlay.html (overlay do jogo)
 u32, gdi = ctypes.windll.user32, ctypes.windll.gdi32
 u32.MonitorFromWindow.restype = u32.MonitorFromPoint.restype = ctypes.c_void_p  # HMONITOR (64 bits)
@@ -121,13 +121,32 @@ CAMPOS_AJ = {"como_te_chamar", "cidade", "cerebro_online", "voz_elevenlabs", "vo
              "silencio_para_terminar", "interromper_falando", "telegram_responder_em_audio", "telegram_lembretes", "segundos_de_conversa_aberta", "usar_gpu_na_fala", "hud_notch", "hud_escala", "hud_pilula",
              "hud_posicao", "hud_atalho", "modo_jogo_automatico", "modo_jogo_tela_cheia", "overlay_fps", "jogos",
              "rotinas", "bom_dia", "avisos_bateria", "avisos_temperatura", "limite_temp_cpu", "limite_temp_gpu",
-             "acoes_bloqueadas", "acoes_confirmar", "camera_gestos"}
+             "acoes_bloqueadas", "acoes_confirmar", "camera_gestos", "interface_nova"}
 SEGURANCA = {"acoes_bloqueadas", "acoes_confirmar"}  # valem na hora, sem reiniciar
 
 
-class _ApiHolo:  # holodesk.html
+# ações rápidas da interface nova: o pedido vai para a IA com a instrução do modo (pesquisar usa a web, analisar a tela)
+MODOS_ACAO = {"pesquisar": "Pesquise na internet e me responda: {t}", "analisar": "Olhe a minha tela e analise: {t}",
+              "escrever": "Escreva este texto, pronto para usar: {t}", "resumir": "Resuma de forma curta e clara: {t}",
+              "traduzir": "Traduza: {t}", "programar": "Me ajude com programação, direto ao ponto: {t}",
+              "aprender": "Me explique passo a passo, como um professor: {t}", "ideias": "Me dê ideias práticas sobre: {t}"}
+
+
+class _ApiHolo:  # holodesk.html e interface.html
     def __init__(self, hud_):
         self._hud = hud_
+
+    def enviar(self, texto, modo=None):  # chat digitado: entra como se tivesse sido falado
+        texto = str(texto).strip()[:4000]
+        if texto:
+            molde = MODOS_ACAO.get(str(modo or ""))
+            self._hud.comandos.put(molde.format(t=texto) if molde else texto)
+
+    def ouvir(self):
+        self._hud.pedido_ouvir = True
+
+    def parar(self):  # Esc ou o microfone de novo: para de ouvir e de falar
+        self._hud.pedido_parar = True
 
     def fechar(self):  # Esc ou mão aberta: com o Centro de Comando aberto, fecha os monitores extras também
         if self._hud._laterais:
@@ -198,6 +217,17 @@ class _ApiAjustes(_Api):  # janela de ajustes
     def _janela(self):
         return self._hud.ajustes
 
+    def janela(self, acao):  # barra de título própria: devolve se ficou maximizada
+        j = self._janela()
+        if acao == "minimizar":
+            j.minimize()
+        elif acao == "fechar":
+            j.destroy()
+        elif acao == "maximizar":
+            self._max = not getattr(self, "_max", False)
+            j.maximize() if self._max else j.restore()
+        return getattr(self, "_max", False)
+
     def dados(self):
         import sounddevice as sd
         mme = [i for i, h in enumerate(sd.query_hostapis()) if h["name"] == "MME"]
@@ -209,7 +239,7 @@ class _ApiAjustes(_Api):  # janela de ajustes
         cfg = json.loads((PASTA / "config.json").read_text(encoding="utf-8"))
         for k, v in (("hud_notch", True), ("overlay_fps", True), ("interromper_falando", True), ("telegram_responder_em_audio", True), ("telegram_lembretes", True),
                      ("bom_dia", True), ("avisos_bateria", True), ("avisos_temperatura", True),
-                     ("limite_temp_cpu", 95), ("limite_temp_gpu", 87), ("camera_gestos", 0)):
+                     ("limite_temp_cpu", 95), ("limite_temp_gpu", 87), ("camera_gestos", 0), ("interface_nova", True)):
             cfg.setdefault(k, v)
         for lista, k in ((ent, "microfone"), (sai, "alto_falante")):  # mantém o atual mesmo se desconectado
             if cfg.get(k) and all(cfg[k] != n for n, _ in lista):
@@ -221,7 +251,8 @@ class _ApiAjustes(_Api):  # janela de ajustes
         cfg.setdefault("acoes_confirmar", [])
         import gestos
         nomes = gestos.cameras()
-        cams = [[i, f"Câmera {i + 1}"] for i in range(max(len(nomes), cfg["camera_gestos"] + 1, 1))]
+        cams = [[i, f"{i + 1}. {nomes[i]}" if i < len(nomes) else f"Câmera {i + 1}"]
+                for i in range(max(len(nomes), cfg["camera_gestos"] + 1, 1))]
         return {"cfg": cfg, "mics": ent, "saidas": sai, "acoes": acoes, "cameras": cams, "nomes_cameras": nomes}
 
     def foto_camera(self, i):
@@ -231,6 +262,8 @@ class _ApiAjustes(_Api):  # janela de ajustes
             return {"erro": "Desligue os gestos para ver a prévia."}
         import gestos
         img = gestos.foto(int(i))
+        if img == "preta":
+            return {"erro": f"A câmera {int(i) + 1} só manda imagem preta para o Jarvis. Escolha outra."}
         return {"img": img} if img else {"erro": f"A câmera {int(i) + 1} não mandou imagem."}
 
     def salvar(self, novos, reiniciar):
@@ -240,7 +273,7 @@ class _ApiAjustes(_Api):  # janela de ajustes
         cfg.update(novos)
         arq.write_text(json.dumps(cfg, indent=2, ensure_ascii=False), encoding="utf-8")
         self._hud.cfg_vivo.update({k: list(v) for k, v in novos.items() if k in SEGURANCA})
-        for k in ("hud_pilula", "camera_gestos"):  # a pílula muda de tamanho na hora; a câmera vale no próximo "ativar gestos"
+        for k in ("hud_pilula", "camera_gestos", "interface_nova"):  # a pílula muda de tamanho na hora; a câmera vale no próximo "ativar gestos"
             if k in novos:
                 self._hud.cfg_vivo[k] = novos[k]
         if reiniciar:
@@ -281,6 +314,9 @@ class HUD(hud.HUD):
         self.usar_notch = cfg.get("hud_notch", True)
         self.hwnd_notch, self._mouse_notch, self._pilula, self.ajustes = None, False, None, None
         self._no_jogo, self._pid_jogo = False, None
+        self.pedido_parar = False      # Esc/microfone na interface nova: o jarvis.py corta a fala e a escuta
+        self.falas = collections.deque(maxlen=60)  # frases do Jarvis ainda não mostradas na interface
+        self.voce, self.nivel_mic = None, 0.0      # (instante, texto) do último pedido falado; volume do microfone
         self.cfg_vivo = cfg            # o mesmo dicionário que as ferramentas usam (a aba Segurança vale na hora)
         self._holo, self._trava_holo = None, threading.Lock()  # Holodesk (holodesk.html), aberto por voz/roda
         self.gestos = None  # gestos.Gestos: só existe depois do primeiro "ativar gestos" (carrega o MediaPipe)
@@ -340,7 +376,7 @@ class HUD(hud.HUD):
         k = dpi * z
         w, h = round(760 * k), round(560 * k)
         self.ajustes = webview.create_window(TITULO_AJ, url=(PASTA / "hud_ajustes.html").as_uri(), width=w, height=h,
-                                             background_color="#070f16", js_api=_ApiAjustes(self),
+                                             background_color="#03070d", js_api=_ApiAjustes(self), frameless=True, easy_drag=False,
                                              min_size=(round(600 * k), round(420 * k)))
         self.ajustes.events.loaded += lambda: self.ajustes and self.ajustes.evaluate_js(
             f"document.documentElement.style.zoom = {z:.3f}")  # texto renderizado maior (nítido), não esticado
@@ -360,7 +396,9 @@ class HUD(hud.HUD):
                 except Exception:
                     pass
             elif acao == "ativar" and not aberto:
-                self._holo = webview.create_window(TITULO_HOLO, url=(PASTA / "holodesk.html").as_uri(), x=0, y=0,
+                pagina = "interface.html" if self.cfg_vivo.get("interface_nova", True) else "holodesk.html"
+                self.falas.clear()  # frases ditas com ela fechada não aparecem como resposta nova
+                self._holo = webview.create_window(TITULO_HOLO, url=(PASTA / pagina).as_uri(), x=0, y=0,
                                                    fullscreen=True, frameless=True, easy_drag=False, background_color="#02060a",
                                                    js_api=_ApiHolo(self))
                 self._holo.events.closed += lambda: setattr(self, "_holo", None)  # Alt+F4
@@ -442,7 +480,8 @@ class HUD(hud.HUD):
             return
         self._fala_apres = None
         api = type("ApiApres", (), {"fechar": lambda _s: self._fechar_apres()})()
-        self._apres = webview.create_window("Jarvis - Apresentação", url=(PASTA / "apresentacao.html").as_uri(),
+        pagina = "apresentacao_esfera.html" if self.cfg_vivo.get("interface_nova", True) else "apresentacao.html"
+        self._apres = webview.create_window("Jarvis - Apresentação", url=(PASTA / pagina).as_uri(),
                                             fullscreen=True, on_top=True, frameless=True, background_color="#02060a",
                                             js_api=api)
         self._apres.events.closed += self._fechar_apres  # Esc, duplo clique, Alt+F4 ou fim
@@ -657,8 +696,12 @@ class HUD(hud.HUD):
             if self.estado == "jogo" and (self._holo or self._laterais):  # modo jogo libera as telas e a memória
                 self.centro("encerrar")
             if self._holo:
-                self._js(self._holo, {"estado": self.estado, "cerebro": self.cerebro, "d": self.dados,
-                                      "gestos": self.gestos.estado if self.gestos else None})
+                boca = getattr(self, "boca", None)
+                nivel = (min(1.0, boca.nivel_saida(0.15) / 6000) if boca and self.estado == "falando"
+                         else min(1.0, self.nivel_mic / 2500) if self.estado == "ouvindo" else 0.0)
+                falas = [self.falas.popleft() for _ in range(len(self.falas))]
+                self._js(self._holo, {"estado": self.estado, "cerebro": self.cerebro, "d": self.dados, "nivel": nivel,
+                                      "falas": falas, "voce": self.voce, "gestos": self.gestos.estado if self.gestos else None})
             for j in list(self._laterais):
                 self._js(j, {"centro": "ativo" if self._holo else "espera", "estado": self.estado, "d": self.dados})
             if getattr(self, "_apres", None):  # apresentação aberta: confere a frase a cada 0,1 s
@@ -666,7 +709,9 @@ class HUD(hud.HUD):
                     self._sincronizar_apres()
                     time.sleep(0.08)
             self._sincronizar_apres()
-            time.sleep(1.0 if self.estado == "jogo" else 0.08 if getattr(self, "_apres", None) else 0.25)
+            # a esfera pulsa com a voz: com a interface aberta ouvindo/falando, atualiza mais vezes
+            rapido = getattr(self, "_apres", None) or (self._holo and self.estado in ("ouvindo", "falando"))
+            time.sleep(1.0 if self.estado == "jogo" else 0.08 if rapido else 0.25)
 
     def _criar_overlay(self):
         """Overlay de FPS do jogo. Só nasce no primeiro jogo: escondido ele ocupava ~50 MB e um processo à toa."""
@@ -832,7 +877,7 @@ class HUD(hud.HUD):
             return None
         if pid.value == os.getpid():  # uma janela do próprio Jarvis na frente não tira do jogo
             return self._pid_jogo if self._pid_jogo and psutil.pid_exists(self._pid_jogo) else None
-        if nome in ("explorer.exe", "python.exe", "pythonw.exe"):
+        if nome in ("explorer.exe", "python.exe", "pythonw.exe", "jarvis.exe"):
             return None
         # quem já foi visto como jogo continua sendo: a detecção de tela cheia oscila (ex.: Assetto Corsa sem bordas)
         if pid.value == self._pid_jogo or nome in self.jogos or tela_cheia() or self._ocupa_tela():
