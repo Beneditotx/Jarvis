@@ -14,7 +14,7 @@ Atualizado em 13/12/2026.
 
 - Overlay de FPS também fora de jogo: roda > HARDWARE > OVERLAY ou "mostrar overlay de FPS"; mede o app da frente pelo RivaTuner.
 
-- Etapa 3, gestos (gestos.py): "ativar gestos", botão GESTOS no Holodesk; câmera em Ajustes > Gestos, com prévia. A mão move o cursor como um touchpad (parte de onde ele está), pinça clica/arrasta, mão aberta 1 s = Esc, punho = pausa. Vive junto com o Holodesk. MediaPipe instalado com --no-deps; o modelo fica em modelos/ (baixado sozinho se faltar).
+- Etapa 3, gestos (gestos.py): "ativar gestos", botão GESTOS no Holodesk; câmera em Ajustes > Gestos, com prévia. A mão move o cursor como um touchpad (parte de onde ele está), pinça clica/arrasta, mão aberta 1 s = Esc, punho = pausa. Valem no PC todo (GESTOS na roda liga/desliga), não só no Holodesk; o modo jogo desliga. Cursor alcança todos os monitores. MediaPipe instalado com --no-deps; o modelo fica em modelos/ (baixado sozinho se faltar).
 
 ## Próximo
 - Usuário testar as Etapas 1 e 2 no Jarvis real (só testadas no navegador e com simulação).

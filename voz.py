@@ -270,7 +270,8 @@ class Boca:
         veloc = self.velocidade * (self.eleven_ajustes.get("speed") or 1.0)
         # multilingual_v2: mais lento que o flash, mas fiel à voz clonada (o flash deixa ela fina).
         # Sem language_code, como no site: forçar "pt" puxava o sotaque para outro lado (aceita 0.7 a 1.2 de velocidade)
-        corpo = {"text": texto, "model_id": "eleven_multilingual_v2",
+        # seed fixa: cada frase sorteava uma variação nova e o tom mudava de vez em quando
+        corpo = {"text": texto, "model_id": "eleven_multilingual_v2", "seed": 1234,
                  "voice_settings": dict(self.eleven_ajustes, speed=min(1.2, max(0.7, veloc)))}
         # cada frase é gerada sozinha: a anterior mantém o tom e o sotaque (frases curtas saíam estranhas).
         # Frase solta (avisos, início de resposta): uma frase fixa ancora o tom, senão cada aviso saía num tom

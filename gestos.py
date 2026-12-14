@@ -1,10 +1,10 @@
 """Gestos com a mão na webcam: a mão move o cursor como um touchpad (a partir de onde ele está), a pinça clica/arrasta, a mão aberta parada é "voltar"
-(Esc) e o punho fechado pausa. MediaPipe Hand Landmarker roda no processador; nenhuma imagem é gravada ou enviada.
+(Esc, só nas janelas do Jarvis) e o punho fechado pausa. MediaPipe Hand Landmarker roda no processador; nenhuma imagem é gravada ou enviada.
 
 O cursor e os cliques são os do Windows (SetCursorPos/mouse_event): o Holodesk recebe os mesmos Pointer Events
 do mouse, e os gestos funcionam em qualquer janela enquanto estiverem ligados.
 """
-import ctypes, ctypes.wintypes, math, sys, threading, time, types, urllib.request
+import ctypes, ctypes.wintypes, math, os, sys, threading, time, types, urllib.request
 from pathlib import Path
 
 PASTA = Path(__file__).resolve().parent
@@ -110,6 +110,11 @@ class Gestos:
 
     @staticmethod
     def _esc():
+        # só nas janelas do Jarvis (fecha o Holodesk): em outro app a mão aberta parada tiraria vídeo da tela cheia etc.
+        pid = ctypes.wintypes.DWORD()
+        u32.GetWindowThreadProcessId(u32.GetForegroundWindow(), ctypes.byref(pid))
+        if pid.value != os.getpid():
+            return
         u32.keybd_event(0x1B, 0, 0, 0)
         u32.keybd_event(0x1B, 0, 2, 0)
 
@@ -126,8 +131,9 @@ class Gestos:
                 raise RuntimeError(f"não consegui abrir a câmera {self.camera + 1}")
             fx, fy = _UmEuro(), _UmEuro()
             anterior, cur, ponto_c = None, [0.0, 0.0], ctypes.wintypes.POINT()
-            # tela principal (a do Holodesk)
+            # a velocidade segue a tela principal; o limite é a área de todos os monitores (o retrato fica em x negativo)
             largura, altura = u32.GetSystemMetrics(0), u32.GetSystemMetrics(1)
+            vx, vy, vw, vh = (u32.GetSystemMetrics(i) for i in (76, 77, 78, 79))
             aberta_desde, ultimo_esc, falhas, t0, ms = None, -math.inf, 0, time.monotonic(), -1
             while not self._parar.is_set():
                 ok, quadro = cap.read()
@@ -169,8 +175,8 @@ class Gestos:
                         cur = [float(ponto_c.x), float(ponto_c.y)]  # o mouse de verdade mexeu: segue dali
                     if agora - visto_desde > ESTABILIZAR_S:
                         # float: movimentos lentos de menos de 1 px por quadro se somam em vez de sumir no arredondamento
-                        cur[0] = min(max(cur[0] + (hx - anterior[0]) / ALCANCE_X * largura, 0), largura - 1)
-                        cur[1] = min(max(cur[1] + (hy - anterior[1]) / ALCANCE_Y * altura, 0), altura - 1)
+                        cur[0] = min(max(cur[0] + (hx - anterior[0]) / ALCANCE_X * largura, vx), vx + vw - 1)
+                        cur[1] = min(max(cur[1] + (hy - anterior[1]) / ALCANCE_Y * altura, vy), vy + vh - 1)
                         u32.SetCursorPos(round(cur[0]), round(cur[1]))
                 anterior = (hx, hy)
                 self._apertar() if fechada else self._soltar()

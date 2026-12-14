@@ -221,7 +221,7 @@ const ESTADOS = {  // texto, cor, s por volta, ritmo do pulso, tamanho do pulso
 
 // ---------- roda de comandos: anel entre os raios 84 e 150 ----------
 const CMDS = [  // id, rótulo, ícone (Segoe MDL2 Assets)
-  ["holodesk","HOLODESK","\uE80A"], ["hardware","HARDWARE","\uE7F4"], ["clima","CLIMA","\uE706"],
+  ["holodesk","HOLODESK","\uE80A"], ["gestos","GESTOS","\uE815"], ["hardware","HARDWARE","\uE7F4"], ["clima","CLIMA","\uE706"],
   ["noticias","NOTÍCIAS","\uE774"], ["ajustes","AJUSTES","\uE713"], ["lembretes","LEMBRETES","\uE823"],
   ["jogo","MODO JOGO","\uE7FC"], ["overlay","OVERLAY FPS","\uE890"], ["conversor","CONVERSOR","\uE8AB"], ["ia","IA LOCAL","\uE950"], ["voz","FALAR","\uE720"], ["minimizar","MINIMIZAR","\uE921"] ];
 const HW = [  // submenu HARDWARE: o painel mostra cada peça como o CPU-Z / GPU-Z
@@ -370,7 +370,7 @@ function comando(id, rot) {
   if (id === "monitor" || id.startsWith("v:")) { vista(id === "monitor" ? "sistema" : id.slice(2)); avisar(rot); return; }
   if (id === "minimizar") abrirRoda(false);
   avisar(rot);
-  if (api()) pywebview.api.comando(id);
+  if (api()) pywebview.api.comando(id).then(t => t && avisar(t));
 }
 
 // ---------- painel: STATUS (barras ao vivo) ou ficha de uma peça ----------

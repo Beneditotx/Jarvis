@@ -109,12 +109,12 @@ const ABAS = [
     ["overlay_fps", "Overlay de FPS no jogo", "", "chave"],
     ["jogos", "Lista de jogos", "Um executável por linha.", "linhas"]]],
   ["Gestos", "", [
-    ["camera_gestos", "Câmera dos gestos", "\"Hey Jarvis, ativar gestos\" liga a câmera e abre o Holodesk; fechar o Holodesk desliga. A imagem fica só na memória, nada é gravado.", "lista", "cameras"]],
+    ["camera_gestos", "Câmera dos gestos", "\"Hey Jarvis, ativar gestos\" liga a câmera e o controle do mouse no PC todo; "desativar gestos" (ou GESTOS na roda) desliga, e o modo jogo também. A imagem fica só na memória, nada é gravado.", "lista", "cameras"]],
     () => `<div class="campo"><div><div class="rot">Prévia</div><div class="dica">Câmeras deste PC: ${esc((listas.nomes_cameras || []).join(", ") || "nenhuma encontrada")}.
       A ordem dos nomes pode não ser a dos números: confira pela foto. A câmera IR (Windows Hello) mostra imagem escura e cinza.</div></div>
       <button class="botao" onclick="previa()">Ver foto</button></div><img id="previa" style="display:none;max-width:320px;border-radius:8px;margin-top:10px">
       <div class="dica" style="margin-top:14px">Mão = move o cursor como um touchpad, a partir de onde ele está · pinça (polegar no indicador) = clicar; segurar = arrastar ·
-      mão aberta parada 1 s = Esc (fecha o Holodesk) · punho = pausa, para reposicionar a mão.</div>`],
+      mão aberta parada 1 s = Esc, só nas janelas do Jarvis (fecha o Holodesk) · punho = pausa, para reposicionar a mão.</div>`],
   ["Segurança", "", [
     ["acoes_confirmar", "Sempre pedir confirmação", "O Jarvis pergunta antes e só faz se você disser \"sim\". Desligar o PC e mandar WhatsApp já pedem sempre; e qualquer ação depois de ele ler um site, a tela ou uma notificação também.", "marcas", "acoes"],
     ["acoes_bloqueadas", "Ações bloqueadas", "O Jarvis nunca faz estas, nem por voz, nem pelo celular, nem em rotinas.", "marcas", "acoes"]],

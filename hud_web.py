@@ -136,7 +136,7 @@ class _ApiHolo:  # holodesk.html
             self._hud.holodesk("desativar")
 
     def comando(self, nome):
-        self._hud._comando(str(nome))
+        return self._hud._comando(str(nome))
 
     def ficha(self):
         return self._hud.sens.ficha()
@@ -155,7 +155,7 @@ class _Api:  # o que o HTML pode chamar: window.pywebview.api.<método>
         self._hud = hud_
 
     def comando(self, nome):
-        self._hud._comando(str(nome))
+        return self._hud._comando(str(nome))
 
     def forma(self, roda, painel):
         self._hud._forma(bool(roda), bool(painel))
@@ -280,7 +280,7 @@ class HUD(hud.HUD):
         self._ativo_ate = 0.0          # até quando fica à mostra depois de falar (só sem a pílula)
         self.usar_notch = cfg.get("hud_notch", True)
         self.hwnd_notch, self._mouse_notch, self._pilula, self.ajustes = None, False, None, None
-        self._no_jogo = False
+        self._no_jogo, self._pid_jogo = False, None
         self.cfg_vivo = cfg            # o mesmo dicionário que as ferramentas usam (a aba Segurança vale na hora)
         self._holo, self._trava_holo = None, threading.Lock()  # Holodesk (holodesk.html), aberto por voz/roda
         self.gestos = None  # gestos.Gestos: só existe depois do primeiro "ativar gestos" (carrega o MediaPipe)
@@ -303,8 +303,8 @@ class HUD(hud.HUD):
             self.alternar_overlay()
         elif nome == "overlay_fora":
             self.overlay_fora = not self.overlay_fora
-        elif nome == "gestos":
-            self.modo_gestos("alternar")
+        elif nome == "gestos":  # a roda mostra o resultado: sem o Holodesk não há outro indicador
+            return "GESTOS LIGADOS" if self.modo_gestos("alternar") == "ativar" else "GESTOS DESLIGADOS"
         elif nome == "holodesk":
             self.holodesk("alternar")
         elif nome == "ia":
@@ -354,7 +354,6 @@ class HUD(hud.HUD):
             if acao == "alternar":
                 acao = "desativar" if aberto else "ativar"
             if acao == "desativar" and aberto:
-                self._parar_gestos()
                 janela, self._holo = self._holo, None
                 try:
                     janela.destroy()
@@ -364,7 +363,7 @@ class HUD(hud.HUD):
                 self._holo = webview.create_window(TITULO_HOLO, url=(PASTA / "holodesk.html").as_uri(), x=0, y=0,
                                                    fullscreen=True, frameless=True, easy_drag=False, background_color="#02060a",
                                                    js_api=_ApiHolo(self))
-                self._holo.events.closed += lambda: (setattr(self, "_holo", None), self._parar_gestos())  # Alt+F4
+                self._holo.events.closed += lambda: setattr(self, "_holo", None)  # Alt+F4
                 self._holo.events.shown += lambda: (_por_icone(TITULO_HOLO), _trazer_para_frente(TITULO_HOLO))
         return acao
 
@@ -373,7 +372,7 @@ class HUD(hud.HUD):
             self.gestos.desligar()
 
     def modo_gestos(self, acao="alternar"):
-        """Gestos com a webcam. Vivem junto com o Holodesk: ativar abre o Holodesk; fechá-lo desliga a câmera."""
+        """Gestos com a webcam, no PC todo. Ficam ligados até "desativar gestos" (voz, roda ou Holodesk) ou o modo jogo."""
         ligado = bool(self.gestos and self.gestos.ligado)
         if acao == "alternar":
             acao = "desativar" if ligado else "ativar"
@@ -383,7 +382,6 @@ class HUD(hud.HUD):
         if self.gestos is None:
             import gestos
             self.gestos = gestos.Gestos()
-        self.holodesk("ativar")
         self.gestos.ligar(int(self.cfg_vivo.get("camera_gestos", 0)))
         return acao
 
@@ -596,7 +594,11 @@ class HUD(hud.HUD):
                 self.janela.hide()
             elif no_jogo and not jogo and self.visivel:
                 self._mostrar(self.janela, TITULO, False)
+            if bool(jogo) != no_jogo:  # rastro para quando o overlay sumir de novo
+                print(f"   HUD: {'jogo na frente (pid ' + str(jogo) + ')' if jogo else 'saiu do jogo'}")
             no_jogo = self._no_jogo = bool(jogo)
+            if self.estado == "jogo" and self.gestos and self.gestos.ligado:  # mão no volante/teclado não pode clicar no jogo
+                self._parar_gestos()
             # overlay: no jogo e ligado (atalho/bandeja alternam), ou pedido fora de jogo
             if ((no_jogo and self.cfg_overlay) or self.overlay_fora) != ov_visivel:
                 ov_visivel = not ov_visivel
@@ -828,9 +830,15 @@ class HUD(hud.HUD):
             nome = psutil.Process(pid.value).name().lower()
         except psutil.Error:
             return None
+        if pid.value == os.getpid():  # uma janela do próprio Jarvis na frente não tira do jogo
+            return self._pid_jogo if self._pid_jogo and psutil.pid_exists(self._pid_jogo) else None
         if nome in ("explorer.exe", "python.exe", "pythonw.exe"):
             return None
-        return pid.value if nome in self.jogos or tela_cheia() or self._ocupa_tela() else None
+        # quem já foi visto como jogo continua sendo: a detecção de tela cheia oscila (ex.: Assetto Corsa sem bordas)
+        if pid.value == self._pid_jogo or nome in self.jogos or tela_cheia() or self._ocupa_tela():
+            self._pid_jogo = pid.value
+            return pid.value
+        return None
 
     @staticmethod
     def _ocupa_tela():

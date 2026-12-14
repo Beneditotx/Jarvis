@@ -403,8 +403,8 @@ class Ferramentas:
         self.hud_obj.modo_gestos(acao)
         if acao == "desativar":
             return "Gestos desligados e câmera desligada."
-        return ("Gestos ativos no Holodesk: o indicador move o cursor, a pinça clica e arrasta, a mão aberta parada "
-                "fecha e o punho pausa. A câmera desliga quando o Holodesk fecha.")
+        return ("Gestos ativos no PC todo: a mão move o cursor como um touchpad, a pinça clica e arrasta, o punho pausa "
+                "e a mão aberta parada fecha o Holodesk. Ficam ligados até pedir para desativar ou entrar no modo jogo.")
 
     def overlay_fps(self, acao="mostrar"):
         if self.hud_obj is None or not hasattr(self.hud_obj, "overlay_fora"):
@@ -695,7 +695,7 @@ ESQUEMAS = [
                          "cadeado, sem Holodesk); desativar: 'desativar monitor', fecha o Holodesk e todos voltam a "
                          "EM ESPERA; encerrar: fechar o Centro de Comando", ["acao"],
        acao={"type": "string", "enum": ["ativar", "espera", "desativar", "encerrar"]}),
-    _f("gestos", "Liga ou desliga o controle por gestos com a mão na webcam (abre o Holodesk)",
+    _f("gestos", "Liga ou desliga o controle do mouse por gestos com a mão na webcam, no PC todo",
        ["acao"], acao={"type": "string", "enum": ["ativar", "desativar"]}),
     _f("overlay_fps", "Mostra ou esconde o overlay de FPS (FPS, 1% low, CPU, GPU, RAM, VRAM) fora de jogo, "
                       "sobre o app da frente", ["acao"], acao={"type": "string", "enum": ["mostrar", "esconder"]}),
