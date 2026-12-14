@@ -3,7 +3,8 @@
 Atualizado em 14/12/2026.
 
 ## Publicado
-- **v1.6.0** (tag no GitHub; release criada pelo link pré-preenchido, o usuário clica em Publish).
+- **v1.6.1** (tag no GitHub; release criada pelo link pré-preenchido, o usuário clica em Publish): esfera do
+  menu circular nítida (o canvas agora conta o zoom do CSS da janela).
 - **Interface nova:** `interface.html` com a esfera WebGL (`esfera.js`), chat, ações rápidas e os painéis Sistema,
   Hardware, Ações e Lembretes, que são arrastáveis. Ajustes > "Interface nova" desligado volta ao `holodesk.html`.
 - **Apresentação cinematográfica** (`apresentacao_esfera.html`): atos ligados às frases e som sintetizado. As
@@ -17,7 +18,7 @@ Atualizado em 14/12/2026.
 - **README** (PT e EN) com imagens reais em `imagens/`.
 
 ## Pendente com o usuário
-- Publicar a release v1.6.0 pelo link.
+- Publicar as releases v1.6.0 e v1.6.1 pelos links.
 - Trocar o atalho da inicialização do Windows (pasta Startup) de `venv\Scripts\pythonw.exe` para
   `venv\Jarvis\Jarvis.exe`. Daqui não dá para alterar de verdade (a pasta é virtualizada); foi passado o
   comando PowerShell para ele rodar.
