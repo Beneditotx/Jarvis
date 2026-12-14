@@ -104,7 +104,9 @@ void main() {
     montar(x, vel = 1.4) { this.montAlvo = Math.max(0, Math.min(1, x)); this.montVel = vel; }
 
     _medir() {  // densidade limitada: a 3440×1440 cada pixel a mais custa no vídeo integrado
-      this.dpr = this._red ? 1 : Math.min(devicePixelRatio || 1, 1.5);
+      // clientWidth ignora o zoom do CSS (menu circular): sem ele o canvas sai esticado e pixelado
+      this.zoom = this.cv.currentCSSZoom || 1;
+      this.dpr = (this._red ? 1 : Math.min(devicePixelRatio || 1, 1.5)) * this.zoom;
       this.cv.width = Math.round(this.cv.clientWidth * this.dpr);
       this.cv.height = Math.round(this.cv.clientHeight * this.dpr);
       if (this.gl) this.gl.viewport(0, 0, this.cv.width, this.cv.height);
@@ -144,7 +146,7 @@ void main() {
       const L = this.lugar(), d = this.dpr;
       const v = { t: this.t, giro: this.giroAc, onda: this.cur.onda * red, agita: this.cur.agita * red, nivel: this.niv,
                   pulso: this.pulso, montar: this.mont, x: L.x * d, y: L.y * d, r: L.r * d,
-                  tam: Math.max(2.4, Math.min(7, L.r * d / 62)) };
+                  tam: this.zoom * Math.max(2.4, Math.min(7, L.r * d / this.zoom / 62)) };  // zoom: mesmo visual, mais pixels
       this.modo === "webgl" ? this._gl(v) : this._2d(v);
     }
     _gl(v) {

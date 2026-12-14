@@ -608,7 +608,7 @@ class HUD(hud.HUD):
         PRONTO.set()
         ok.wait()
         ok3.wait(15)  # janela escondida: não deixa travar se o evento não vier
-        self.janela.evaluate_js(f"document.body.style.zoom = {z}")
+        self.janela.evaluate_js(f"document.body.style.zoom = {z}; typeof esfera == 'object' && esfera && esfera._medir()")
         self.notch.evaluate_js(f"document.documentElement.style.zoom = {self.kp / dpi:.3f}")
         self.hwnd = self._preparar(TITULO, atravessar=False)
         self.hwnd_notch = self._preparar(TITULO_NOTCH, atravessar=False)
