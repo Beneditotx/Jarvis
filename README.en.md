@@ -14,6 +14,10 @@ keeps track of your reminders, watches over your PC and talks to you like a poli
 ![Claude](https://img.shields.io/badge/AI-Claude%20%2B%20Ollama-D97757?style=for-the-badge&logo=anthropic&logoColor=white)
 ![PT-BR](https://img.shields.io/badge/speaks-PT--BR-009C3B?style=for-the-badge)
 
+<img src="imagens/interface.jpg" alt="The new interface: chat, PC panels and the sphere that reacts to the voice" width="100%">
+
+<sub>The new interface: chat, PC panels and the sphere that reacts to the voice</sub>
+
 </div>
 
 > 🇧🇷 **Language note:** Jarvis currently listens and speaks in **Brazilian Portuguese**.
@@ -33,6 +37,19 @@ sentence by sentence while he is still thinking. You can interrupt him at any ti
   and on the CPU when it isn't (great for laptops).
 - 🗣️ **Natural voice:** Microsoft or ElevenLabs neural voices, with an offline voice (Piper) as backup.
 - 🎮 **Stays out of your games:** switches to *game mode* on its own, frees memory and comes back when you call.
+
+## 📸 Real screenshots
+
+<table>
+<tr>
+<td width="50%"><img src="imagens/apresentacao-online.jpg" alt="The intro show (“apresente-se”): all systems online"><br><sub>The intro show (“apresente-se”): all systems online</sub></td>
+<td width="50%"><img src="imagens/apresentacao-modulo.jpg" alt="The intro show presenting each module"><br><sub>The intro show presenting each module</sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="imagens/apresentacao-final.jpg" alt="The end of the intro: say “Hey Jarvis”"><br><sub>The end of the intro: say “Hey Jarvis”</sub></td>
+<td width="50%" align="center"><img src="imagens/menu-circular.jpg" alt="The circular menu, always at hand in the screen corner" width="70%"><br><sub>The circular menu, always at hand in the screen corner</sub></td>
+</tr>
+</table>
 
 ## 🚀 What he does
 

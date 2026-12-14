@@ -14,6 +14,10 @@ cuida dos seus lembretes, vigia o PC e conversa com você como um mordomo educad
 ![Claude](https://img.shields.io/badge/IA-Claude%20%2B%20Ollama-D97757?style=for-the-badge&logo=anthropic&logoColor=white)
 ![PT-BR](https://img.shields.io/badge/idioma-PT--BR-009C3B?style=for-the-badge)
 
+<img src="imagens/interface.jpg" alt="A interface nova: conversa, painéis do PC e a esfera que reage à voz" width="100%">
+
+<sub>A interface nova: conversa, painéis do PC e a esfera que reage à voz</sub>
+
 </div>
 
 ---
@@ -30,6 +34,19 @@ frase a frase, enquanto ainda está pensando, e você pode interromper a qualque
   ligada e no processador quando não está (ótimo para notebooks).
 - 🗣️ **Fala natural:** vozes neurais da Microsoft ou ElevenLabs, com voz offline (Piper) de reserva.
 - 🎮 **Não atrapalha os jogos:** entra em *modo jogo* sozinho, libera a memória e volta quando você chama.
+
+## 📸 Imagens reais
+
+<table>
+<tr>
+<td width="50%"><img src="imagens/apresentacao-online.jpg" alt="A apresentação (“apresente-se”): todos os sistemas online"><br><sub>A apresentação (“apresente-se”): todos os sistemas online</sub></td>
+<td width="50%"><img src="imagens/apresentacao-modulo.jpg" alt="A apresentação mostrando cada módulo"><br><sub>A apresentação mostrando cada módulo</sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="imagens/apresentacao-final.jpg" alt="O fim da apresentação: diga “Hey Jarvis”"><br><sub>O fim da apresentação: diga “Hey Jarvis”</sub></td>
+<td width="50%" align="center"><img src="imagens/menu-circular.jpg" alt="O menu circular, sempre à mão no canto da tela" width="70%"><br><sub>O menu circular, sempre à mão no canto da tela</sub></td>
+</tr>
+</table>
 
 ## 🚀 O que ele faz
 
