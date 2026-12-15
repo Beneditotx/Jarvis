@@ -18,6 +18,9 @@ Atualizado em 14/12/2026.
 - **README** (PT e EN) com imagens reais em `imagens/`.
 
 ## Feito, ainda sem release
+- **Arquivos .md e na Área de Trabalho** (`escrever_nota`/`ler_nota`, opções `formato` e `local`): na Área de
+  Trabalho só o nome exato (nunca escreve num arquivo parecido do usuário); substituir guarda a versão antiga na
+  lixeira do Jarvis.
 - **Imagens e vídeos no PC** (`gerador.py`, ferramentas `gerar_imagem`/`gerar_video`, botões "Criar imagem" e
   "Gerar vídeo" da interface): modelos SANA da NVIDIA em `modelos/sana` (~13 GB). Imagem 1024 px em ~30 s
   (~90 s na primeira, carregando do disco); vídeo de 5 s em 832x480 em ~7,5 min (30 passos). Os dois só com a GPU ligada. O resultado

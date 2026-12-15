@@ -673,34 +673,49 @@ class Ferramentas:
         import mensagens, tela
         return mensagens.enviar_whatsapp(self.pasta, contato, mensagem, melhor, tela.janela_ativa, tela.tecla)
 
-    # ---------- notas (só na pasta Documentos\Jarvis) ----------
-    def _arquivo_nota(self, titulo):
-        nome = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "", str(titulo)).strip(" .")[:80] or "nota"
-        existentes = {p.stem: p for p in self.notas.glob("*.txt")} if self.notas.exists() else {}
-        achado = melhor(nome, existentes)
-        return existentes[achado] if achado else self.notas / f"{nome}.txt"
+    # ---------- notas: .txt ou .md, em Documentos\Jarvis ou na Área de Trabalho ----------
+    def _pasta_nota(self, local):
+        return _pasta_documentos(0x10, "Desktop") if local == "area_de_trabalho" else self.notas  # 0x10 Área de Trabalho
 
-    def escrever_nota(self, titulo, texto, modo="criar"):
-        self.notas.mkdir(parents=True, exist_ok=True)
-        arq = self._arquivo_nota(titulo)
+    def _arquivo_nota(self, titulo, local="jarvis", ext=None):
+        pasta = self._pasta_nota(local)
+        nome = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "", str(titulo)).strip(" .")[:80] or "nota"
+        nome = re.sub(r"\.(txt|md)$", "", nome, flags=re.I)  # "ideias.md" -> "ideias"
+        tipos = (ext,) if ext else (".txt", ".md")
+        existentes = {p.stem: p for p in pasta.glob("*") if p.suffix.lower() in tipos} if pasta.exists() else {}
+        if pasta == self.notas:
+            achado = melhor(nome, existentes)
+        else:  # na Área de Trabalho só o nome exato: nunca escrever num arquivo do usuário só parecido
+            achado = next((k for k in existentes if k.lower() == nome.lower()), None)
+        return existentes[achado] if achado else pasta / f"{nome}{ext or '.txt'}"
+
+    def escrever_nota(self, titulo, texto, modo="criar", formato="txt", local="jarvis"):
+        arq = self._arquivo_nota(titulo, local, ".md" if formato == "md" else ".txt")
+        arq.parent.mkdir(parents=True, exist_ok=True)
+        onde = "na Área de Trabalho" if local == "area_de_trabalho" else "em Documentos\\Jarvis"
         if modo == "criar" and arq.exists():
             modo = "adicionar"
         if modo == "adicionar" and arq.exists():
             with open(arq, "a", encoding="utf-8") as f:
                 f.write(("\n" if arq.stat().st_size else "") + texto)
-            return f"Acrescentei à nota {arq.stem}."
+            return f"Acrescentei ao arquivo {arq.name} {onde}."
+        if arq.exists():  # substituir: a versão antiga fica na lixeira do Jarvis
+            lixo = self.notas / "lixeira"
+            lixo.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(arq, lixo / f"{arq.stem}_{datetime.now():%Y%m%d%H%M%S}{arq.suffix}")
         arq.write_text(texto, encoding="utf-8")
-        return f"Nota {arq.stem} salva em Documentos\\Jarvis."
+        return f"Arquivo {arq.name} salvo {onde}."
 
-    def ler_nota(self, titulo):
-        arq = self._arquivo_nota(titulo)
+    def ler_nota(self, titulo, local="jarvis"):
+        arq = self._arquivo_nota(titulo, local)
         if not arq.exists():
             return f"ERRO: não existe nota chamada {titulo}."
         texto = arq.read_text(encoding="utf-8", errors="replace")
         return f"Nota {arq.stem}: " + (texto[:1200] + " [...]" if len(texto) > 1200 else texto)
 
     def listar_notas(self):
-        notas = sorted(self.notas.glob("*.txt"), key=lambda p: -p.stat().st_mtime) if self.notas.exists() else []
+        notas = sorted((p for p in self.notas.glob("*") if p.suffix.lower() in (".txt", ".md")),
+                       key=lambda p: -p.stat().st_mtime) if self.notas.exists() else []
         return ("Notas: " + ", ".join(p.stem for p in notas[:15])) if notas else "Nenhuma nota ainda."
 
     def apagar_nota(self, titulo):
@@ -709,7 +724,7 @@ class Ferramentas:
             return f"ERRO: não existe nota chamada {titulo}."
         lixo = self.notas / "lixeira"
         lixo.mkdir(exist_ok=True)
-        arq.replace(lixo / f"{arq.stem}_{datetime.now():%Y%m%d%H%M%S}.txt")
+        arq.replace(lixo / f"{arq.stem}_{datetime.now():%Y%m%d%H%M%S}{arq.suffix}")
         return f"Nota {arq.stem} movida para a lixeira do Jarvis (Documentos\\Jarvis\\lixeira)."
 
     def bloquear_tela(self):
@@ -814,9 +829,14 @@ ESQUEMAS = [
        app="filtrar por app ou pessoa, opcional", quantidade={"type": "integer"}),
     _f("enviar_whatsapp", "Envia mensagem no WhatsApp para um contato cadastrado", ["contato", "mensagem"],
        contato="nome do contato", mensagem="texto exato da mensagem"),
-    _f("escrever_nota", "Cria ou edita uma nota de texto", ["titulo", "texto"], titulo="nome da nota",
-       texto="conteúdo", modo={"type": "string", "enum": ["criar", "adicionar", "substituir"]}),
-    _f("ler_nota", "Lê uma nota", ["titulo"], titulo="nome da nota"),
+    _f("escrever_nota", "Cria ou edita um arquivo de texto (.txt) ou Markdown (.md), na pasta Documentos\\Jarvis "
+                        "ou na Área de Trabalho", ["titulo", "texto"], titulo="nome do arquivo",
+       texto="conteúdo completo (em md: títulos com #, listas com -)",
+       modo={"type": "string", "enum": ["criar", "adicionar", "substituir"]},
+       formato={"type": "string", "enum": ["txt", "md"], "description": "padrão txt; md quando pedirem Markdown"},
+       local={"type": "string", "enum": ["jarvis", "area_de_trabalho"], "description": "padrão jarvis (Documentos\\Jarvis)"}),
+    _f("ler_nota", "Lê uma nota ou arquivo de texto", ["titulo"], titulo="nome da nota",
+       local={"type": "string", "enum": ["jarvis", "area_de_trabalho"]}),
     _f("listar_notas", "Lista as notas"),
     _f("apagar_nota", "Apaga uma nota (vai para a lixeira do Jarvis)", ["titulo"], titulo="nome da nota"),
     _f("abrir_arquivo", "Abre um arquivo ou pasta do usuário", ["nome"], nome="nome do arquivo ou pasta"),
