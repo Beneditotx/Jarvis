@@ -348,6 +348,115 @@ class _ApiHardware(_ApiAjustes):  # janelas de sensores e de benchmark (a mesma 
                 "meta": {"nomes": benchmark.NOMES, "unidades": benchmark.UNIDADES, "referencia": benchmark.REFERENCIA}}
 
 
+class _Halo:
+    """Borda suave do orbe/roda. O recorte da janela (SetWindowRgn) é pixel a pixel, sem suavização, e o pywebview
+    não faz janela transparente de verdade no Windows. Esta janela fica por cima do HUD (é "dona" dele), não recebe
+    cliques e desenha, com transparência por pixel (UpdateLayeredWindow), um anel fino da cor do fundo na borda do
+    recorte: opaco sobre os degraus e sumindo 1 px para fora, o que vira uma borda lisa."""
+    COR = (3, 7, 13)       # FUNDO #03070d
+    FORA, DENTRO = 1.0, 0.5  # px de tela: o anel vai de r-0,5 até r+1 (+0,5 de suavização); o aro do orbe fica em r-0,4
+    _u, _g = ctypes.WinDLL("user32"), ctypes.WinDLL("gdi32")  # protótipos próprios: não mexe nos de u32/gdi
+
+    def __init__(self, dono):
+        u, g, P = self._u, self._g, ctypes.c_void_p
+        u.CreateWindowExW.restype = P
+        u.CreateWindowExW.argtypes = [wt.DWORD, wt.LPCWSTR, wt.LPCWSTR, wt.DWORD, ctypes.c_int, ctypes.c_int,
+                                      ctypes.c_int, ctypes.c_int, P, P, P, P]
+        u.GetDC.restype, u.GetDC.argtypes = P, [P]
+        u.ReleaseDC.argtypes = [P, P]
+        u.UpdateLayeredWindow.argtypes = [P, P, P, P, P, P, wt.DWORD, P, wt.DWORD]
+        u.ShowWindow.argtypes, u.IsWindowVisible.argtypes = [P, ctypes.c_int], [P]
+        u.GetWindowRect.argtypes = [P, P]
+        g.CreateCompatibleDC.restype, g.CreateCompatibleDC.argtypes = P, [P]
+        g.CreateDIBSection.restype = P
+        g.CreateDIBSection.argtypes = [P, P, ctypes.c_uint, ctypes.POINTER(P), P, wt.DWORD]
+        g.SelectObject.restype, g.SelectObject.argtypes = P, [P, P]
+        g.DeleteObject.argtypes = g.DeleteDC.argtypes = [P]
+        self.dono, self.hwnd, self.forma, self._cache = dono, None, None, {}
+        self._trava, pronto = threading.Lock(), threading.Event()
+        threading.Thread(target=self._laco, args=(pronto,), daemon=True, name="halo").start()
+        pronto.wait(3)
+
+    def _laco(self, pronto):
+        # LAYERED | TRANSPARENT (cliques passam) | TOOLWINDOW | NOACTIVATE | TOPMOST; WS_POPUP com o HUD de dono
+        self.hwnd = self._u.CreateWindowExW(0x80000 | 0x20 | 0x80 | 0x08000000 | 0x8, "Static", None, 0x80000000,
+                                            0, 0, 1, 1, self.dono, None, None, None)
+        pronto.set()
+        msg = wt.MSG()
+        while self.hwnd:  # a thread dona da janela precisa atender mensagens, senão o Windows a dá por travada
+            while self._u.PeekMessageW(ctypes.byref(msg), None, 0, 0, 1):
+                self._u.TranslateMessage(ctypes.byref(msg))
+                self._u.DispatchMessageW(ctypes.byref(msg))
+            ver = self.forma is not None and bool(self._u.IsWindowVisible(self.dono))
+            if ver != bool(self._u.IsWindowVisible(self.hwnd)):  # some e volta junto com o HUD
+                self._u.ShowWindow(self.hwnd, 4 if ver else 0)  # SW_SHOWNOACTIVATE / SW_HIDE
+            time.sleep(0.05)
+
+    @classmethod
+    def _imagem(cls, w, h, s, roda, painel):
+        """BGRA pré-multiplicado do anel suave (desenhado 4x maior e reduzido = antisserrilhado)."""
+        from PIL import Image, ImageChops, ImageDraw
+        import numpy as np
+        q = 4
+        def mascara(folga):  # forma (orbe/roda + painel) com a borda deslocada "folga" px para dentro
+            m = Image.new("L", (w * q, h * q), 0)
+            d = ImageDraw.Draw(m)
+            r = (R_RODA if roda else R_ORBE) * s - folga
+            cx, cy = ORBE[0] * s, ORBE[1] * s
+            d.ellipse([(cx - r) * q, (cy - r) * q, (cx + r) * q, (cy + r) * q], fill=255)
+            if painel:
+                x0, y0, x1, y1 = (v * s for v in PAINEL)
+                d.rounded_rectangle([(x0 + folga) * q, (y0 + folga) * q, (x1 - folga) * q, (y1 - folga) * q],
+                                    radius=max(1, (16 * s - folga) * q), fill=255)
+            return m.reduce(q)
+        a = np.asarray(ImageChops.subtract(mascara(-cls.FORA), mascara(cls.DENTRO)), dtype=np.uint16)
+        bgra = np.empty((h, w, 4), np.uint8)
+        for i, c in enumerate(reversed(cls.COR)):  # B, G, R pré-multiplicados pelo alfa
+            bgra[..., i] = (a * c // 255).astype(np.uint8)
+        bgra[..., 3] = a
+        return bgra.tobytes()
+
+    def desenhar(self, s, roda, painel):
+        if not self.hwnd:
+            return
+        r = wt.RECT()
+        self._u.GetWindowRect(self.dono, ctypes.byref(r))
+        w, h = r.right - r.left, r.bottom - r.top
+        chave = (w, h, s, roda, painel)
+        if not self._cache:  # as outras formas ficam prontas em segundo plano: abrir a roda não engasga
+            def aquecer():
+                for k in [(w, h, s, a, b) for a in (False, True) for b in (False, True)]:
+                    with self._trava:
+                        if k not in self._cache:
+                            self._cache[k] = self._imagem(*k)
+            threading.Thread(target=aquecer, daemon=True).start()
+        with self._trava:
+            if chave not in self._cache:
+                self._cache[chave] = self._imagem(w, h, s, roda, painel)
+            dados = self._cache[chave]
+
+            class BMI(ctypes.Structure):
+                _fields_ = [("tam", wt.DWORD), ("w", ctypes.c_long), ("h", ctypes.c_long), ("planos", wt.WORD),
+                            ("bits", wt.WORD), ("comp", wt.DWORD), ("img", wt.DWORD), ("xp", ctypes.c_long),
+                            ("yp", ctypes.c_long), ("usadas", wt.DWORD), ("imp", wt.DWORD)]
+            bmi = BMI(40, w, -h, 1, 32, 0, 0, 0, 0, 0, 0)  # altura negativa: de cima para baixo
+            tela = self._u.GetDC(None)
+            dc = self._g.CreateCompatibleDC(tela)
+            ptr = ctypes.c_void_p()
+            bmp = self._g.CreateDIBSection(dc, ctypes.byref(bmi), 0, ctypes.byref(ptr), None, 0)
+            ctypes.memmove(ptr, dados, len(dados))
+            velho = self._g.SelectObject(dc, bmp)
+            mistura = (ctypes.c_ubyte * 4)(0, 0, 255, 1)  # AC_SRC_OVER, opacidade 255, AC_SRC_ALPHA
+            self._u.UpdateLayeredWindow(self.hwnd, tela, ctypes.byref(wt.POINT(r.left, r.top)),
+                                        ctypes.byref(wt.SIZE(w, h)), dc, ctypes.byref(wt.POINT(0, 0)), 0,
+                                        mistura, 2)  # ULW_ALPHA
+            self._g.SelectObject(dc, velho)
+            self._g.DeleteObject(bmp)
+            self._g.DeleteDC(dc)
+            self._u.ReleaseDC(None, tela)
+            self.forma = chave
+
+
 class HUD(hud.HUD):
     def __init__(self, cfg, sensores):
         self.cfg_overlay = cfg.get("overlay_fps", True)
@@ -371,6 +480,7 @@ class HUD(hud.HUD):
         self._holo, self._trava_holo = None, threading.Lock()  # Holodesk (holodesk.html), aberto por voz/roda
         self.gestos = None  # gestos.Gestos: só existe depois do primeiro "ativar gestos" (carrega o MediaPipe)
         self.overlay_fora = False  # overlay de FPS também fora de jogo (roda > HARDWARE > OVERLAY, ou por voz)
+        self._halo = None    # _Halo: borda suave do orbe/roda (criada junto com a janela)
         self._laterais = []  # Centro de Comando (centro.html): EM ESPERA com o Holodesk fechado, painéis com ele aberto
         super().__init__(cfg, sensores)
 
@@ -414,6 +524,11 @@ class HUD(hud.HUD):
             p = gdi.CreateRoundRectRgn(x0, y0, x1, y1, round(32 * s), round(32 * s))
             gdi.CombineRgn(rgn, rgn, p, 2)  # RGN_OR
             gdi.DeleteObject(p)
+        if self._halo:  # borda suave por cima dos degraus do recorte (desenhada antes de trocar a forma)
+            try:
+                self._halo.desenhar(s, roda, painel)
+            except Exception as e:
+                print("   HUD: borda suave falhou:", e)
         u32.SetWindowRgn(self.hwnd, rgn, True)  # o Windows passa a ser dono da região
 
     def _abrir_ajustes(self):
@@ -709,6 +824,11 @@ class HUD(hud.HUD):
             u32.SetWindowPos(self.hwnd, 0, x, y, largura, altura, 0x0010 | 0x0004)  # NOACTIVATE | NOZORDER
         if self.hwnd_notch:
             u32.SetWindowPos(self.hwnd_notch, 0, nx, 0, nw, nh, 0x0010 | 0x0004)
+        if self.hwnd:
+            try:
+                self._halo = _Halo(self.hwnd)
+            except Exception as e:  # sem a borda suave o HUD funciona igual, só com a borda serrilhada
+                print("   HUD: borda suave indisponível:", e)
         self._forma(False, False)
         self._notch(False)
         self.visivel, notch_visivel = False, False
