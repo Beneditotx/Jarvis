@@ -5,6 +5,7 @@ contatos.json
 memoria.json
 lembretes.json*
 ultimo_bom_dia.txt
+benchmark.json
 *.log
 
 # gerados, baixados ou grandes

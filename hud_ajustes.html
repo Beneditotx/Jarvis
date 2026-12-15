@@ -113,7 +113,8 @@ const ABAS = [
   ["Geral", "", [
     ["como_te_chamar", "Como te chamar", "Como o Jarvis se dirige a você.", "texto"],
     ["cidade", "Cidade", "Para o clima. Vazio = descobre pela internet.", "texto"],
-    ["cerebro_online", "Modelo da IA online", "Modelo da Anthropic usado nas respostas.", "texto"],
+    ["cerebro_online", "Modelo da IA online", "Modelo da Anthropic usado nas respostas. Vazio = tudo no PC, só com a IA local.", "texto"],
+    ["modelo_ia", "IA local", "Usada sem internet, com o modelo online vazio ou quando o Claude falha. O botão IA LOCAL da roda também troca.", "lista", "ias"],
     ["telegram_responder_em_audio", "Telegram: responder áudio com áudio", "Quando você manda áudio, ele responde na voz dele.", "chave"],
     ["telegram_lembretes", "Telegram: lembretes no celular", "Lembretes vencidos também chegam no Telegram.", "chave"],
     ["bom_dia", "Bom dia", "Na primeira conversa da manhã, dá um resumo com lembretes, clima e notícias.", "chave"],
@@ -276,7 +277,7 @@ async function iniciar() {
   if (iniciar.feito) return;
   iniciar.feito = true;
   const d = await pywebview.api.dados();
-  cfg = d.cfg; listas = { mics: d.mics, saidas: d.saidas, acoes: d.acoes, cameras: d.cameras, nomes_cameras: d.nomes_cameras };
+  cfg = d.cfg; listas = { mics: d.mics, saidas: d.saidas, acoes: d.acoes, cameras: d.cameras, nomes_cameras: d.nomes_cameras, ias: d.ias };
   mostrar(0);
 }
 window.addEventListener("pywebviewready", iniciar);

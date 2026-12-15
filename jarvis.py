@@ -62,7 +62,8 @@ def trocar_ia_local(cer, falar):
     cfg = json.loads(arq.read_text(encoding="utf-8"))
     cfg["modelo_ia"] = novo
     arq.write_text(json.dumps(cfg, indent=2, ensure_ascii=False), encoding="utf-8")
-    nome = novo.split("-")[0].replace(":", " ").replace("qwen", "Qwen ")  # qwen3.5:9b -> Qwen 3.5 9b
+    nome = ("Nemotron da NVIDIA" if novo.startswith("nemotron")
+            else novo.split("-")[0].replace(":", " ").replace("qwen", "Qwen "))  # qwen3.5:9b -> Qwen 3.5 9b
     print(f"   IA local: {atual} -> {novo}")
     if not getattr(cer, "usando_local", True):  # o Claude está respondendo: a local só carrega se precisar
         return falar(f"IA local trocada para {nome}. Ela assume quando o Claude estiver fora.")
@@ -238,6 +239,7 @@ def modo_voz():
         print(f"\n== MODO JOGO ({motivo}): liberando memória...")
         ouvido.descarregar()
         boca.descarregar()
+        fer.parar_geracao()  # imagem ou vídeo em andamento: o processo do gerador sai e leva a RAM e a VRAM junto
         try:
             cer.descarregar()
         except Exception as e:

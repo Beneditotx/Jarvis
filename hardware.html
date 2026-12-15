@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<style>
+  /* Centro de hardware: sensores (como o HWiNFO: atual, mínimo, máximo e média) e benchmark com pontuação.
+     Mesmo visual dos Ajustes: vidro escuro, gradiente azul-ciano-verde, barra de título própria. */
+  :root { --fundo:#03070d; --tx:#e8f4ff; --tx2:#8ea6b8; --tx3:#5d7385; --linha:rgba(120,190,255,.14);
+          --vidro:rgba(12,24,38,.62); --azul:#3d8bff; --ciano:#22d3ee; --verde:#3cf7a8; --ouro:#ffd76a; --erro:#ff5a4a; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  html, body { color:var(--tx); font:13px "Segoe UI Variable Text","Segoe UI",sans-serif; height:100%; overflow:hidden; user-select:none;
+               background:radial-gradient(ellipse 70% 60% at 85% 0%, rgba(61,139,255,.10), transparent 60%),
+                          radial-gradient(ellipse 60% 50% at 0% 100%, rgba(60,247,168,.06), transparent 60%), var(--fundo); }
+  body { display:flex; flex-direction:column; border:1px solid var(--linha); }
+  :focus-visible { outline:2px solid var(--ciano); outline-offset:2px; }
+  ::-webkit-scrollbar { width:10px; } ::-webkit-scrollbar-thumb { background:rgba(120,190,255,.16); border-radius:5px; border:3px solid transparent; background-clip:padding-box; }
+  #barra { height:40px; flex:none; display:flex; align-items:center; gap:10px; padding-left:14px; position:relative;
+           border-bottom:1px solid var(--linha); background:rgba(4,10,18,.7); }
+  #barra::after { content:""; position:absolute; left:0; right:0; bottom:-1px; height:1px; opacity:.55;
+                  background:linear-gradient(90deg, var(--azul), var(--ciano), var(--verde), transparent 70%); }
+  #barra img { width:18px; height:18px; }
+  #barra .titulo { font:600 12px Bahnschrift,"Segoe UI",sans-serif; letter-spacing:.32em; color:var(--tx2); }
+  #barra .titulo b { color:var(--tx); font-weight:600; }
+  #abas { flex:1; display:flex; gap:4px; margin-left:18px; }
+  #abas button { all:unset; padding:6px 14px; border-radius:9px; cursor:pointer; color:var(--tx2); font:600 11px Bahnschrift,sans-serif;
+                 letter-spacing:.2em; display:flex; gap:8px; align-items:center; }
+  #abas button i { font:normal 13px "Segoe Fluent Icons","Segoe MDL2 Assets"; }
+  #abas button:hover { background:rgba(120,190,255,.08); color:var(--tx); }
+  #abas button.ativo { background:linear-gradient(90deg, rgba(61,139,255,.2), rgba(34,211,238,.08)); color:var(--tx); }
+  #abas button.ativo i { color:var(--ciano); }
+  #barra > button { all:unset; width:46px; height:40px; display:grid; place-items:center; cursor:pointer; color:var(--tx2);
+                    font:10px "Segoe Fluent Icons","Segoe MDL2 Assets"; }
+  #barra > button:hover { background:rgba(120,190,255,.10); color:var(--tx); }
+  #barra > button.x:hover { background:#c42b1c; color:#fff; }
+  section { flex:1; min-height:0; display:none; flex-direction:column; }
+  section.ativo { display:flex; }
+
+  /* ---------- sensores ---------- */
+  .ferramentas { display:flex; gap:10px; align-items:center; padding:12px 18px; border-bottom:1px solid var(--linha); }
+  .ferramentas input { background:rgba(2,6,12,.75); color:var(--tx); border:1px solid rgba(120,190,255,.18); border-radius:9px;
+                       padding:7px 10px; font:13px "Segoe UI",sans-serif; width:260px; outline:none; }
+  .ferramentas input:focus { border-color:var(--ciano); }
+  .ferramentas .info { flex:1; color:var(--tx3); font-size:12px; }
+  .botao { all:unset; padding:7px 14px; border-radius:9px; cursor:pointer; font-weight:600; background:rgba(120,190,255,.08);
+           border:1px solid rgba(120,190,255,.22); color:var(--tx); }
+  .botao:hover { background:rgba(120,190,255,.16); }
+  .botao.forte { background:linear-gradient(90deg, var(--azul), var(--ciano)); color:#02101a; border:0; }
+  .botao.forte:hover { filter:brightness(1.12); }
+  .botao[disabled] { opacity:.4; pointer-events:none; }
+  #aviso-lhm { display:none; margin:10px 18px 0; padding:9px 12px; border-radius:10px; font-size:12px; color:var(--ouro);
+               background:rgba(255,215,106,.07); border:1px solid rgba(255,215,106,.25); }
+  #tabela { flex:1; overflow-y:auto; padding:6px 18px 18px; }
+  table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; }
+  th { position:sticky; top:0; background:#050c15; text-align:right; padding:8px 10px; font:600 10.5px Bahnschrift,sans-serif;
+       letter-spacing:.18em; color:var(--tx3); border-bottom:1px solid var(--linha); z-index:1; }
+  th:first-child { text-align:left; }
+  td { padding:4px 10px; text-align:right; border-bottom:1px solid rgba(120,190,255,.05); white-space:nowrap; }
+  td:first-child { text-align:left; color:var(--tx2); white-space:normal; }
+  td.atual { color:var(--tx); font-weight:600; }
+  td.min { color:#7fb7ff; } td.max { color:#ffb37f; } td.med { color:var(--tx2); }
+  tr.peca td { padding:12px 10px 6px; cursor:pointer; color:var(--tx); font:600 12px Bahnschrift,sans-serif; letter-spacing:.12em;
+               text-align:left; border-bottom:1px solid var(--linha); }
+  tr.peca td span { color:var(--ciano); margin-right:6px; font:normal 10px "Segoe Fluent Icons","Segoe MDL2 Assets"; }
+  tr.tipo td { padding:8px 10px 3px 18px; color:var(--tx3); font:600 10px Bahnschrift,sans-serif; letter-spacing:.2em; text-align:left; border:0; }
+  tr.item td:first-child { padding-left:28px; }
+  tr.quente td.atual { color:var(--erro); }
+
+  /* ---------- benchmark ---------- */
+  #bench { overflow-y:auto; padding:20px 24px; }
+  .linha-botoes { display:flex; gap:10px; align-items:center; margin-bottom:18px; }
+  #etapa { color:var(--tx2); font-size:12.5px; margin-left:8px; }
+  #etapa.rodando::before { content:""; display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:8px;
+                           background:var(--ciano); box-shadow:0 0 10px var(--ciano); animation:pisca 1s infinite; }
+  @keyframes pisca { 50% { opacity:.3; } }
+  .notas { display:grid; grid-template-columns:repeat(4, 1fr); gap:12px; margin-bottom:18px; }
+  .nota { background:var(--vidro); border:1px solid var(--linha); border-radius:14px; padding:14px 16px; }
+  .nota .rot { font:600 10.5px Bahnschrift,sans-serif; letter-spacing:.2em; color:var(--tx3); }
+  .nota .val { font:600 32px Bahnschrift,sans-serif; margin:6px 0 8px; background:linear-gradient(90deg, var(--azul), var(--ciano), var(--verde));
+               -webkit-background-clip:text; background-clip:text; color:transparent; }
+  .nota.total { border-color:rgba(34,211,238,.4); box-shadow:0 0 24px rgba(34,211,238,.08) inset; }
+  .barra-nota { height:5px; border-radius:3px; background:rgba(120,190,255,.1); position:relative; overflow:hidden; }
+  .barra-nota b { position:absolute; inset:0 auto 0 0; border-radius:3px; background:linear-gradient(90deg, var(--azul), var(--ciano), var(--verde)); }
+  .barra-nota i { position:absolute; top:-2px; bottom:-2px; width:2px; background:var(--ouro); opacity:.8; }
+  .legenda { font-size:11.5px; color:var(--tx3); margin-top:6px; }
+  h3 { font:600 11.5px Bahnschrift,sans-serif; letter-spacing:.24em; margin:20px 0 8px; color:var(--tx2); }
+  .detalhe td:first-child { color:var(--tx); }
+  .detalhe td.pts { color:var(--ciano); font-weight:600; }
+  .hist td { color:var(--tx2); }
+  .vazio { color:var(--tx3); padding:12px 0; }
+</style>
+</head>
+<body>
+<header id="barra" class="pywebview-drag-region" ondblclick="if (!event.target.closest('button')) janela('maximizar')">
+  <img src="jarvis.png" alt=""><span class="titulo"><b>JARVIS</b> · HARDWARE</span>
+  <nav id="abas">
+    <button data-aba="sensores" class="ativo"><i>&#xE9D2;</i>SENSORES</button>
+    <button data-aba="bench"><i>&#xEC4A;</i>BENCHMARK</button>
+  </nav>
+  <button onclick="janela('minimizar')" title="Minimizar" aria-label="Minimizar">&#xE921;</button>
+  <button onclick="janela('maximizar')" title="Maximizar" aria-label="Maximizar">&#xE922;</button>
+  <button class="x" onclick="janela('fechar')" title="Fechar" aria-label="Fechar">&#xE8BB;</button>
+</header>
+
+<section id="sensores" class="ativo">
+  <div class="ferramentas">
+    <input id="busca" type="text" placeholder="Filtrar (ex.: temperatura, núcleo, ventoinha)">
+    <span class="info" id="info">Lendo os sensores...</span>
+    <button class="botao" id="zerar">Zerar mín/máx</button>
+  </div>
+  <div id="aviso-lhm">Abra o LibreHardwareMonitor (com Options &gt; Remote Web Server ligado) para ver temperaturas, voltagens,
+    ventoinhas e consumo. Sem ele, só aparecem os dados do Windows e da NVIDIA.</div>
+  <div id="tabela"><table><thead><tr><th>SENSOR</th><th>ATUAL</th><th>MÍNIMO</th><th>MÁXIMO</th><th>MÉDIA</th></tr></thead>
+    <tbody id="corpo"></tbody></table></div>
+</section>
+
+<section id="bench">
+  <div class="linha-botoes">
+    <button class="botao forte" data-tipo="completo">Benchmark completo</button>
+    <button class="botao" data-tipo="cpu">Só processador</button>
+    <button class="botao" data-tipo="gpu">Só placa de vídeo</button>
+    <span id="etapa">Leva cerca de 45 segundos. Feche jogos e programas pesados antes, para a nota ser justa.</span>
+  </div>
+  <div class="notas" id="notas"></div>
+  <div class="legenda">1000 pontos = PC intermediário de referência; o dobro de desempenho dá 2000. A marca amarela na barra é o seu melhor resultado.</div>
+  <h3>DETALHES DO ÚLTIMO TESTE</h3>
+  <table class="detalhe"><thead><tr><th>TESTE</th><th>RESULTADO</th><th>PONTOS</th></tr></thead><tbody id="detalhe"></tbody></table>
+  <h3>HISTÓRICO</h3>
+  <table class="hist"><thead><tr><th>DATA</th><th>TIPO</th><th>CPU 1 NÚCLEO</th><th>CPU TODOS</th><th>GPU</th><th>GERAL</th></tr></thead><tbody id="hist"></tbody></table>
+</section>
+
+<script>
+const $ = id => document.getElementById(id);
+const api = () => window.pywebview && pywebview.api;
+async function janela(acao) { if (api()) await pywebview.api.janela(acao); }
+function aba(nome) {
+  document.querySelectorAll("#abas button").forEach(b => b.classList.toggle("ativo", b.dataset.aba === nome));
+  document.querySelectorAll("section").forEach(s => s.classList.toggle("ativo", s.id === nome));
+  if (nome === "bench") benchEstado();
+}
+$("abas").addEventListener("click", ev => { const b = ev.target.closest("button"); if (b) aba(b.dataset.aba); });
+
+// ---------- sensores ----------
+const UN = { Temperature:"°C", Load:"%", Clock:"MHz", Fan:"RPM", Power:"W", Voltage:"V", Current:"A", Control:"%", Level:"%",
+             Data:"GB", SmallData:"MB", Energy:"mWh", Timing:"ns", Factor:"", Frequency:"Hz", Throughput:"" };
+const NOME_TIPO = { Temperature:"TEMPERATURAS", Load:"USO", Clock:"CLOCKS", Fan:"VENTOINHAS", Power:"CONSUMO", Voltage:"VOLTAGENS",
+                    Current:"CORRENTE", Control:"CONTROLE", Level:"NÍVEIS", Data:"DADOS", SmallData:"DADOS", Energy:"ENERGIA",
+                    Timing:"TEMPOS", Factor:"FATORES", Throughput:"VELOCIDADE", Frequency:"FREQUÊNCIA" };
+const ORDEM = ["Temperature","Clock","Load","Power","Voltage","Current","Fan","Control","Throughput","Data","SmallData","Level","Energy","Timing","Factor"];
+const estat = new Map(), fechadas = new Set();
+function fmt(tipo, v) {
+  if (v == null || isNaN(v)) return "—";
+  if (tipo === "Throughput") {  // bytes por segundo
+    const u = ["B/s","KB/s","MB/s","GB/s"]; let i = 0; while (Math.abs(v) >= 1024 && i < 3) { v /= 1024; i++; }
+    return `${v.toFixed(i ? 1 : 0)} ${u[i]}`;
+  }
+  const casas = tipo === "Voltage" || tipo === "Current" ? 3 : tipo === "Clock" || tipo === "Fan" || tipo === "Energy" ? 0 : 1;
+  return `${v.toFixed(casas)} ${UN[tipo] ?? ""}`.trim();
+}
+function zerar() { estat.clear(); }
+$("zerar").onclick = zerar;
+$("busca").oninput = () => desenhar(ultimo);
+let ultimo = null;
+async function lerSensores() {
+  if (!api() || !$("sensores").classList.contains("ativo")) return;
+  try { ultimo = await pywebview.api.sensores(); } catch (e) { return; }
+  for (const [peca, itens] of ultimo.grupos)
+    for (const [tipo, nome, v] of itens) {
+      const k = `${peca}|${tipo}|${nome}`, s = estat.get(k);
+      if (!s) estat.set(k, { min: v, max: v, soma: v, n: 1 });
+      else { s.min = Math.min(s.min, v); s.max = Math.max(s.max, v); s.soma += v; s.n++; }
+    }
+  desenhar(ultimo);
+}
+function desenhar(d) {
+  if (!d) return;
+  $("aviso-lhm").style.display = d.lhm ? "none" : "block";
+  const filtro = $("busca").value.trim().toLowerCase();
+  let total = 0, html = "";
+  for (const [peca, itens] of d.grupos) {
+    const lista = itens.filter(([t, n]) => !filtro || `${peca} ${n} ${NOME_TIPO[t] || t}`.toLowerCase().includes(filtro));
+    if (!lista.length) continue;
+    total += lista.length;
+    const aberta = !fechadas.has(peca);
+    html += `<tr class="peca" data-peca="${esc(peca)}"><td colspan="5"><span>${aberta ? "&#xE70D;" : "&#xE76C;"}</span>${esc(peca)}</td></tr>`;
+    if (!aberta) continue;
+    const pos = t => { const i = ORDEM.indexOf(t); return i < 0 ? 99 : i; };
+    lista.sort((a, b) => pos(a[0]) - pos(b[0]));
+    let tipoAtual = null;
+    for (const [tipo, nome, v] of lista) {
+      if (tipo !== tipoAtual) { tipoAtual = tipo; html += `<tr class="tipo"><td colspan="5">${NOME_TIPO[tipo] || tipo.toUpperCase()}</td></tr>`; }
+      const s = estat.get(`${peca}|${tipo}|${nome}`) || { min: v, max: v, soma: v, n: 1 };
+      const quente = tipo === "Temperature" && v >= 90;
+      html += `<tr class="item${quente ? " quente" : ""}"><td>${esc(nome)}</td><td class="atual">${fmt(tipo, v)}</td>` +
+              `<td class="min">${fmt(tipo, s.min)}</td><td class="max">${fmt(tipo, s.max)}</td><td class="med">${fmt(tipo, s.soma / s.n)}</td></tr>`;
+    }
+  }
+  $("corpo").innerHTML = html;
+  $("info").textContent = `${total} sensores · atualiza a cada segundo` + (d.lhm ? "" : " · LibreHardwareMonitor fechado");
+}
+$("corpo").addEventListener("click", ev => {
+  const tr = ev.target.closest("tr.peca"); if (!tr) return;
+  const p = tr.dataset.peca; fechadas.has(p) ? fechadas.delete(p) : fechadas.add(p); desenhar(ultimo);
+});
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" }[c])); }
+setInterval(lerSensores, 1000);
+addEventListener("pywebviewready", lerSensores);
+
+// ---------- benchmark ----------
+let meta = null;
+document.querySelectorAll("[data-tipo]").forEach(b => b.onclick = async () => {
+  const r = await pywebview.api.bench_iniciar(b.dataset.tipo);
+  if (r) { $("etapa").textContent = r; return; }
+  benchEstado();
+});
+async function benchEstado() {
+  if (!api()) return;
+  const e = await pywebview.api.bench_estado();
+  meta = e.meta;
+  document.querySelectorAll("[data-tipo]").forEach(b => b.disabled = e.rodando);
+  $("etapa").classList.toggle("rodando", e.rodando);
+  if (e.rodando) $("etapa").textContent = `Testando: ${e.etapa || "preparando"}...`;
+  else if (e.erro) $("etapa").textContent = e.erro;
+  const h = e.historico, u = h[h.length - 1];
+  const melhor = g => Math.max(0, ...h.map(r => r[g] || 0));
+  const cartoes = [["total", "NOTA GERAL"], ["cpu_1", "CPU · 1 NÚCLEO"], ["cpu_n", "CPU · TODOS OS NÚCLEOS"], ["gpu", "PLACA DE VÍDEO"]];
+  $("notas").innerHTML = cartoes.map(([g, rot]) => {
+    const v = u && u[g], m = melhor(g), esc2 = Math.max(3000, m * 1.15);
+    return `<div class="nota${g === "total" ? " total" : ""}"><div class="rot">${rot}</div><div class="val">${v || "—"}</div>` +
+           `<div class="barra-nota"><b style="width:${(v || 0) / esc2 * 100}%"></b>${m ? `<i style="left:${m / esc2 * 100}%"></i>` : ""}</div></div>`;
+  }).join("");
+  $("detalhe").innerHTML = u ? Object.entries(u.medidas).filter(([k]) => meta.nomes[k]).map(([k, v]) =>
+    `<tr><td>${meta.nomes[k]}</td><td>${v.toFixed(v < 100 ? 1 : 0)} ${meta.unidades[k]}</td>` +
+    `<td class="pts">${Math.round(1000 * v / meta.referencia[k])}</td></tr>`).join("") +
+    (u.medidas.erro_gpu ? `<tr><td>Placa de vídeo</td><td colspan="2">${esc(u.medidas.erro_gpu)}</td></tr>` : "")
+    : `<tr><td class="vazio" colspan="3">Nenhum teste ainda.</td></tr>`;
+  $("hist").innerHTML = h.slice().reverse().map(r => `<tr><td>${r.data}</td><td>${r.tipo}</td><td>${r.cpu_1 || "—"}</td>` +
+    `<td>${r.cpu_n || "—"}</td><td>${r.gpu || "—"}</td><td>${r.total || "—"}</td></tr>`).join("") ||
+    `<tr><td class="vazio" colspan="6">Nenhum teste ainda.</td></tr>`;
+  if (e.rodando) setTimeout(benchEstado, 700);
+}
+function atualizar(p) { if (p.aba) aba(p.aba); }  // o Python abre direto numa aba (voz: "roda um benchmark")
+</script>
+</body>
+</html>

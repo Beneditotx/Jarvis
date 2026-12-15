@@ -12,7 +12,8 @@ import psutil
 GB = 1024 ** 3
 SEM_JANELA = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 TIPOS = {"temperatures": "Temperature", "load": "Load", "clocks": "Clock", "fans": "Fan", "powers": "Power",
-         "voltages": "Voltage", "controls": "Control", "data": "Data", "throughput": "Throughput"}
+         "voltages": "Voltage", "controls": "Control", "data": "Data", "throughput": "Throughput",
+         "levels": "Level", "timings": "Timing", "factors": "Factor", "currents": "Current", "capacities": "Energy"}
 
 
 def _numero(texto):
@@ -297,6 +298,40 @@ class Sensores:
             "bateria": (bat.percent, bat.power_plugged) if bat else None,
             "lhm": bool(s), **taxas,
         }
+
+    # ---------- janela de sensores (estilo HWiNFO) ----------
+    def todos(self):
+        """Todos os sensores agrupados por peça: [[peça, [[tipo, nome, valor], ...]], ...]. O LibreHardwareMonitor
+        traz quase tudo; o que o Windows e o nvidia-smi sabem entra junto (e é o que sobra com o LHM fechado)."""
+        grupos = {}
+        for s in self.lhm():
+            peca = s["hw"].replace("\x00", "").strip() or "Memória"
+            grupos.setdefault(peca, []).append([s["tipo"], s["nome"], s["valor"]])
+        win = [["Load", f"Núcleo {i}", v] for i, v in enumerate(psutil.cpu_percent(None, percpu=True))]
+        v, sw = psutil.virtual_memory(), psutil.swap_memory()
+        win += [["Data", "RAM em uso", (v.total - v.available) / GB], ["Data", "RAM total", v.total / GB],
+                ["Load", "RAM", v.percent], ["Load", "Memória virtual", sw.percent]]
+        for d in psutil.disk_partitions(all=False):
+            try:
+                u = psutil.disk_usage(d.mountpoint)
+                win += [["Load", f"Disco {d.device.rstrip(chr(92))} usado", u.percent],
+                        ["Data", f"Disco {d.device.rstrip(chr(92))} livre", u.free / GB]]
+            except OSError:
+                pass
+        l = self.leitura()
+        win += [["Throughput", "Disco: leitura", l["disco_l"]], ["Throughput", "Disco: escrita", l["disco_e"]],
+                ["Throughput", "Rede: download", l["rede_d"]], ["Throughput", "Rede: upload", l["rede_u"]]]
+        if l["bateria"]:
+            win.append(["Level", "Bateria" + (" (na tomada)" if l["bateria"][1] else ""), l["bateria"][0]])
+        grupos["Windows"] = win
+        g = self.gpu()
+        if g:
+            grupos[f"NVIDIA (nvidia-smi)"] = [["Temperature", "GPU", g["temp"]], ["Load", "GPU", g["uso"]],
+                                             ["Clock", "Núcleo", g["mhz"]], ["Clock", "Memória", g["mem_mhz"]],
+                                             ["Power", "Consumo", g["watts"]], ["Control", "Ventoinha", g["fan"]],
+                                             ["SmallData", "VRAM em uso", g["vram"] * 1024],
+                                             ["SmallData", "VRAM total", g["vram_total"] * 1024]]
+        return {"lhm": bool(self._lhm), "grupos": [[k, [x for x in v if x[2] is not None]] for k, v in grupos.items()]}
 
     # ---------- texto para a IA ----------
     def resumo_sensores(self):

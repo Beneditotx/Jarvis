@@ -70,6 +70,7 @@ u32.SetWindowPos.argtypes = [wt.HWND, wt.HWND, ctypes.c_int, ctypes.c_int, ctype
 ICONE = PASTA / "jarvis.ico"
 ATIVOS = {"ouvindo", "pensando", "falando", "carregando", "iniciando"}  # estados que trazem o HUD à frente
 TITULO_NOTCH, TITULO_AJ = "Jarvis Notch", "Ajustes do Jarvis"
+TITULO_HW = "Hardware do Jarvis"
 TITULO_HOLO = "Jarvis Holodesk"
 TITULO_CENTRO = "Jarvis Centro {}"  # uma janela por monitor além do principal
 
@@ -116,17 +117,19 @@ def _sem_mica(hwnd):
         ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, 38, ctypes.byref(ctypes.c_int(1)), 4)  # 1 = nenhum
 NOTCH_W, NOTCH_H = 360, 40                  # janela da pílula (pixels do desenho); o recorte mostra só a pílula
 PILULA = {False: (150, 30), True: (340, 38)}  # (largura, altura): fechada / aberta
-CAMPOS_AJ = {"como_te_chamar", "cidade", "cerebro_online", "voz_elevenlabs", "voz_online", "velocidade_da_voz",
+CAMPOS_AJ = {"como_te_chamar", "cidade", "cerebro_online", "modelo_ia", "voz_elevenlabs", "voz_online", "velocidade_da_voz",
              "microfone", "alto_falante", "sensibilidade_hey_jarvis", "sensibilidade_interromper",
              "silencio_para_terminar", "interromper_falando", "telegram_responder_em_audio", "telegram_lembretes", "segundos_de_conversa_aberta", "usar_gpu_na_fala", "hud_notch", "hud_escala", "hud_pilula",
              "hud_posicao", "hud_atalho", "modo_jogo_automatico", "modo_jogo_tela_cheia", "overlay_fps", "jogos",
              "rotinas", "bom_dia", "avisos_bateria", "avisos_temperatura", "limite_temp_cpu", "limite_temp_gpu",
              "acoes_bloqueadas", "acoes_confirmar", "camera_gestos", "interface_nova"}
-SEGURANCA = {"acoes_bloqueadas", "acoes_confirmar"}  # valem na hora, sem reiniciar
+SEGURANCA = {"acoes_bloqueadas", "acoes_confirmar"}
+NOMES_IA = {"qwen3:4b-instruct": "Qwen 3 4B (recomendado)", "qwen3.5:9b": "Qwen 3.5 9B (mais lento)",
+            "nemotron-3-nano:4b": "NVIDIA Nemotron 3 Nano 4B (erra mais ferramentas)"}  # valem na hora, sem reiniciar
 
 
 # ações rápidas da interface nova: o pedido vai para a IA com a instrução do modo (pesquisar usa a web, analisar a tela)
-MODOS_ACAO = {"pesquisar": "Pesquise na internet e me responda: {t}", "analisar": "Olhe a minha tela e analise: {t}",
+MODOS_ACAO = {"imagem": "Crie uma imagem: {t}", "video": "Crie um vídeo: {t}", "pesquisar": "Pesquise na internet e me responda: {t}", "analisar": "Olhe a minha tela e analise: {t}",
               "escrever": "Escreva este texto, pronto para usar: {t}", "resumir": "Resuma de forma curta e clara: {t}",
               "traduzir": "Traduza: {t}", "programar": "Me ajude com programação, direto ao ponto: {t}",
               "aprender": "Me explique passo a passo, como um professor: {t}", "ideias": "Me dê ideias práticas sobre: {t}"}
@@ -156,6 +159,12 @@ class _ApiHolo:  # holodesk.html e interface.html
 
     def comando(self, nome):
         return self._hud._comando(str(nome))
+
+    def abrir_midia(self, uri):  # clique numa imagem criada: só abre o que o gerador salvou (Imagens/Vídeos\Jarvis)
+        from urllib.request import url2pathname
+        p = Path(url2pathname(str(uri).removeprefix("file:")))
+        if p.suffix.lower() in (".jpg", ".mp4") and p.parent.name == "Jarvis" and p.is_file():
+            os.startfile(p)
 
     def ficha(self):
         return self._hud.sens.ficha()
@@ -253,7 +262,9 @@ class _ApiAjustes(_Api):  # janela de ajustes
         nomes = gestos.cameras()
         cams = [[i, f"{i + 1}. {nomes[i]}" if i < len(nomes) else f"Câmera {i + 1}"]
                 for i in range(max(len(nomes), cfg["camera_gestos"] + 1, 1))]
-        return {"cfg": cfg, "mics": ent, "saidas": sai, "acoes": acoes, "cameras": cams, "nomes_cameras": nomes}
+        ias = [[m, NOMES_IA.get(m, m)] for m in cfg.get("modelos_locais") or [cfg.get("modelo_ia")]]
+        return {"cfg": cfg, "mics": ent, "saidas": sai, "acoes": acoes, "cameras": cams, "nomes_cameras": nomes,
+                "ias": ias}
 
     def foto_camera(self, i):
         """Prévia de um quadro (não grava nada). Com os gestos ligados a câmera está ocupada."""
@@ -300,6 +311,22 @@ class _ApiAjustes(_Api):  # janela de ajustes
             os.startfile(p)
 
 
+class _ApiHardware(_ApiAjustes):  # janela de sensores e benchmark (hardware.html)
+    def _janela(self):
+        return self._hud.hardware
+
+    def sensores(self):
+        return self._hud.sens.todos()
+
+    def bench_iniciar(self, tipo):
+        return self._hud.benchmark(str(tipo))
+
+    def bench_estado(self):
+        import benchmark
+        return {**self._hud.bench, "historico": benchmark.historico(),
+                "meta": {"nomes": benchmark.NOMES, "unidades": benchmark.UNIDADES, "referencia": benchmark.REFERENCIA}}
+
+
 class HUD(hud.HUD):
     def __init__(self, cfg, sensores):
         self.cfg_overlay = cfg.get("overlay_fps", True)
@@ -313,9 +340,11 @@ class HUD(hud.HUD):
         self._ativo_ate = 0.0          # até quando fica à mostra depois de falar (só sem a pílula)
         self.usar_notch = cfg.get("hud_notch", True)
         self.hwnd_notch, self._mouse_notch, self._pilula, self.ajustes = None, False, None, None
+        self.hardware, self.bench = None, {"rodando": False}  # janela hardware.html e o benchmark em andamento
         self._no_jogo, self._pid_jogo = False, None
         self.pedido_parar = False      # Esc/microfone na interface nova: o jarvis.py corta a fala e a escuta
         self.falas = collections.deque(maxlen=60)  # frases do Jarvis ainda não mostradas na interface
+        self.midia = collections.deque(maxlen=10)  # imagens e vídeos criados (file:///...) para o chat da interface
         self.voce, self.nivel_mic = None, 0.0      # (instante, texto) do último pedido falado; volume do microfone
         self.cfg_vivo = cfg            # o mesmo dicionário que as ferramentas usam (a aba Segurança vale na hora)
         self._holo, self._trava_holo = None, threading.Lock()  # Holodesk (holodesk.html), aberto por voz/roda
@@ -335,6 +364,8 @@ class HUD(hud.HUD):
             self.mostrar()
         elif nome == "ajustes":
             self._abrir_ajustes()
+        elif nome in ("sensores", "bench"):
+            self.abrir_hardware(nome)
         elif nome == "overlay":
             self.alternar_overlay()
         elif nome == "overlay_fora":
@@ -382,6 +413,44 @@ class HUD(hud.HUD):
             f"document.documentElement.style.zoom = {z:.3f}")  # texto renderizado maior (nítido), não esticado
         self.ajustes.events.closed += lambda: setattr(self, "ajustes", None)
         self.ajustes.events.shown += lambda: _por_icone(TITULO_AJ)
+
+    def abrir_hardware(self, aba="sensores"):
+        """Janela de sensores (estilo HWiNFO) e benchmark. Já aberta: só vem para a frente na aba pedida."""
+        if self.hardware:
+            try:
+                self.hardware.restore()
+                self.hardware.show()
+                self.hardware.evaluate_js(f"atualizar({json.dumps({'aba': aba})})")
+                return
+            except Exception:
+                self.hardware = None
+        dpi, z = _fator_tela()
+        k = dpi * z
+        self.hardware = webview.create_window(TITULO_HW, url=(PASTA / "hardware.html").as_uri(), width=round(980 * k),
+                                              height=round(680 * k), background_color="#03070d", js_api=_ApiHardware(self),
+                                              frameless=True, easy_drag=False, min_size=(round(700 * k), round(460 * k)))
+        self.hardware.events.loaded += lambda: self.hardware and self.hardware.evaluate_js(
+            f"document.documentElement.style.zoom = {z:.3f}; atualizar({json.dumps({'aba': aba})})")
+        self.hardware.events.closed += lambda: setattr(self, "hardware", None)
+        self.hardware.events.shown += lambda: _por_icone(TITULO_HW)
+
+    def benchmark(self, tipo="completo", ao_terminar=None):
+        """Roda em segundo plano; devolve um texto de erro ou None se começou. A janela acompanha por bench_estado."""
+        if self.bench.get("rodando"):
+            return "Já há um benchmark rodando."
+        if self.estado == "jogo":
+            return "No modo jogo eu não rodo benchmark: a nota sairia errada e o jogo travaria."
+        import benchmark
+        self.bench = {"rodando": True, "etapa": None}
+
+        def rodar():
+            r = benchmark.rodar(tipo if tipo in ("cpu", "gpu", "completo") else "completo",
+                                lambda e: self.bench.update(etapa=e))
+            self.bench = {"rodando": False, "erro": r.get("erro")}
+            if ao_terminar:
+                ao_terminar(benchmark.resumo(r))
+        threading.Thread(target=rodar, daemon=True).start()
+        return None
 
     def holodesk(self, acao="alternar"):
         """Holodesk em tela cheia no monitor principal. Não fica por cima de tudo: Alt+Tab troca de app."""
@@ -700,8 +769,9 @@ class HUD(hud.HUD):
                 nivel = (min(1.0, boca.nivel_saida(0.15) / 6000) if boca and self.estado == "falando"
                          else min(1.0, self.nivel_mic / 2500) if self.estado == "ouvindo" else 0.0)
                 falas = [self.falas.popleft() for _ in range(len(self.falas))]
+                midia = [self.midia.popleft() for _ in range(len(self.midia))]
                 self._js(self._holo, {"estado": self.estado, "cerebro": self.cerebro, "d": self.dados, "nivel": nivel,
-                                      "falas": falas, "voce": self.voce, "gestos": self.gestos.estado if self.gestos else None})
+                                      "falas": falas, "midia": midia, "voce": self.voce, "gestos": self.gestos.estado if self.gestos else None})
             for j in list(self._laterais):
                 self._js(j, {"centro": "ativo" if self._holo else "espera", "estado": self.estado, "d": self.dados})
             if getattr(self, "_apres", None):  # apresentação aberta: confere a frase a cada 0,1 s

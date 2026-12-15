@@ -6,7 +6,7 @@
 <title>Jarvis</title>
 <style>
   /* Interface nova (Fase A: protótipo). Esfera de partículas no centro, conversa na lateral, ações rápidas e campo de fala.
-     Contrato com o Python (hud_web.py): atualizar({estado, cerebro, d, nivel, falas, voce, gestos}); pywebview.api.enviar(texto, modo),
+     Contrato com o Python (hud_web.py): atualizar({estado, cerebro, d, nivel, falas, voce, gestos, midia}); pywebview.api.enviar(texto, modo),
      ouvir(), parar(), fechar(), comando(nome). Sem pywebview (navegador) os estados são simulados pelo painel TESTE. */
   :root { --fundo:#02050a; --tx:#e8f4ff; --tx2:#8ea6b8; --tx3:#5d7385; --linha:rgba(120,190,255,.14);
           --vidro:rgba(10,20,32,.55); --azul:#3d8bff; --ciano:#22d3ee; --verde:#3cf7a8; --ouro:#ffd76a; --erro:#ff5a4a;
@@ -49,6 +49,7 @@
   .msg { max-width:92%; padding:10px 13px; border-radius:14px; font-size:14px; line-height:1.45; }
   .msg.eu { align-self:flex-end; background:rgba(61,139,255,.16); border:1px solid rgba(61,139,255,.28); border-bottom-right-radius:4px; }
   .msg.jv { align-self:flex-start; background:var(--vidro); border:1px solid var(--linha); border-bottom-left-radius:4px; }
+  .msg .midia { display:block; width:100%; margin-top:6px; border-radius:10px; cursor:pointer; }
   .msg.jv b { display:block; font-size:10.5px; letter-spacing:.24em; color:var(--cor); font-weight:600; margin-bottom:3px; }
   ::-webkit-scrollbar { width:6px; } ::-webkit-scrollbar-thumb { background:rgba(255,255,255,.1); border-radius:3px; }
 
@@ -276,8 +277,8 @@ function mostrar(e) {
 // ---------- ações rápidas ----------
 // [id, rótulo, ícone, instrução inicial (o que o modo pede) ou null = ainda sem ferramenta no Jarvis]
 const ACOES = [
-  ["imagem", "Criar imagem", "", null],
-  ["video", "Gerar vídeo", "", null],
+  ["imagem", "Criar imagem", "", "Descreva a imagem: o que aparece, estilo e cores."],
+  ["video", "Gerar vídeo", "", "Descreva o vídeo (5 s): a cena, o movimento e o estilo."],
   ["pesquisar", "Pesquisar", "", "O que devo pesquisar na internet?"],
   ["analisar", "Analisar", "", "O que devo analisar? Posso olhar a sua tela."],
   ["escrever", "Escrever", "", "O que devo escrever, e para quem?"],
@@ -314,6 +315,14 @@ function mensagem(quem, txt) {
   m.appendChild(document.createTextNode(txt));
   $("conversa").appendChild(m); $("conversa").scrollTop = 1e9;
   return m;
+}
+function midia(u) {  // imagem ou vídeo criado pelo gerador (file:///...); clicar abre no app padrão
+  const m = mensagem("jv", ""), e = document.createElement(/\.mp4$/i.test(u) ? "video" : "img");
+  e.className = "midia"; e.src = u;
+  if (e.tagName === "VIDEO") e.controls = e.loop = e.muted = e.autoplay = true;
+  else e.onclick = () => ponte() && pywebview.api.abrir_midia && pywebview.api.abrir_midia(u);
+  e.onload = e.onloadeddata = () => { $("conversa").scrollTop = 1e9; };
+  m.appendChild(e);
 }
 let digitando = 0;
 async function responder(txt) {  // a resposta aparece sob a esfera e na conversa
@@ -480,6 +489,7 @@ function atualizar(p) {
   if (p.voce && p.voce[0] !== ultimoVoce) { if (ultimoVoce !== null) { mensagem("eu", p.voce[1]); resp = null; } ultimoVoce = p.voce[0]; }
   else if (ultimoVoce === null) ultimoVoce = 0;
   for (const f of p.falas || []) falaDoJarvis(f);
+  for (const u of p.midia || []) midia(u);
   if ("gestos" in p) {
     const g = p.gestos, b = $("gestos");
     b.setAttribute("aria-pressed", !!(g && g.ligado));

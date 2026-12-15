@@ -17,14 +17,36 @@ Atualizado em 14/12/2026.
   são cópias assinadas do Python.
 - **README** (PT e EN) com imagens reais em `imagens/`.
 
+## Feito, ainda sem release
+- **Imagens e vídeos no PC** (`gerador.py`, ferramentas `gerar_imagem`/`gerar_video`, botões "Criar imagem" e
+  "Gerar vídeo" da interface): modelos SANA da NVIDIA em `modelos/sana` (~13 GB). Imagem 1024 px em ~30 s
+  (~90 s na primeira, carregando do disco); vídeo de 5 s em 832x480 em ~7,5 min (30 passos). Os dois só com a GPU ligada. O resultado
+  aparece no chat da interface (ou abre no app padrão) e fica em Imagens\Jarvis e Vídeos\Jarvis.
+- **Hub de IAs** (`claude_code.py`, ferramentas `delegar_a_ia`/`cancelar_tarefa_ia`): manda tarefas longas para o
+  Claude Code (`claude -p`), o ChatGPT (Codex CLI, `codex exec`, que também cria imagens com o gpt-image) e o Gemini
+  (Antigravity CLI, `agy -p`), cada um pelo plano do usuário, em segundo plano; uma tarefa por IA, várias ao mesmo
+  tempo; avisa por voz e pelo Telegram quando termina. Claude e ChatGPT testados; o Gemini falta o login (`agy login`).
+- **Benchmark** (`benchmark.py`): CPU em 1 e em todos os núcleos (SHA-256, zlib), matrizes NumPy, RAM; GPU em FP32,
+  FP16 e VRAM (torch). Pontuação com 1000 = PC intermediário (média geométrica), histórico em `benchmark.json`.
+  ~45 s, num processo separado; recusado no modo jogo.
+- **Janela Hardware** (`hardware.html`, roda > HARDWARE > SENSORES/BENCHMARK, ou por voz): todos os sensores do
+  LibreHardwareMonitor + Windows + nvidia-smi (~270), com atual, mínimo, máximo e média, filtro e grupos recolhíveis;
+  aba Benchmark com as notas, detalhes e histórico.
+- **Nemotron 3 Nano 4B** (NVIDIA) como opção de IA local (Ajustes > IA local, ou o botão IA LOCAL da roda). Errou 4
+  de 6 pedidos com ferramentas no teste; o Qwen 3 4B acertou 6 e continua o padrão.
+
 ## Pendente com o usuário
 - Publicar as releases v1.6.0 e v1.6.1 pelos links.
 - Trocar o atalho da inicialização do Windows (pasta Startup) de `venv\Scripts\pythonw.exe` para
   `venv\Jarvis\Jarvis.exe`. Daqui não dá para alterar de verdade (a pasta é virtualizada); foi passado o
   comando PowerShell para ele rodar.
-- Testar no Jarvis real: os gestos com a câmera de verdade, o som da apresentação e a interface nova de ponta a ponta.
+- Para o Jarvis mandar WhatsApp, conectar o WhatsApp para Windows no PC (hoje não está logado).
+- Opcional: liberar mais pastas para o Claude Code em "claude_pastas" no config.json (padrão: Documentos\Jarvis\Claude).
+- Testar no Jarvis real: pedir imagem e vídeo por voz, uma tarefa do Claude e os gestos com a câmera de verdade, o som da apresentação e a interface nova de ponta a ponta.
 
 ## Próximo
+- Mandar de volta pelo Telegram as imagens e vídeos pedidos por lá (o usuário disse "agora não").
+- Testar o Nemotron 3 Nano 4B (NVIDIA, 2,8 GB no Ollama) como IA local no lugar do qwen3:4b.
 - `centro.html` (monitores extras) ainda está na estética antiga.
 - Etapa 5 (impressão 3D) adiada; Etapa 6 (telefonia) no caminho B, sem conta criada.
 

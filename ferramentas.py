@@ -7,7 +7,7 @@ from urllib.parse import quote_plus, urlparse
 
 import psutil
 
-PERIGOSAS = {"energia", "enviar_whatsapp"}  # sempre pedem "sim" antes (fechar_app não: ele só pede para o app fechar)
+PERIGOSAS = {"energia", "enviar_whatsapp", "delegar_a_ia"}  # sempre pedem "sim" antes (fechar_app não: ele só pede para o app fechar)
 # trazem texto de fora (site, tela, notificação, área de transferência), que pode esconder ordens para a IA
 LEEM_DE_FORA = {"ler_tela", "ver_tela", "pesquisar_web", "noticias", "ler_notificacoes", "area_transferencia",
                 "resumo_do_dia"}
@@ -46,11 +46,11 @@ def melhor(nome, opcoes):
     return mapa[perto[0]] if perto else None
 
 
-def _pasta_documentos():
+def _pasta_documentos(csidl=5, reserva="Documents"):  # 5 Documentos, 39 Imagens, 14 Vídeos
     buf = ctypes.create_unicode_buffer(260)
-    if ctypes.windll.shell32.SHGetFolderPathW(None, 5, None, 0, buf) == 0 and buf.value:  # CSIDL_PERSONAL
+    if ctypes.windll.shell32.SHGetFolderPathW(None, csidl, None, 0, buf) == 0 and buf.value:
         return Path(buf.value)
-    return Path.home() / "Documents"
+    return Path.home() / reserva
 
 
 class Ferramentas:
@@ -70,6 +70,8 @@ class Ferramentas:
         self.ditando = False  # modo ditado: o jarvis.py digita cada fala em vez de mandar para a IA
         self.avisar = None    # o jarvis.py coloca uma função que fala um aviso (conversões longas terminando)
         self._desde_fora = 99  # pedidos desde que entrou texto de fora (ver LEEM_DE_FORA)
+        self.gerador = None   # gerador.Gerador, criado no primeiro pedido de imagem ou vídeo
+        self.tarefas_ia = {}  # claude_code.Tarefa por IA (claude, chatgpt, gemini): uma tarefa de cada por vez
 
     @property
     def sensores(self):
@@ -406,6 +408,26 @@ class Ferramentas:
     def sensores_detalhados(self):
         return self.sensores.resumo_sensores()
 
+    def benchmark(self, tipo="completo"):
+        hud = self.hud_obj
+        if hud is not None and hasattr(hud, "benchmark"):
+            erro = hud.benchmark(tipo, self.avisar)
+            if erro:
+                return f"ERRO: {erro}"
+            hud.abrir_hardware("bench")  # a janela mostra o andamento e as notas
+            return ("Benchmark começou (uns 45 segundos); aviso a nota no fim. Peça para o usuário não usar o PC "
+                    "enquanto isso, em poucas palavras.")
+        if self.estado() == "jogo":
+            return "ERRO: no modo jogo eu não rodo benchmark."
+        import benchmark
+        return benchmark.resumo(benchmark.rodar(tipo))
+
+    def abrir_sensores(self):
+        if self.hud_obj is None or not hasattr(self.hud_obj, "abrir_hardware"):
+            return "ERRO: a janela de sensores precisa do HUD ligado."
+        self.hud_obj.abrir_hardware("sensores")
+        return "Janela de sensores aberta."
+
     def ficha_hardware(self):
         return self.sensores.resumo_ficha()
 
@@ -505,6 +527,97 @@ class Ferramentas:
         if not t:
             return "A área de transferência está vazia ou não tem texto."
         return "Texto copiado pelo usuário: " + (t[:4000] + " [...]" if len(t) > 4000 else t)
+
+    # ---------- criar imagens e vídeos (gerador.py, no próprio PC) ----------
+    def gerar_imagem(self, descricao, formato="quadrada"):
+        return self._gerar("imagem", descricao, formato)
+
+    def gerar_video(self, descricao, formato="paisagem"):
+        return self._gerar("video", descricao, formato)
+
+    def parar_geracao(self):
+        """O modo jogo chama: mata o processo do gerador e devolve toda a RAM e a VRAM dele."""
+        if self.gerador:
+            self.gerador.encerrar()
+
+    def _gerar(self, tipo, descricao, formato):
+        import gerador
+        if self.estado() == "jogo":
+            return "ERRO: no modo jogo eu não crio imagens nem vídeos, para não pesar no jogo."
+        if not gerador.instalado(tipo):
+            return f"ERRO: o modelo de {tipo} não está instalado (pasta modelos/sana/{tipo})."
+        self.gerador = self.gerador or gerador.Gerador()
+        imagem = tipo == "imagem"
+        pasta = (_pasta_documentos(39, "Pictures") if imagem else _pasta_documentos(14, "Videos")) / "Jarvis"
+        pasta.mkdir(parents=True, exist_ok=True)
+        saida = pasta / f"{datetime.now():%Y-%m-%d %H-%M-%S}.{'jpg' if imagem else 'mp4'}"
+        nome = "a imagem" if imagem else "o vídeo"
+
+        def fazer():
+            r = self.gerador.pedir({"tipo": tipo, "prompt": descricao, "formato": formato, "saida": str(saida)})
+            if r.get("cancelado"):
+                return f"Cancelei {nome}: o modo jogo foi ativado."
+            if r.get("erro"):
+                return f"Não consegui criar {nome}: {r['erro']}."
+            hud = self.hud_obj
+            if hud is not None and getattr(hud, "_holo", None) and hasattr(hud, "midia"):
+                hud.midia.append(saida.as_uri())  # a interface aberta mostra no chat
+            else:
+                os.startfile(saida)
+            return f"Pronto, {nome} ficou em {pasta.parent.name}\\Jarvis, arquivo {saida.name}."
+        if not self.avisar:  # modo texto: espera aqui mesmo
+            return fazer()
+        import threading
+
+        def avisar():
+            aviso = fazer()
+            if not aviso.startswith("Cancelei"):  # o modo jogo encerrou o gerador: nada de falar por cima do jogo
+                self.avisar(aviso)
+        threading.Thread(target=avisar, daemon=True).start()
+        return (f"Criando {nome} no PC em segundo plano ({'uns 30 segundos' if imagem else 'uns 8 minutos'}); "
+                "aviso quando terminar. Diga isso em poucas palavras.")
+
+    # ---------- outras IAs (Claude Code, ChatGPT, Gemini): tarefas longas em segundo plano, pelo plano do usuário ----------
+    def _pastas_claude(self):
+        """Pastas onde as IAs podem trabalhar: a do Jarvis em Documentos, Imagens\\Jarvis e as de "claude_pastas"."""
+        pastas = [self.notas / "Claude", _pasta_documentos(39, "Pictures") / "Jarvis"]
+        pastas += [Path(p) for p in self.cfg.get("claude_pastas", [])]
+        return {p.name: p for p in pastas}
+
+    def delegar_a_ia(self, tarefa, ia="claude", pasta=""):
+        import claude_code
+        ia = ia if ia in claude_code.MOTORES else "claude"
+        nome_ia = claude_code.MOTORES[ia]["nome"]
+        t = self.tarefas_ia.setdefault(ia, claude_code.Tarefa(ia))
+        if t.ocupada():
+            return f"ERRO: o {nome_ia} ainda está fazendo outra tarefa ({t.descricao[:80]})."
+        pastas = self._pastas_claude()
+        nome = melhor(pasta, pastas) if pasta else "Claude"
+        if not nome:
+            return f"ERRO: não posso usar a pasta {pasta}. Pastas liberadas: {', '.join(pastas)}."
+        alvo = pastas[nome]
+        if nome in ("Claude", "Jarvis"):
+            alvo.mkdir(parents=True, exist_ok=True)
+        if not claude_code.permitida(alvo):
+            return f"ERRO: a pasta {alvo} não existe ou é protegida."
+        if not claude_code.instalado(ia):
+            return f"ERRO: o {nome_ia} não está instalado no PC (veja o README, seção de outras IAs)."
+        if not claude_code.conectado(ia):
+            return f"ERRO: o {nome_ia} não está conectado pela sua conta: {claude_code.MOTORES[ia]['login']}."
+
+        def terminou(texto):
+            if self.avisar:
+                self.avisar(texto[:500])
+            if self.bot:
+                self.bot.avisar(texto, "🤖", forcar=True)
+        t.iniciar(str(tarefa)[:4000], alvo, terminou)
+        return f"Tarefa enviada ao {nome_ia}, trabalhando na pasta {alvo.name}. Aviso quando terminar."
+
+    def cancelar_tarefa_ia(self, ia=""):
+        canceladas = [k for k, t in self.tarefas_ia.items() if (not ia or k == ia) and t.cancelar()]
+        import claude_code
+        return (f"Cancelei a tarefa do {', '.join(claude_code.MOTORES[k]['nome'] for k in canceladas)}." if canceladas
+                else "Nenhuma IA está fazendo tarefa agora.")
 
     # ---------- rotinas: "nome: app Discord; site youtube.com; musica lofi" ----------
     PASSOS = {"app": "abrir_app", "fechar": "fechar_app", "site": "abrir_site", "musica": "tocar_musica",
@@ -710,11 +823,35 @@ ESQUEMAS = [
     _f("converter_arquivo", "Converte um arquivo do usuário para outro formato (documentos, planilhas, apresentações, "
                             "imagens, áudio e vídeo; ex.: docx para pdf, png para jpg, mp4 para mp3). O novo fica ao "
                             "lado do original", ["nome", "formato"], nome="nome do arquivo", formato="extensão nova, ex: pdf"),
+    _f("gerar_imagem", "Cria uma imagem nova no próprio PC (desenho, foto, arte, papel de parede, logo). Demora uns "
+                       "30 s, precisa da placa de vídeo ligada e avisa sozinha quando termina", ["descricao"],
+       descricao="o que desenhar, EM INGLÊS, detalhado: assunto, estilo, luz, cores, enquadramento",
+       formato={"type": "string", "enum": ["quadrada", "paisagem", "retrato"]}),
+    _f("gerar_video", "Cria um vídeo curto (5 s, sem som) no próprio PC. Demora alguns minutos e precisa da placa "
+                      "de vídeo ligada; avisa sozinho quando termina", ["descricao"],
+       descricao="a cena, EM INGLÊS, detalhada: o que acontece, movimento, câmera, estilo, luz",
+       formato={"type": "string", "enum": ["paisagem", "retrato"]}),
+    _f("delegar_a_ia", "Manda outra IA fazer uma tarefa longa sozinha numa pasta, em segundo plano, e avisa quando "
+                       "termina. claude (Claude Code): programar, criar ou alterar código, sites, documentos. chatgpt "
+                       "(Codex): também programa e CRIA IMAGENS com o gerador do ChatGPT (use a pasta Jarvis, que é "
+                       "Imagens\\Jarvis). gemini (Antigravity): programar e pesquisar. Várias IAs podem trabalhar ao "
+                       "mesmo tempo, uma tarefa de cada. Use quando o usuário pedir para mandar uma dessas IAs fazer "
+                       "algo, ou imagem pelo ChatGPT", ["tarefa"],
+       tarefa="a tarefa completa e detalhada, como o usuário pediu",
+       ia={"type": "string", "enum": ["claude", "chatgpt", "gemini"], "description": "padrão: claude"},
+       pasta="nome da pasta liberada; omita para usar a pasta padrão Claude"),
+    _f("cancelar_tarefa_ia", "Cancela a tarefa que uma IA (Claude, ChatGPT ou Gemini) está fazendo",
+       ia={"type": "string", "enum": ["claude", "chatgpt", "gemini"], "description": "omita para cancelar todas"}),
     _f("midia", "Controla volume e música", ["acao"], acao={"type": "string", "enum": list(TECLAS)},
        vezes={"type": "integer", "description": "só volume: cada vez muda 2%"}),
     _f("status_pc", "Status do PC: uso de processador, RAM (e quais programas mais gastam), placa de vídeo, "
                     "disco, bateria e quanto o próprio Jarvis está usando"),
     _f("sensores_detalhados", "Temperaturas, ventoinhas, clocks, consumo e voltagens do hardware"),
+    _f("benchmark", "Roda um benchmark do PC com pontuação (processador em 1 e em todos os núcleos, memória e placa "
+                    "de vídeo; 1000 = PC intermediário) e mostra a janela com as notas e o histórico",
+       tipo={"type": "string", "enum": ["completo", "cpu", "gpu"]}),
+    _f("abrir_sensores", "Abre a janela com TODOS os sensores do hardware (temperaturas, clocks, voltagens, consumo, "
+                         "ventoinhas, uso), com mínimo, máximo e média, como o HWiNFO"),
     _f("ficha_hardware", "Ficha técnica do PC (como o CPU-Z e o GPU-Z): modelo do processador, núcleos, cache, "
                          "instruções, memória RAM (tipo, velocidade, módulos), placa-mãe, BIOS e placas de vídeo "
                          "(VRAM, driver, clocks, PCIe)"),

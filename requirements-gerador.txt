@@ -1,0 +1,8 @@
+# Opcional: criar imagens e vídeos no PC (gerador.py). ~3,5 GB de bibliotecas + ~13 GB de modelos.
+# venv\Scripts\python.exe -m pip install -r requirements-gerador.txt
+# venv\Scripts\python.exe -c "import gerador; gerador.baixar_modelos()"
+--extra-index-url https://download.pytorch.org/whl/cu130
+torch==2.14.1+cu130
+diffusers==0.43.0
+transformers==5.27.1
+accelerate==1.16.0

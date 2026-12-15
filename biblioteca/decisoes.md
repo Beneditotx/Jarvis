@@ -29,3 +29,24 @@
 - Fluidez das páginas sobre a esfera: o tamanho do ponto é limitado (min(persp, 2,5) em esfera.js); nada de backdrop-filter ou filter:blur animado (era refeito a cada quadro); animações só por transform/opacity com will-change; as camadas são aquecidas por 0,5 s na tela preta antes da apresentação começar.
 - Interface: a esfera usa min(45vh, 36vw) e top:42%; com 50vh ela cobria o nome "JARVIS" em telas 16:9.
 - Imagens do README: tiradas numa janela pywebview de teste com dados reais dos sensores, com o painel Hardware minimizado (mostra os modelos das peças) e os medidores da apresentação escondidos (resolução e núcleos). Salvas em JPG em imagens/.
+- Imagens e vídeos locais, sem API paga (pedido do usuário): modelos SANA da NVIDIA, não DreamShaper XL + Wan 2.1. O Sana Sprint 1.6B (imagem) e o SANA-Video 2B 480p usam o MESMO leitor de texto Gemma 2 (arquivos idênticos): fica uma cópia só, em modelos/sana/imagem/text_encoder (o vídeo foi baixado sem ele). O Wan oficial tinha 29 GB (leitor UMT5 em fp32); o SANA-Video veio em fp32 e foi convertido para bf16 (gerador.preparar_video).
+- O gerador roda em processo separado (`python -c "import gerador; gerador.principal()"`): o jarvis.py nunca importa o torch, o processo sai sozinho após 2 min parado e o modo jogo o mata (Ferramentas.parar_geracao), devolvendo RAM e VRAM na hora. Rodar o gerador.py como script o Kaspersky bloqueia (Acesso negado); importar funciona. O python.exe do venv é um lançador com um filho: encerrar mata a árvore (psutil). O stdin é lido no laço principal: uma thread lendo o stdin travava junto com os imports do torch.
+- Memória do gerador: o leitor de texto (5 GB) roda sozinho e sai antes do desenhista carregar. O vídeo não cabe em 8 GB com os pesos na placa (as contas pedem ~5 GB): os pesos ficam na RAM com group offload por camada (pico de 4,8 GB, ~12 s por passo, 30 passos). set_per_process_memory_fraction(0.93): sem a trava o Windows passava a usar a RAM como VRAM e cada passo levava 288 s. Imagem e vídeo só com a GPU: no processador, uma imagem de 768 px levou 25 min (a de 512 px passou de 15 min, a decodificação final é lenta) e em fp32 nem terminou; o gerador recusa com uma explicação.
+- Claude Code pelo Jarvis: `claude -p` com a tarefa pelo stdin, saída JSON, acceptEdits e só Read/Edit/Write/Glob/Grep/WebSearch/WebFetch/TodoWrite (sem Bash). ANTHROPIC_API_KEY é tirada do ambiente e `claude auth status` precisa dizer authMethod claude.ai: sempre pelo plano, nunca cobrança por token. Sempre pede "sim" (PERIGOSAS), uma tarefa por vez, 30 min no máximo, nunca em C:\Jarvis nem nas pastas do Windows.
+
+## Hub de IAs pelos CLIs, não pelas APIs (v1.7)
+ChatGPT e Gemini entram pelos próprios CLIs (Codex e Antigravity), com o login da assinatura, como o Claude Code:
+sem chave de API e sem custo extra. As variáveis de chave são tiradas do ambiente. O Codex fica na sandbox
+`workspace-write`; o agy roda com `--sandbox` e `--mode accept-edits`. O Gemini CLI antigo deixou de aceitar o
+login do Google AI Pro em 06/2026, por isso o Antigravity. Vídeo continua só local (SANA).
+
+## Benchmark próprio e janela de sensores (v1.7)
+Benchmark em Python puro + NumPy + torch (já instalados), num processo separado; threads com SHA-256/zlib
+(liberam o GIL) em vez de multiprocessing. As referências de pontuação não mudam depois de publicadas. A janela
+de sensores lê o LibreHardwareMonitor (servidor web na 8085) e soma o Windows e o nvidia-smi; sem o LHM aparece
+um aviso.
+
+## Nemotron como opção, não como padrão (v1.7)
+Testado com o prompt e as ferramentas reais: o Nemotron 3 Nano 4B chamou ferramentas erradas ou inexistentes
+(4 de 6 erros); o Qwen 3 4B acertou todas. Fica na lista para quem quiser testar.
+

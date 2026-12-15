@@ -69,6 +69,10 @@ frase a frase, enquanto ainda está pensando, e você pode interromper a qualque
 | 🔄 | **Conversor de arquivos** | *"Converte o relatório para PDF"*, ou pela aba **Conversor**: documentos, planilhas, apresentações, imagens, áudio, vídeo, e qualquer arquivo para Markdown (.md): PDF e imagens com OCR, áudio e vídeo transcritos |
 | 🛡️ | **Segurança sob controle** | Aba **Segurança**: bloqueie ações, exija confirmação e veja o histórico de tudo o que ele fez |
 | 📱 | **Pelo celular** | Converse por texto ou áudio via **Telegram** ou **WhatsApp** |
+| 🎨 | **Imagens e vídeos no PC** | *"Cria uma imagem de um gato astronauta"*, *"gera um vídeo de ondas na praia"*: modelos SANA da NVIDIA, 100% locais e grátis (precisa de placa NVIDIA) |
+| 🤝 | **Hub de IAs** | *"Manda o Claude criar um site"*, *"pede pro ChatGPT uma imagem de logo"*, *"manda o Gemini pesquisar..."*: elas trabalham em segundo plano, pelo seu plano, e o Jarvis avisa quando terminam |
+| 🌡️ | **Sensores e benchmark** | Roda › **HARDWARE** › **SENSORES**: todos os sensores com mínimo, máximo e média, como o HWiNFO; *"roda um benchmark"* dá a nota do processador e da placa de vídeo |
+| 🧠 | **IA 100% local** | Sem internet ele usa a IA no PC (Qwen 3 ou o **Nemotron** da NVIDIA), à escolha nos Ajustes |
 
 > 💡 Não há frases decoradas: fale do seu jeito. Diga **"dispensado"** para ele parar de ouvir.
 
@@ -96,6 +100,14 @@ Crie estes arquivos na pasta do Jarvis, cada um com a sua chave. Eles **nunca** 
 | `chave_telegram.txt` | Falar com o Jarvis pelo **Telegram** |
 | `chave_whatsapp.txt` | Falar com o Jarvis pelo **WhatsApp** (API oficial) |
 | `contatos.json` | Contatos para enviar mensagens (veja `contatos.exemplo.json`) |
+
+**Imagens e vídeos no PC** (~16 GB, só com placa NVIDIA):
+`venv\Scripts\python.exe -m pip install -r requirements-gerador.txt` e depois
+`venv\Scripts\python.exe -c "import gerador; gerador.baixar_modelos()"`.
+
+**Outras IAs** (cada uma pelo login da sua assinatura, sem chave de API): Claude Code (`claude`, depois `/login`),
+ChatGPT (`npm i -g @openai/codex`, depois `codex login`) e Gemini (`winget install Google.AntigravityCLI`, depois
+`agy login`).
 
 O passo a passo de cada um, os ajustes finos e o modo jogo estão no **[LEIA-ME.txt](LEIA-ME.txt)**.
 Quase tudo também pode ser mudado pela janela **Ajustes**, no ícone da bandeja.
