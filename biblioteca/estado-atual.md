@@ -37,9 +37,6 @@ Atualizado em 14/12/2026.
 
 ## Pendente com o usuário
 - Publicar as releases v1.6.0 e v1.6.1 pelos links.
-- Trocar o atalho da inicialização do Windows (pasta Startup) de `venv\Scripts\pythonw.exe` para
-  `venv\Jarvis\Jarvis.exe`. Daqui não dá para alterar de verdade (a pasta é virtualizada); foi passado o
-  comando PowerShell para ele rodar.
 - Para o Jarvis mandar WhatsApp, conectar o WhatsApp para Windows no PC (hoje não está logado).
 - Opcional: liberar mais pastas para o Claude Code em "claude_pastas" no config.json (padrão: Documentos\Jarvis\Claude).
 - Testar no Jarvis real: pedir imagem e vídeo por voz, uma tarefa do Claude e os gestos com a câmera de verdade, o som da apresentação e a interface nova de ponta a ponta.
