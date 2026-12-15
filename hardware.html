@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <style>
-  /* Centro de hardware: sensores (como o HWiNFO: atual, mínimo, máximo e média) e benchmark com pontuação.
+  /* Duas janelas separadas com esta mesma página (pywebview.api.modo() diz qual): sensores (como o HWiNFO: atual,
+     mínimo, máximo e média) e bench (benchmark com pontuação, temperaturas e clocks ao vivo).
      Mesmo visual dos Ajustes: vidro escuro, gradiente azul-ciano-verde, barra de título própria. */
   :root { --fundo:#03070d; --tx:#e8f4ff; --tx2:#8ea6b8; --tx3:#5d7385; --linha:rgba(120,190,255,.14);
           --vidro:rgba(12,24,38,.62); --azul:#3d8bff; --ciano:#22d3ee; --verde:#3cf7a8; --ouro:#ffd76a; --erro:#ff5a4a; }
@@ -21,13 +22,7 @@
   #barra img { width:18px; height:18px; }
   #barra .titulo { font:600 12px Bahnschrift,"Segoe UI",sans-serif; letter-spacing:.32em; color:var(--tx2); }
   #barra .titulo b { color:var(--tx); font-weight:600; }
-  #abas { flex:1; display:flex; gap:4px; margin-left:18px; }
-  #abas button { all:unset; padding:6px 14px; border-radius:9px; cursor:pointer; color:var(--tx2); font:600 11px Bahnschrift,sans-serif;
-                 letter-spacing:.2em; display:flex; gap:8px; align-items:center; }
-  #abas button i { font:normal 13px "Segoe Fluent Icons","Segoe MDL2 Assets"; }
-  #abas button:hover { background:rgba(120,190,255,.08); color:var(--tx); }
-  #abas button.ativo { background:linear-gradient(90deg, rgba(61,139,255,.2), rgba(34,211,238,.08)); color:var(--tx); }
-  #abas button.ativo i { color:var(--ciano); }
+  #abas { flex:1; }
   #barra > button { all:unset; width:46px; height:40px; display:grid; place-items:center; cursor:pointer; color:var(--tx2);
                     font:10px "Segoe Fluent Icons","Segoe MDL2 Assets"; }
   #barra > button:hover { background:rgba(120,190,255,.10); color:var(--tx); }
@@ -82,6 +77,14 @@
   .barra-nota b { position:absolute; inset:0 auto 0 0; border-radius:3px; background:linear-gradient(90deg, var(--azul), var(--ciano), var(--verde)); }
   .barra-nota i { position:absolute; top:-2px; bottom:-2px; width:2px; background:var(--ouro); opacity:.8; }
   .legenda { font-size:11.5px; color:var(--tx3); margin-top:6px; }
+  .vivo { display:grid; grid-template-columns:repeat(4, 1fr); gap:12px; margin-bottom:18px; }
+  .vivo .cx { background:rgba(2,6,12,.55); border:1px solid var(--linha); border-radius:12px; padding:11px 14px; }
+  .vivo .rot { font:600 10px Bahnschrift,sans-serif; letter-spacing:.2em; color:var(--tx3); display:flex; gap:7px; align-items:center; }
+  .vivo .rot i { font:normal 12px "Segoe Fluent Icons","Segoe MDL2 Assets"; color:var(--ciano); }
+  .vivo .val { font:600 24px Bahnschrift,sans-serif; margin:4px 0 2px; font-variant-numeric:tabular-nums; }
+  .vivo .val.quente { color:var(--erro); } .vivo .val.morno { color:var(--ouro); }
+  .vivo .sub { font-size:11.5px; color:var(--tx3); font-variant-numeric:tabular-nums; }
+  .vivo .sub b { color:#ffb37f; font-weight:600; }
   h3 { font:600 11.5px Bahnschrift,sans-serif; letter-spacing:.24em; margin:20px 0 8px; color:var(--tx2); }
   .detalhe td:first-child { color:var(--tx); }
   .detalhe td.pts { color:var(--ciano); font-weight:600; }
@@ -91,17 +94,14 @@
 </head>
 <body>
 <header id="barra" class="pywebview-drag-region" ondblclick="if (!event.target.closest('button')) janela('maximizar')">
-  <img src="jarvis.png" alt=""><span class="titulo"><b>JARVIS</b> · HARDWARE</span>
-  <nav id="abas">
-    <button data-aba="sensores" class="ativo"><i>&#xE9D2;</i>SENSORES</button>
-    <button data-aba="bench"><i>&#xEC4A;</i>BENCHMARK</button>
-  </nav>
+  <img src="jarvis.png" alt=""><span class="titulo"><b>JARVIS</b> · <span id="nome-janela">SENSORES</span></span>
+  <span id="abas"></span>
   <button onclick="janela('minimizar')" title="Minimizar" aria-label="Minimizar">&#xE921;</button>
   <button onclick="janela('maximizar')" title="Maximizar" aria-label="Maximizar">&#xE922;</button>
   <button class="x" onclick="janela('fechar')" title="Fechar" aria-label="Fechar">&#xE8BB;</button>
 </header>
 
-<section id="sensores" class="ativo">
+<section id="sensores">
   <div class="ferramentas">
     <input id="busca" type="text" placeholder="Filtrar (ex.: temperatura, núcleo, ventoinha)">
     <span class="info" id="info">Lendo os sensores...</span>
@@ -120,6 +120,14 @@
     <button class="botao" data-tipo="gpu">Só placa de vídeo</button>
     <span id="etapa">Leva cerca de 45 segundos. Feche jogos e programas pesados antes, para a nota ser justa.</span>
   </div>
+  <h3 style="margin-top:0">AO VIVO</h3>
+  <div class="vivo">
+    <div class="cx"><div class="rot"><i>&#xE9CA;</i>TEMPERATURA DA CPU</div><div class="val" id="v-cpu_temp">—</div><div class="sub" id="s-cpu_temp"></div></div>
+    <div class="cx"><div class="rot"><i>&#xEC4A;</i>FREQUÊNCIA DA CPU</div><div class="val" id="v-cpu_mhz">—</div><div class="sub" id="s-cpu_mhz"></div></div>
+    <div class="cx"><div class="rot"><i>&#xE9CA;</i>TEMPERATURA DA GPU</div><div class="val" id="v-gpu_temp">—</div><div class="sub" id="s-gpu_temp"></div></div>
+    <div class="cx"><div class="rot"><i>&#xEC4A;</i>FREQUÊNCIA DA GPU</div><div class="val" id="v-gpu_mhz">—</div><div class="sub" id="s-gpu_mhz"></div></div>
+  </div>
+  <h3>NOTAS</h3>
   <div class="notas" id="notas"></div>
   <div class="legenda">1000 pontos = PC intermediário de referência; o dobro de desempenho dá 2000. A marca amarela na barra é o seu melhor resultado.</div>
   <h3>DETALHES DO ÚLTIMO TESTE</h3>
@@ -132,12 +140,14 @@
 const $ = id => document.getElementById(id);
 const api = () => window.pywebview && pywebview.api;
 async function janela(acao) { if (api()) await pywebview.api.janela(acao); }
-function aba(nome) {
-  document.querySelectorAll("#abas button").forEach(b => b.classList.toggle("ativo", b.dataset.aba === nome));
-  document.querySelectorAll("section").forEach(s => s.classList.toggle("ativo", s.id === nome));
-  if (nome === "bench") benchEstado();
-}
-$("abas").addEventListener("click", ev => { const b = ev.target.closest("button"); if (b) aba(b.dataset.aba); });
+let MODO = null;  // "sensores" ou "bench": cada janela mostra uma parte só
+addEventListener("pywebviewready", async () => {
+  MODO = await pywebview.api.modo() === "bench" ? "bench" : "sensores";
+  $(MODO).classList.add("ativo");
+  $("nome-janela").textContent = MODO === "bench" ? "BENCHMARK" : "SENSORES";
+  if (MODO === "sensores") { lerSensores(); setInterval(lerSensores, 1000); }
+  else { lerVivo(); benchEstado(); setInterval(lerVivo, 1000); }
+});
 
 // ---------- sensores ----------
 const UN = { Temperature:"°C", Load:"%", Clock:"MHz", Fan:"RPM", Power:"W", Voltage:"V", Current:"A", Control:"%", Level:"%",
@@ -161,7 +171,7 @@ $("zerar").onclick = zerar;
 $("busca").oninput = () => desenhar(ultimo);
 let ultimo = null;
 async function lerSensores() {
-  if (!api() || !$("sensores").classList.contains("ativo")) return;
+  if (!api() || MODO !== "sensores") return;
   try { ultimo = await pywebview.api.sensores(); } catch (e) { return; }
   for (const [peca, itens] of ultimo.grupos)
     for (const [tipo, nome, v] of itens) {
@@ -202,12 +212,33 @@ $("corpo").addEventListener("click", ev => {
   const p = tr.dataset.peca; fechadas.has(p) ? fechadas.delete(p) : fechadas.add(p); desenhar(ultimo);
 });
 function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" }[c])); }
-setInterval(lerSensores, 1000);
-addEventListener("pywebviewready", lerSensores);
+
 
 // ---------- benchmark ----------
 let meta = null;
+// ---------- ao vivo: temperatura e clock, com o pico desde o início do último teste ----------
+let pico = {}, ultimo_vivo = {}, falhas = {};
+async function lerVivo() {
+  if (!api()) return;
+  let v; try { v = await pywebview.api.bench_vivo(); } catch (e) { return; }
+  for (const k of ["cpu_temp", "cpu_mhz", "gpu_temp", "gpu_mhz"]) {
+    // com a CPU a 100% o LibreHardwareMonitor às vezes não responde: mantém o último valor por até 5 s
+    if (v[k] != null) { ultimo_vivo[k] = v[k]; falhas[k] = 0; }
+    else if ((falhas[k] = (falhas[k] || 0) + 1) <= 5) v[k] = ultimo_vivo[k] ?? null;
+    const x = v[k], temp = k.endsWith("temp");
+    if (x != null) pico[k] = Math.max(pico[k] ?? x, x);
+    const el = $("v-" + k);
+    el.textContent = x == null ? "—" : temp ? `${x.toFixed(0)} °C` : `${(x / 1000).toFixed(2)} GHz`;
+    el.className = "val" + (temp && x >= 90 ? " quente" : temp && x >= 80 ? " morno" : "");
+    const g = k.slice(0, 3), uso = v[g + "_uso"], w = v[g + "_watts"];
+    const extra = temp ? (uso != null ? `uso ${uso.toFixed(0)}%` : "") : (w != null ? `${w.toFixed(0)} W` : "");
+    $("s-" + k).innerHTML = x == null ? (g === "gpu" ? "placa desligada" : "abra o LibreHardwareMonitor") :
+      `pico <b>${temp ? pico[k].toFixed(0) + " °C" : (pico[k] / 1000).toFixed(2) + " GHz"}</b>${extra ? " · " + extra : ""}`;
+  }
+}
+
 document.querySelectorAll("[data-tipo]").forEach(b => b.onclick = async () => {
+  pico = {};  // o pico passa a valer para este teste
   const r = await pywebview.api.bench_iniciar(b.dataset.tipo);
   if (r) { $("etapa").textContent = r; return; }
   benchEstado();
@@ -238,7 +269,7 @@ async function benchEstado() {
     `<tr><td class="vazio" colspan="6">Nenhum teste ainda.</td></tr>`;
   if (e.rodando) setTimeout(benchEstado, 700);
 }
-function atualizar(p) { if (p.aba) aba(p.aba); }  // o Python abre direto numa aba (voz: "roda um benchmark")
+function atualizar(p) {}  // contrato das janelas do Jarvis; esta não recebe nada do Python
 </script>
 </body>
 </html>

@@ -25,7 +25,7 @@ Atualizado em 14/12/2026.
 - **Hub de IAs** (`claude_code.py`, ferramentas `delegar_a_ia`/`cancelar_tarefa_ia`): manda tarefas longas para o
   Claude Code (`claude -p`), o ChatGPT (Codex CLI, `codex exec`, que também cria imagens com o gpt-image) e o Gemini
   (Antigravity CLI, `agy -p`), cada um pelo plano do usuário, em segundo plano; uma tarefa por IA, várias ao mesmo
-  tempo; avisa por voz e pelo Telegram quando termina. Claude e ChatGPT testados; o Gemini falta o login (`agy login`).
+  tempo; avisa por voz e pelo Telegram quando termina. Claude e ChatGPT testados. Gemini deixado de lado pelo usuário: o Google recusa a conta ("not eligible for Antigravity") mesmo após a verificação; o código fica, sem uso.
 - **Benchmark** (`benchmark.py`): CPU em 1 e em todos os núcleos (SHA-256, zlib), matrizes NumPy, RAM; GPU em FP32,
   FP16 e VRAM (torch). Pontuação com 1000 = PC intermediário (média geométrica), histórico em `benchmark.json`.
   ~45 s, num processo separado; recusado no modo jogo.

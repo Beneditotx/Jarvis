@@ -73,7 +73,7 @@ sentence by sentence while he is still thinking. You can interrupt him at any ti
 | 🛡️ | **Security under your control** | **Segurança** tab: block actions, require confirmation and see a log of everything he did |
 | 📱 | **From your phone** | Chat by text or voice message through **Telegram** or **WhatsApp** |
 | 🎨 | **Images and videos on your PC** | *"Create an image of an astronaut cat"*, *"make a video of waves on a beach"*: NVIDIA SANA models, 100% local and free (needs an NVIDIA GPU) |
-| 🤝 | **AI hub** | *"Have Claude build a website"*, *"ask ChatGPT for a logo image"*, *"have Gemini research..."*: they work in the background on your own plan, and Jarvis tells you when they finish |
+| 🤝 | **AI hub** | *"Have Claude build a website"*, *"ask ChatGPT for a logo image"*: they work in the background on your own plan, and Jarvis tells you when they finish |
 | 🌡️ | **Sensors and benchmark** | Wheel › **HARDWARE** › **SENSORES**: every sensor with min, max and average, HWiNFO-style; *"run a benchmark"* scores your CPU and GPU |
 | 🧠 | **100% local AI** | Offline it uses an on-device model (Qwen 3 or NVIDIA **Nemotron**), selectable in Settings |
 
@@ -108,9 +108,8 @@ Create these files in the Jarvis folder, each containing its key. They are **nev
 `venv\Scripts\python.exe -m pip install -r requirements-gerador.txt`, then
 `venv\Scripts\python.exe -c "import gerador; gerador.baixar_modelos()"`.
 
-**Other AIs** (each one through your own subscription login, no API key): Claude Code (`claude`, then `/login`),
-ChatGPT (`npm i -g @openai/codex`, then `codex login`) and Gemini (`winget install Google.AntigravityCLI`, then
-`agy login`).
+**Other AIs** (each one through your own subscription login, no API key): Claude Code (`claude`, then `/login`)
+and ChatGPT (`npm i -g @openai/codex`, then `codex login`).
 
 Step-by-step setup for each one, fine-tuning and game mode are in **[LEIA-ME.txt](LEIA-ME.txt)** (in Portuguese).
 Almost everything can also be changed in the **Ajustes** (Settings) window, from the tray icon.

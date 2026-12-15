@@ -273,6 +273,12 @@ class Boca:
             except Exception as e:
                 print(f"   ElevenLabs: não li os ajustes da voz ({type(e).__name__}); usando os padrões.")
                 self.eleven_ajustes = {"stability": 0.5, "similarity_boost": 0.75, "style": 0.0, "use_speaker_boost": True}
+            # com estabilidade 0,5 a voz clonada "escorregava" para outra voz em frases longas com números (clima);
+            # 0,8 também deixa o tom constante, como o Jarvis dos filmes (acima de ~0,9 fica robótica)
+            a = self.eleven_ajustes
+            a["stability"] = max(a.get("stability") or 0, 0.8)
+            a["style"] = 0.0  # estilo exagera a emoção e desestabiliza a voz
+            a["similarity_boost"] = max(a.get("similarity_boost") or 0, 0.85)
         veloc = self.velocidade * (self.eleven_ajustes.get("speed") or 1.0)
         # multilingual_v2: mais lento que o flash, mas fiel à voz clonada (o flash deixa ela fina).
         # Sem language_code, como no site: forçar "pt" puxava o sotaque para outro lado (aceita 0.7 a 1.2 de velocidade)

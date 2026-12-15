@@ -70,7 +70,7 @@ u32.SetWindowPos.argtypes = [wt.HWND, wt.HWND, ctypes.c_int, ctypes.c_int, ctype
 ICONE = PASTA / "jarvis.ico"
 ATIVOS = {"ouvindo", "pensando", "falando", "carregando", "iniciando"}  # estados que trazem o HUD à frente
 TITULO_NOTCH, TITULO_AJ = "Jarvis Notch", "Ajustes do Jarvis"
-TITULO_HW = "Hardware do Jarvis"
+TITULOS_HW = {"sensores": "Sensores do Jarvis", "bench": "Benchmark do Jarvis"}
 TITULO_HOLO = "Jarvis Holodesk"
 TITULO_CENTRO = "Jarvis Centro {}"  # uma janela por monitor além do principal
 
@@ -311,9 +311,30 @@ class _ApiAjustes(_Api):  # janela de ajustes
             os.startfile(p)
 
 
-class _ApiHardware(_ApiAjustes):  # janela de sensores e benchmark (hardware.html)
+class _ApiHardware(_ApiAjustes):  # janelas de sensores e de benchmark (a mesma hardware.html; modo() escolhe a parte)
+    def __init__(self, hud, aba):
+        super().__init__(hud)
+        self._aba = aba
+
     def _janela(self):
-        return self._hud.hardware
+        return self._hud.hardware.get(self._aba)
+
+    def modo(self):  # pela API e não pela URL: o pywebview estraga o "?" de endereços file://
+        return self._aba
+
+    def bench_vivo(self):
+        """Temperaturas, clocks, uso e consumo da CPU e da GPU, para acompanhar o benchmark."""
+        import psutil
+        l, g = self._hud.sens.leitura(), self._hud.sens.gpu() or {}
+        # uso medido aqui: o cpu_percent() do psutil é zerado por quem mais o chama (o HUD lê a cada 150 ms)
+        t, a = psutil.cpu_times(), getattr(self, "_tempos", None)
+        self._tempos = t
+        total = sum(t) - sum(a) if a else 0
+        uso = 100 * (1 - (t.idle - a.idle) / total) if total > 0 else None
+        return {"cpu_temp": l["cpu_temp"], "cpu_mhz": l["mhz"] if l["lhm"] else None,  # sem o LHM: clock base, falso
+                "cpu_uso": uso, "cpu_watts": l["cpu_watts"],
+                "gpu_temp": g.get("temp") or l["gpu_temp_lhm"], "gpu_mhz": g.get("mhz"), "gpu_uso": g.get("uso"),
+                "gpu_watts": g.get("watts"), "gpu_mem_mhz": g.get("mem_mhz")}
 
     def sensores(self):
         return self._hud.sens.todos()
@@ -340,7 +361,7 @@ class HUD(hud.HUD):
         self._ativo_ate = 0.0          # até quando fica à mostra depois de falar (só sem a pílula)
         self.usar_notch = cfg.get("hud_notch", True)
         self.hwnd_notch, self._mouse_notch, self._pilula, self.ajustes = None, False, None, None
-        self.hardware, self.bench = None, {"rodando": False}  # janela hardware.html e o benchmark em andamento
+        self.hardware, self.bench = {}, {"rodando": False}  # janelas hardware.html por aba e o benchmark em andamento
         self._no_jogo, self._pid_jogo = False, None
         self.pedido_parar = False      # Esc/microfone na interface nova: o jarvis.py corta a fala e a escuta
         self.falas = collections.deque(maxlen=60)  # frases do Jarvis ainda não mostradas na interface
@@ -415,24 +436,27 @@ class HUD(hud.HUD):
         self.ajustes.events.shown += lambda: _por_icone(TITULO_AJ)
 
     def abrir_hardware(self, aba="sensores"):
-        """Janela de sensores (estilo HWiNFO) e benchmark. Já aberta: só vem para a frente na aba pedida."""
-        if self.hardware:
+        """Janela de sensores (estilo HWiNFO) ou de benchmark, cada uma separada. Já aberta: só vem para a frente."""
+        aba = aba if aba in TITULOS_HW else "sensores"
+        j = self.hardware.get(aba)
+        if j:
             try:
-                self.hardware.restore()
-                self.hardware.show()
-                self.hardware.evaluate_js(f"atualizar({json.dumps({'aba': aba})})")
+                j.restore()
+                j.show()
                 return
             except Exception:
-                self.hardware = None
+                self.hardware.pop(aba, None)
         dpi, z = _fator_tela()
         k = dpi * z
-        self.hardware = webview.create_window(TITULO_HW, url=(PASTA / "hardware.html").as_uri(), width=round(980 * k),
-                                              height=round(680 * k), background_color="#03070d", js_api=_ApiHardware(self),
-                                              frameless=True, easy_drag=False, min_size=(round(700 * k), round(460 * k)))
-        self.hardware.events.loaded += lambda: self.hardware and self.hardware.evaluate_js(
-            f"document.documentElement.style.zoom = {z:.3f}; atualizar({json.dumps({'aba': aba})})")
-        self.hardware.events.closed += lambda: setattr(self, "hardware", None)
-        self.hardware.events.shown += lambda: _por_icone(TITULO_HW)
+        w, h = (980, 680) if aba == "sensores" else (900, 640)
+        j = webview.create_window(TITULOS_HW[aba], url=(PASTA / "hardware.html").as_uri(),
+                                  width=round(w * k), height=round(h * k), background_color="#03070d",
+                                  js_api=_ApiHardware(self, aba), frameless=True, easy_drag=False,
+                                  min_size=(round(700 * k), round(460 * k)))
+        self.hardware[aba] = j
+        j.events.loaded += lambda: j.evaluate_js(f"document.documentElement.style.zoom = {z:.3f}")
+        j.events.closed += lambda: self.hardware.pop(aba, None)
+        j.events.shown += lambda: _por_icone(TITULOS_HW[aba])
 
     def benchmark(self, tipo="completo", ao_terminar=None):
         """Roda em segundo plano; devolve um texto de erro ou None se começou. A janela acompanha por bench_estado."""
