@@ -60,7 +60,8 @@ frase a frase, enquanto ainda está pensando, e você pode interromper a qualque
 | 👀 | **Vê a sua tela** | *"O que é isso na tela?"*, *"o download terminou?"* |
 | ⌨️ | **Ditado** | *"Modo ditado"*: tudo o que você fala é digitado |
 | 💬 | **Mensagens** | *"Lê minhas notificações"*, *"manda no WhatsApp pra mãe que vou chegar tarde"* |
-| 📝 | **Notas** | *"Anota na lista de mercado: leite"* |
+| 📝 | **Notas** | *"Anota na lista de mercado: leite"*, *"cria na área de trabalho um arquivo md com as minhas ideias"* |
+| 📄 | **Word, Excel e PowerPoint** | *"Cria uma planilha de gastos do mês"*, *"faz uma apresentação de 5 slides sobre energia solar"*: criados do zero, sem precisar do Office |
 | 📊 | **Saúde do PC** | *"Como está o PC?"*, temperaturas, HUD na tela e FPS nos jogos |
 | 🔮 | **Interface de esfera** | *"Ativa o Holodesk"*: conversa por texto, painéis do PC e uma esfera de partículas que reage à voz; *"apresente-se"* abre a apresentação |
 | ⚡ | **Energia** | *"Desliga / reinicia / suspende / hiberna o PC"* (sempre pede confirmação) |
@@ -71,10 +72,21 @@ frase a frase, enquanto ainda está pensando, e você pode interromper a qualque
 | 📱 | **Pelo celular** | Converse por texto ou áudio via **Telegram** ou **WhatsApp** |
 | 🎨 | **Imagens e vídeos no PC** | *"Cria uma imagem de um gato astronauta"*, *"gera um vídeo de ondas na praia"*: modelos SANA da NVIDIA, 100% locais e grátis (precisa de placa NVIDIA) |
 | 🤝 | **Hub de IAs** | *"Manda o Claude criar um site"*, *"pede pro ChatGPT uma imagem de logo"*: elas trabalham em segundo plano, pelo seu plano, e o Jarvis avisa quando terminam |
-| 🌡️ | **Sensores e benchmark** | Roda › **HARDWARE** › **SENSORES**: todos os sensores com mínimo, máximo e média, como o HWiNFO; *"roda um benchmark"* dá a nota do processador e da placa de vídeo |
+| 🌡️ | **Sensores e benchmark** | Roda › **HARDWARE** › **SENSORES**: todos os sensores com mínimo, máximo e média, como o HWiNFO; *"roda um benchmark"* dá a nota do processador e da placa de vídeo; as janelas abrem lado a lado e podem ser arrastadas |
 | 🧠 | **IA 100% local** | Sem internet ele usa a IA no PC (Qwen 3 ou o **Nemotron** da NVIDIA), à escolha nos Ajustes |
 
 > 💡 Não há frases decoradas: fale do seu jeito. Diga **"dispensado"** para ele parar de ouvir.
+
+## 📄 Arquivos que o Jarvis cria
+
+| Como | Tipos | Onde ficam |
+|---|---|---|
+| **Do zero, por voz** | Texto (.txt), Markdown (.md), Word (.docx), Excel (.xlsx) e PowerPoint (.pptx) | Documentos\Jarvis ou, se você pedir, na Área de Trabalho |
+| **Imagens e vídeos no PC** | Imagens (.jpg) e vídeos de 5 s (.mp4), com placa NVIDIA | Imagens\Jarvis e Vídeos\Jarvis |
+| **Convertendo um arquivo seu** | Documentos (PDF, DOCX, DOC, RTF, ODT, TXT, HTML, XPS), planilhas (PDF, XLSX, XLS, CSV, ODS), apresentações (PDF, PPTX, PPT, ODP, PNG, JPG), imagens (PNG, JPG, WEBP, BMP, GIF, TIFF, ICO, PDF), áudio (MP3, WAV, OGG, FLAC, M4A, OPUS), vídeo (MP4, MKV, AVI, MOV, WEBM, GIF) e qualquer um deles para .md | Ao lado do original (Word, Excel e PowerPoint precisam do Office) |
+| **Pedindo a outra IA** | Praticamente qualquer arquivo: sites, código, documentos; o ChatGPT gera imagens (.png) | Documentos\Jarvis\Claude e Imagens\Jarvis |
+
+> 🗑️ Na Área de Trabalho ele só mexe num arquivo com o **nome exato**, e quando substitui um arquivo a versão antiga vai para `Documentos\Jarvis\lixeira`.
 
 ## 📥 Como baixar e instalar
 

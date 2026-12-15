@@ -50,3 +50,7 @@ um aviso.
 Testado com o prompt e as ferramentas reais: o Nemotron 3 Nano 4B chamou ferramentas erradas ou inexistentes
 (4 de 6 erros); o Qwen 3 4B acertou todas. Fica na lista para quem quiser testar.
 
+## Word, Excel e PowerPoint do zero com texto simples (v1.7.6)
+O conteúdo de `criar_documento` vem num texto parecido com Markdown (`#`, `-`, células separadas por `|`), não num
+JSON estruturado, para o Ollama também acertar. Fórmulas do Excel em inglês (o .xlsx guarda assim; o Excel traduz).
+Não precisa do Office: python-docx, python-pptx e openpyxl.

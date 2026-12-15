@@ -680,7 +680,7 @@ class Ferramentas:
     def _arquivo_nota(self, titulo, local="jarvis", ext=None):
         pasta = self._pasta_nota(local)
         nome = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "", str(titulo)).strip(" .")[:80] or "nota"
-        nome = re.sub(r"\.(txt|md)$", "", nome, flags=re.I)  # "ideias.md" -> "ideias"
+        nome = re.sub(r"\.(txt|md|docx|xlsx|pptx)$", "", nome, flags=re.I)  # "ideias.md" -> "ideias"
         tipos = (ext,) if ext else (".txt", ".md")
         existentes = {p.stem: p for p in pasta.glob("*") if p.suffix.lower() in tipos} if pasta.exists() else {}
         if pasta == self.notas:
@@ -700,11 +700,32 @@ class Ferramentas:
                 f.write(("\n" if arq.stat().st_size else "") + texto)
             return f"Acrescentei ao arquivo {arq.name} {onde}."
         if arq.exists():  # substituir: a versão antiga fica na lixeira do Jarvis
-            lixo = self.notas / "lixeira"
-            lixo.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(arq, lixo / f"{arq.stem}_{datetime.now():%Y%m%d%H%M%S}{arq.suffix}")
+            self._para_lixeira(arq)
         arq.write_text(texto, encoding="utf-8")
         return f"Arquivo {arq.name} salvo {onde}."
+
+    def _para_lixeira(self, arq):
+        lixo = self.notas / "lixeira"
+        lixo.mkdir(parents=True, exist_ok=True)
+        arq.replace(lixo / f"{arq.stem}_{datetime.now():%Y%m%d%H%M%S}{arq.suffix}")
+
+    def criar_documento(self, titulo, tipo, conteudo, local="jarvis"):
+        """Word, Excel ou PowerPoint do zero (sem precisar do Office), a partir de um texto simples que a IA monta."""
+        import documentos
+        tipo = str(tipo).lower().lstrip(".")
+        if tipo not in documentos.TIPOS:
+            return f"ERRO: tipo {tipo} desconhecido; use docx, xlsx ou pptx."
+        arq = self._arquivo_nota(titulo, local, "." + tipo)
+        arq.parent.mkdir(parents=True, exist_ok=True)
+        antigo = arq.exists()
+        if antigo:  # a versão antiga fica na lixeira do Jarvis
+            self._para_lixeira(arq)
+        try:
+            documentos.TIPOS[tipo](conteudo, arq, arq.stem)
+        except PermissionError:
+            return f"ERRO: {arq.name} está aberto em outro programa; feche e peça de novo."
+        onde = "na Área de Trabalho" if local == "area_de_trabalho" else "em Documentos\\Jarvis"
+        return f"{'Substituí' if antigo else 'Criei'} {arq.name} {onde}."
 
     def ler_nota(self, titulo, local="jarvis"):
         arq = self._arquivo_nota(titulo, local)
@@ -722,9 +743,7 @@ class Ferramentas:
         arq = self._arquivo_nota(titulo)
         if not arq.exists():
             return f"ERRO: não existe nota chamada {titulo}."
-        lixo = self.notas / "lixeira"
-        lixo.mkdir(exist_ok=True)
-        arq.replace(lixo / f"{arq.stem}_{datetime.now():%Y%m%d%H%M%S}{arq.suffix}")
+        self._para_lixeira(arq)
         return f"Nota {arq.stem} movida para a lixeira do Jarvis (Documentos\\Jarvis\\lixeira)."
 
     def bloquear_tela(self):
@@ -834,6 +853,15 @@ ESQUEMAS = [
        texto="conteúdo completo (em md: títulos com #, listas com -)",
        modo={"type": "string", "enum": ["criar", "adicionar", "substituir"]},
        formato={"type": "string", "enum": ["txt", "md"], "description": "padrão txt; md quando pedirem Markdown"},
+       local={"type": "string", "enum": ["jarvis", "area_de_trabalho"], "description": "padrão jarvis (Documentos\\Jarvis)"}),
+    _f("criar_documento", "Cria do zero um documento do Word (docx), uma planilha do Excel (xlsx) ou uma apresentação "
+                          "do PowerPoint (pptx), em Documentos\\Jarvis ou na Área de Trabalho. Escreva o conteúdo "
+                          "completo, pronto para usar", ["titulo", "tipo", "conteudo"], titulo="nome do arquivo",
+       tipo={"type": "string", "enum": ["docx", "xlsx", "pptx"]},
+       conteudo="texto em linhas. docx: '# título', '## seção', '- item', '1. item', o resto é parágrafo. "
+                "xlsx: uma linha por linha da planilha, células separadas por |, a 1ª linha é o cabeçalho, "
+                "'## nome' começa outra aba, fórmulas em inglês com vírgula (ex: =SUM(C2:C9)), o Excel traduz ao abrir. "
+                "pptx: '# título' começa um slide, '- tópico' e '  - subtópico' são os marcadores",
        local={"type": "string", "enum": ["jarvis", "area_de_trabalho"], "description": "padrão jarvis (Documentos\\Jarvis)"}),
     _f("ler_nota", "Lê uma nota ou arquivo de texto", ["titulo"], titulo="nome da nota",
        local={"type": "string", "enum": ["jarvis", "area_de_trabalho"]}),

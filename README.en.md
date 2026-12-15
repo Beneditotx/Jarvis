@@ -63,7 +63,8 @@ sentence by sentence while he is still thinking. You can interrupt him at any ti
 | 👀 | **Sees your screen** | *"O que é isso na tela?"* → what's on my screen? |
 | ⌨️ | **Dictation** | *"Modo ditado"* → everything you say gets typed |
 | 💬 | **Messages** | *"Lê minhas notificações"* → read my notifications · send WhatsApp messages |
-| 📝 | **Notes** | *"Anota na lista de mercado: leite"* → add milk to the shopping list |
+| 📝 | **Notes** | *"Anota na lista de mercado: leite"* → add milk to the shopping list; text (.txt) or Markdown (.md) files, also on your Desktop |
+| 📄 | **Word, Excel and PowerPoint** | *"Create a spending spreadsheet for the month"*, *"make a 5-slide presentation about solar power"*: made from scratch, no Office needed |
 | 📊 | **PC health** | *"Como está o PC?"* → CPU, RAM, temperatures, on-screen HUD and in-game FPS |
 | 🔮 | **Sphere interface** | *"Ativa o Holodesk"* (open the Holodesk): text chat, PC panels and a particle sphere that reacts to the voice; *"apresente-se"* plays the intro show |
 | ⚡ | **Power** | Shut down / restart / sleep / hibernate the PC (always asks for confirmation) |
@@ -74,10 +75,21 @@ sentence by sentence while he is still thinking. You can interrupt him at any ti
 | 📱 | **From your phone** | Chat by text or voice message through **Telegram** or **WhatsApp** |
 | 🎨 | **Images and videos on your PC** | *"Create an image of an astronaut cat"*, *"make a video of waves on a beach"*: NVIDIA SANA models, 100% local and free (needs an NVIDIA GPU) |
 | 🤝 | **AI hub** | *"Have Claude build a website"*, *"ask ChatGPT for a logo image"*: they work in the background on your own plan, and Jarvis tells you when they finish |
-| 🌡️ | **Sensors and benchmark** | Wheel › **HARDWARE** › **SENSORES**: every sensor with min, max and average, HWiNFO-style; *"run a benchmark"* scores your CPU and GPU |
+| 🌡️ | **Sensors and benchmark** | Wheel › **HARDWARE** › **SENSORES**: every sensor with min, max and average, HWiNFO-style; *"run a benchmark"* scores your CPU and GPU; the windows open side by side and can be dragged |
 | 🧠 | **100% local AI** | Offline it uses an on-device model (Qwen 3 or NVIDIA **Nemotron**), selectable in Settings |
 
 > 💡 No memorized phrases: just talk naturally. Say **"dispensado"** (dismissed) to make him stop listening.
+
+## 📄 Files Jarvis creates
+
+| How | Types | Where they go |
+|---|---|---|
+| **From scratch, by voice** | Text (.txt), Markdown (.md), Word (.docx), Excel (.xlsx) and PowerPoint (.pptx) | Documents\Jarvis or, if you ask, your Desktop |
+| **Images and videos on your PC** | Images (.jpg) and 5-second videos (.mp4), with an NVIDIA GPU | Pictures\Jarvis and Videos\Jarvis |
+| **Converting one of your files** | Documents (PDF, DOCX, DOC, RTF, ODT, TXT, HTML, XPS), spreadsheets (PDF, XLSX, XLS, CSV, ODS), presentations (PDF, PPTX, PPT, ODP, PNG, JPG), images (PNG, JPG, WEBP, BMP, GIF, TIFF, ICO, PDF), audio (MP3, WAV, OGG, FLAC, M4A, OPUS), video (MP4, MKV, AVI, MOV, WEBM, GIF) and any of them to .md | Next to the original (Word, Excel and PowerPoint need Office) |
+| **Asking another AI** | Almost any file: websites, code, documents; ChatGPT makes images (.png) | Documents\Jarvis\Claude and Pictures\Jarvis |
+
+> 🗑️ On the Desktop he only touches a file with the **exact name**, and when he replaces a file the old version goes to `Documents\Jarvis\lixeira`.
 
 ## 📥 Download and install
 

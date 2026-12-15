@@ -249,8 +249,8 @@ _PS = {
 $a = New-Object -ComObject Word.Application; $a.DisplayAlerts = 0; $a.AutomationSecurity = 3
 try { $d = $a.Documents.Open($env:J_ORIGEM, $false, $true, $false)
       $d.SaveAs2($env:J_DESTINO, [int]$env:J_FORMATO, $false, '', $false, '', $false, $false, $false, $false, $false, 65001)
-      $d.Close(0) }
-finally { if ($a.Documents.Count -eq 0) { $a.Quit(0) } }""",
+      $d.Close([ref]0) }  # Close e Quit pedem [ref]: sem ele o PowerShell dava erro e o Word ficava aberto
+finally { if ($a.Documents.Count -eq 0) { $a.Quit([ref]0) } }""",
     "Excel.Application": r"""
 $a = New-Object -ComObject Excel.Application; $a.DisplayAlerts = $false; $a.AutomationSecurity = 3
 try { $w = $a.Workbooks.Open($env:J_ORIGEM, 0, $true)
