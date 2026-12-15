@@ -90,7 +90,8 @@
 </style>
 </head>
 <body>
-<header id="barra" class="pywebview-drag-region" ondblclick="if (!event.target.closest('button')) janela('maximizar')">
+<header id="barra" ondblclick="if (!event.target.closest('button')) janela('maximizar')"
+        onmousedown="if (event.button === 0 && event.detail === 1 && !event.target.closest('button') && window.pywebview) pywebview.api.arrastar()">
   <img src="jarvis.png" alt=""><span class="titulo"><b>JARVIS</b> · AJUSTES</span>
   <button onclick="janela('minimizar')" title="Minimizar" aria-label="Minimizar">&#xE921;</button>
   <button onclick="janela('maximizar')" title="Maximizar" aria-label="Maximizar" id="b-max">&#xE922;</button>

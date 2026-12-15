@@ -178,6 +178,37 @@ class _ApiHolo:  # holodesk.html e interface.html
         return [[i["quando"][8:10] + "/" + i["quando"][5:7] + " " + i["quando"][11:16], i["texto"]] for i in itens]
 
 
+POSICOES = PASTA / "janelas.json"  # onde o usuário deixou cada janela (local, fora do Git)
+
+
+def _posicao(titulo, w, h, padrao="centro"):
+    """(x, y) em que a janela abre: onde foi deixada da última vez, se ainda cai numa tela; senão o padrão
+    ("esquerda"/"direita" do meio da tela principal, para Sensores e Benchmark não abrirem um em cima do outro)."""
+    try:
+        x, y = json.loads(POSICOES.read_text(encoding="utf-8"))[titulo]
+        if u32.MonitorFromPoint(wt.POINT(x + w // 2, y + 20), 0):  # MONITOR_DEFAULTTONULL: monitor desligado = None
+            return x, y
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    lw, lh = u32.GetSystemMetrics(0), u32.GetSystemMetrics(1)
+    y = max(0, (lh - h) // 2)
+    return {"esquerda": (max(0, lw // 2 - w - 8), y), "direita": (min(lw - w, lw // 2 + 8), y)}.get(
+        padrao, ((lw - w) // 2, y))
+
+
+def _guardar_posicao(titulo):
+    h = u32.FindWindowW(None, titulo)
+    r = wt.RECT()
+    if not h or u32.IsIconic(h) or u32.IsZoomed(h) or not u32.GetWindowRect(h, ctypes.byref(r)):
+        return  # minimizada/maximizada não é "onde ela fica"
+    try:
+        tudo = json.loads(POSICOES.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        tudo = {}
+    tudo[titulo] = [r.left, r.top]
+    POSICOES.write_text(json.dumps(tudo, ensure_ascii=False), encoding="utf-8")
+
+
 class _Api:  # o que o HTML pode chamar: window.pywebview.api.<método>
     def __init__(self, hud_):
         self._hud = hud_
@@ -223,8 +254,27 @@ class _Api:  # o que o HTML pode chamar: window.pywebview.api.<método>
 
 
 class _ApiAjustes(_Api):  # janela de ajustes
+    TITULO = TITULO_AJ
+
     def _janela(self):
         return self._hud.ajustes
+
+    def arrastar(self):
+        """Barra de título própria: a janela segue o cursor até o botão ser solto. O arraste do pywebview
+        (pywebview-drag-region) passava cada movimento pelo JS e pulava com o zoom da página; o WM_NCLBUTTONDOWN
+        do Windows não funciona porque o WebView2 segura o mouse."""
+        h = u32.FindWindowW(None, self.TITULO)
+        if not h or u32.IsZoomed(h):
+            return
+        botao = 2 if u32.GetSystemMetrics(23) else 1  # SM_SWAPBUTTON: canhoto troca os botões
+        p0, p, r = wt.POINT(), wt.POINT(), wt.RECT()
+        u32.GetCursorPos(ctypes.byref(p0))
+        u32.GetWindowRect(h, ctypes.byref(r))
+        while u32.GetAsyncKeyState(botao) & 0x8000:
+            u32.GetCursorPos(ctypes.byref(p))
+            u32.SetWindowPos(h, 0, r.left + p.x - p0.x, r.top + p.y - p0.y, 0, 0, 0x0001 | 0x0004 | 0x0010)
+            time.sleep(0.008)  # NOSIZE | NOZORDER | NOACTIVATE
+        _guardar_posicao(self.TITULO)
 
     def janela(self, acao):  # barra de título própria: devolve se ficou maximizada
         j = self._janela()
@@ -314,7 +364,7 @@ class _ApiAjustes(_Api):  # janela de ajustes
 class _ApiHardware(_ApiAjustes):  # janelas de sensores e de benchmark (a mesma hardware.html; modo() escolhe a parte)
     def __init__(self, hud, aba):
         super().__init__(hud)
-        self._aba = aba
+        self._aba, self.TITULO = aba, TITULOS_HW[aba]
 
     def _janela(self):
         return self._hud.hardware.get(self._aba)
@@ -353,8 +403,12 @@ class _Halo:
     não faz janela transparente de verdade no Windows. Esta janela fica por cima do HUD (é "dona" dele), não recebe
     cliques e desenha, com transparência por pixel (UpdateLayeredWindow), um anel fino da cor do fundo na borda do
     recorte: opaco sobre os degraus e sumindo 1 px para fora, o que vira uma borda lisa."""
-    COR = (3, 7, 13)       # FUNDO #03070d
-    FORA, DENTRO = 1.0, 0.5  # px de tela: o anel vai de r-0,5 até r+1 (+0,5 de suavização); o aro do orbe fica em r-0,4
+    COR = (3, 7, 13)  # FUNDO #03070d
+    FORA = 1.0        # px de tela que o anel passa da borda do recorte (mais a suavização)
+    # quanto o anel entra no HUD, em px do desenho: opaco e da cor do fundo, não aparece, e cobre a junção mesmo com
+    # 1-2 px de diferença entre as duas janelas (com 0,5 sobrava uma fresta clara). Roda: o enfeite vai até r 158,7
+    # de 163; orbe: o aro vai até 73,6 de 74; painel: a moldura encosta na borda.
+    DENTRO_RODA, DENTRO_JUSTO = 3.0, 0.3
     _u, _g = ctypes.WinDLL("user32"), ctypes.WinDLL("gdi32")  # protótipos próprios: não mexe nos de u32/gdi
 
     def __init__(self, dono):
@@ -373,6 +427,7 @@ class _Halo:
         g.SelectObject.restype, g.SelectObject.argtypes = P, [P, P]
         g.DeleteObject.argtypes = g.DeleteDC.argtypes = [P]
         self.dono, self.hwnd, self.forma, self._cache = dono, None, None, {}
+        self._pedido, self._pos = None, None  # última forma pedida (s, roda, painel) e onde o anel foi desenhado
         self._trava, pronto = threading.Lock(), threading.Event()
         threading.Thread(target=self._laco, args=(pronto,), daemon=True, name="halo").start()
         pronto.wait(3)
@@ -388,6 +443,11 @@ class _Halo:
                 self._u.TranslateMessage(ctypes.byref(msg))
                 self._u.DispatchMessageW(ctypes.byref(msg))
             ver = self.forma is not None and bool(self._u.IsWindowVisible(self.dono))
+            if ver and self._pedido:  # o WinForms pode mexer o HUD ao mostrar: o anel vai junto
+                r = wt.RECT()
+                self._u.GetWindowRect(self.dono, ctypes.byref(r))
+                if (r.left, r.top, r.right, r.bottom) != self._pos:
+                    self.desenhar(*self._pedido)
             if ver != bool(self._u.IsWindowVisible(self.hwnd)):  # some e volta junto com o HUD
                 self._u.ShowWindow(self.hwnd, 4 if ver else 0)  # SW_SHOWNOACTIVATE / SW_HIDE
             time.sleep(0.05)
@@ -398,18 +458,22 @@ class _Halo:
         from PIL import Image, ImageChops, ImageDraw
         import numpy as np
         q = 4
-        def mascara(folga):  # forma (orbe/roda + painel) com a borda deslocada "folga" px para dentro
+        def mascara(fc, fp):  # forma (orbe/roda + painel) com a borda fc (círculo) e fp (painel) px para dentro
             m = Image.new("L", (w * q, h * q), 0)
             d = ImageDraw.Draw(m)
-            r = (R_RODA if roda else R_ORBE) * s - folga
+            r = (R_RODA if roda else R_ORBE) * s - fc
             cx, cy = ORBE[0] * s, ORBE[1] * s
             d.ellipse([(cx - r) * q, (cy - r) * q, (cx + r) * q, (cy + r) * q], fill=255)
             if painel:
                 x0, y0, x1, y1 = (v * s for v in PAINEL)
-                d.rounded_rectangle([(x0 + folga) * q, (y0 + folga) * q, (x1 - folga) * q, (y1 - folga) * q],
-                                    radius=max(1, (16 * s - folga) * q), fill=255)
+                d.rounded_rectangle([(x0 + fp) * q, (y0 + fp) * q, (x1 - fp) * q, (y1 - fp) * q],
+                                    radius=max(1, (16 * s - fp) * q), fill=255)
             return m.reduce(q)
-        a = np.asarray(ImageChops.subtract(mascara(-cls.FORA), mascara(cls.DENTRO)), dtype=np.uint16)
+        fora = mascara(-cls.FORA, -cls.FORA)  # borda de fora suave
+        justo = cls.DENTRO_JUSTO * s
+        # borda de dentro sem suavização (só o que está 100% dentro): meio-tom ali deixava a fresta aparecer
+        dentro = mascara((cls.DENTRO_RODA if roda else cls.DENTRO_JUSTO) * s, justo).point(lambda v: 255 if v == 255 else 0)
+        a = np.asarray(ImageChops.subtract(fora, dentro), dtype=np.uint16)
         bgra = np.empty((h, w, 4), np.uint8)
         for i, c in enumerate(reversed(cls.COR)):  # B, G, R pré-multiplicados pelo alfa
             bgra[..., i] = (a * c // 255).astype(np.uint8)
@@ -419,6 +483,7 @@ class _Halo:
     def desenhar(self, s, roda, painel):
         if not self.hwnd:
             return
+        self._pedido = (s, roda, painel)
         r = wt.RECT()
         self._u.GetWindowRect(self.dono, ctypes.byref(r))
         w, h = r.right - r.left, r.bottom - r.top
@@ -454,7 +519,7 @@ class _Halo:
             self._g.DeleteObject(bmp)
             self._g.DeleteDC(dc)
             self._u.ReleaseDC(None, tela)
-            self.forma = chave
+            self.forma, self._pos = chave, (r.left, r.top, r.right, r.bottom)
 
 
 class HUD(hud.HUD):
@@ -542,7 +607,8 @@ class HUD(hud.HUD):
         dpi, z = _fator_tela()
         k = dpi * z
         w, h = round(760 * k), round(560 * k)
-        self.ajustes = webview.create_window(TITULO_AJ, url=(PASTA / "hud_ajustes.html").as_uri(), width=w, height=h,
+        x, y = _posicao(TITULO_AJ, w, h)
+        self.ajustes = webview.create_window(TITULO_AJ, url=(PASTA / "hud_ajustes.html").as_uri(), width=w, height=h, x=x, y=y,
                                              background_color="#03070d", js_api=_ApiAjustes(self), frameless=True, easy_drag=False,
                                              min_size=(round(600 * k), round(420 * k)))
         self.ajustes.events.loaded += lambda: self.ajustes and self.ajustes.evaluate_js(
@@ -563,9 +629,10 @@ class HUD(hud.HUD):
                 self.hardware.pop(aba, None)
         dpi, z = _fator_tela()
         k = dpi * z
-        w, h = (980, 680) if aba == "sensores" else (900, 640)
-        j = webview.create_window(TITULOS_HW[aba], url=(PASTA / "hardware.html").as_uri(),
-                                  width=round(w * k), height=round(h * k), background_color="#03070d",
+        w, h = round((980 if aba == "sensores" else 900) * k), round((680 if aba == "sensores" else 640) * k)
+        x, y = _posicao(TITULOS_HW[aba], w, h, "esquerda" if aba == "sensores" else "direita")
+        j = webview.create_window(TITULOS_HW[aba], url=(PASTA / "hardware.html").as_uri(), x=x, y=y,
+                                  width=w, height=h, background_color="#03070d",
                                   js_api=_ApiHardware(self, aba), frameless=True, easy_drag=False,
                                   min_size=(round(700 * k), round(460 * k)))
         self.hardware[aba] = j
