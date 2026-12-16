@@ -7,7 +7,7 @@ from urllib.parse import quote_plus, urlparse
 
 import psutil
 
-PERIGOSAS = {"energia", "enviar_whatsapp", "delegar_a_ia"}  # sempre pedem "sim" antes (fechar_app não: ele só pede para o app fechar)
+PERIGOSAS = {"energia", "enviar_whatsapp", "delegar_a_ia", "trocar_modo"}  # sempre pedem "sim" antes (fechar_app não: ele só pede para o app fechar)
 # trazem texto de fora (site, tela, notificação, área de transferência), que pode esconder ordens para a IA
 LEEM_DE_FORA = {"ler_tela", "ver_tela", "pesquisar_web", "noticias", "ler_notificacoes", "area_transferencia",
                 "resumo_do_dia"}
@@ -106,6 +106,8 @@ class Ferramentas:
                 frase = f"enviar para {contato} no WhatsApp: {args.get('mensagem', '')}"
             elif nome == "energia":
                 frase = f"{alvo} o computador"
+            elif nome == "trocar_modo":
+                frase = f"mudar para o Modo {'Local' if args.get('modo') == 'local' else 'Híbrido'} e reiniciar"
             else:
                 detalhe = ", ".join(str(v) for v in args.values())[:120]
                 frase = f"{nome.replace('_', ' ')}" + (f" ({detalhe})" if detalhe else "")
@@ -353,6 +355,24 @@ class Ferramentas:
     def modo_jogo(self):
         self.pedido_modo_jogo = True
         return "Modo jogo será ativado assim que você terminar de falar. Para voltar, o usuário diz hey Jarvis."
+
+    def trocar_modo(self, modo):
+        nomes = {"local": "Local", "hibrido": "Híbrido"}
+        if modo not in nomes:
+            return "ERRO: o modo é local ou hibrido."
+        if (self.cfg.get("modo") or "hibrido") == modo:
+            return f"Já estou no Modo {nomes[modo]}."
+        arq = self.pasta / "config.json"
+        cfg = json.loads(arq.read_text(encoding="utf-8"))
+        cfg["modo"] = modo
+        temp = arq.with_suffix(".tmp")  # arquivo inteiro ou nada: um corte no meio não deixa o config vazio
+        temp.write_text(json.dumps(cfg, indent=2, ensure_ascii=False), encoding="utf-8")
+        os.replace(temp, arq)
+        if self.hud_obj is None or not hasattr(self.hud_obj, "_sair"):  # modo texto: não há como se reabrir
+            return f"Modo {nomes[modo]} salvo. Feche e abra o Jarvis para aplicar."
+        import threading
+        threading.Timer(6, self.hud_obj._sair, kwargs={"reiniciar": True}).start()  # dá tempo de ele responder antes
+        return f"Mudando para o Modo {nomes[modo]}. Reinicio em alguns segundos."
 
     def briefing(self):
         """"Bora trabalhar": só dados que existem aqui (sensores e biblioteca/estado-atual.md), nada inventado."""
@@ -920,6 +940,9 @@ ESQUEMAS = [
        acao={"type": "string", "enum": ["mostrar", "esconder", "alternar"]}),
     _f("modo_jogo", "Ativa o modo jogo: libera a memória da IA e do reconhecimento de voz e fica dormindo até "
                     "o usuário dizer hey Jarvis. Use quando ele pedir modo jogo, liberar RAM ou que você descanse"),
+    _f("trocar_modo", "Troca o modo do Jarvis e reinicia. local: IA e voz só no PC (Ollama e VoiceStudio); hibrido: "
+                      "Claude e ElevenLabs, com o PC de reserva. Use para 'modo local', 'modo híbrido', 'modo online', "
+                      "'modo offline'", ["modo"], modo={"type": "string", "enum": ["local", "hibrido"]}),
     _f("briefing", "Briefing curto para começar a trabalhar: estado do PC e etapa atual do projeto do Jarvis. Use quando "
                    "disserem 'bora trabalhar', 'vamos trabalhar', 'briefing' ou 'status do projeto'"),
     _f("apresentar_se", "Abre uma apresentação animada em tela cheia e devolve o texto da sua apresentação. "

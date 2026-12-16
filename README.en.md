@@ -76,7 +76,7 @@ sentence by sentence while he is still thinking. You can interrupt him at any ti
 | 🎨 | **Images and videos on your PC** | *"Create an image of an astronaut cat"*, *"make a video of waves on a beach"*: NVIDIA SANA models, 100% local and free (needs an NVIDIA GPU) |
 | 🤝 | **AI hub** | *"Have Claude build a website"*, *"ask ChatGPT for a logo image"*: they work in the background on your own plan, and Jarvis tells you when they finish |
 | 🌡️ | **Sensors and benchmark** | Wheel › **HARDWARE** › **SENSORES**: every sensor with min, max and average, HWiNFO-style; *"run a benchmark"* scores your CPU and GPU; the windows open side by side and can be dragged |
-| 🧠 | **Local Mode (100% on your PC)** | Settings › **Modo**: *Hybrid* uses Claude and ElevenLabs, with the PC as backup; *Local* keeps the AI (Qwen 3 or NVIDIA **Nemotron**) and the voice on your PC, with your voice cloned in [VoiceStudio](https://github.com/debpalash/VoiceStudio) or the offline Piper voice |
+| 🧠 | **Local Mode (100% on your PC)** | Settings › **Modo** or by voice ("modo local", "modo híbrido"): *Hybrid* uses Claude and ElevenLabs, with the PC as backup; *Local* keeps the AI (Qwen 3 or NVIDIA **Nemotron**) and the voice on your PC, with your voice cloned in [VoiceStudio](https://github.com/debpalash/VoiceStudio) or the offline Piper voice |
 
 > 💡 No memorized phrases: just talk naturally. Say **"dispensado"** (dismissed) to make him stop listening.
 

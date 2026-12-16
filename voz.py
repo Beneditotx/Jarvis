@@ -91,7 +91,9 @@ class Ouvido:
             # "auto" (ou true): usa a placa se ela estiver ligada agora; false: sempre o processador
             if cfg.get("usar_gpu_na_fala", "auto") and self._placa_ligada():
                 try:
-                    self.modelo = WhisperModel(cfg["modelo_fala"], device="cuda", compute_type="float16")
+                    # Modo Local: a IA e o VoiceStudio dividem a placa; int8 ocupa ~0,6 GB a menos e entende igual
+                    tipo = "int8_float16" if cfg.get("modo") == "local" else "float16"
+                    self.modelo = WhisperModel(cfg["modelo_fala"], device="cuda", compute_type=tipo)
                     self._transcrever(np.zeros(TAXA, np.int16), vad=False)  # aquece e testa a placa
                     self.na_gpu = True
                 except Exception as e:
@@ -441,13 +443,14 @@ class Boca:
         audio = None
         if not cancelar.is_set() and self.voz_local and time.time() > self.local_ate:
             try:
-                audio = self._por_voicestudio(texto)
+                audio = self._por_voicestudio(texto, limite=40)
             except Exception as e:
-                # erro só desta frase: ela vai no Piper; programa fechado ou travado: 1 min no Piper antes de tentar de novo
-                http = isinstance(e, urllib.error.HTTPError)
+                # erro ou demora só desta frase: ela vai no Piper; programa fechado: 1 min no Piper antes de tentar de
+                # novo. Demora não pausa: era a placa ocupada por um instante, e a voz trocava por 1 min inteiro
+                fechado = isinstance(e, urllib.error.URLError) and not isinstance(e, urllib.error.HTTPError)
                 print(f"   VoiceStudio falhou ({getattr(e, 'code', type(e).__name__)}); "
-                      + ("esta frase vai no Piper." if http else "usando o Piper por 1 min."))
-                self.local_ate = 0 if http else time.time() + 60
+                      + ("usando o Piper por 1 min." if fechado else "esta frase vai no Piper."))
+                self.local_ate = time.time() + 60 if fechado else 0
         if audio is None and not cancelar.is_set() and self.eleven_chave and time.time() > self.eleven_ate:
             for tentativa in (1, 2):
                 try:

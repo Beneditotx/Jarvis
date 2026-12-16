@@ -67,6 +67,16 @@ O app da Store roda numa caixa isolada: não consegue abrir o Python que ele mes
 sem janela, registro em `~/VoiceStudio/motor.log`) quando o Modo Local não o encontra. Enquanto sobe ele responde 503;
 leva ~45 s até a 1ª frase e ~1 s por frase depois. Licenças do OmniVoice e do tokenizador aceitas pelo usuário via
 `/models/licenses/accept` (o app não alcança o motor para mostrar o catálogo).
+Trocar de modo por voz (`trocar_modo`) está em `PERIGOSAS`: reinicia o Jarvis, então sempre pede "sim". Grava o
+config por arquivo temporário e `os.replace`, e reinicia pelo mesmo `_sair(reiniciar=True)` dos Ajustes.
+
+## Modo Local cabendo em 8 GB de placa
+As 53 ferramentas ocupam ~5.460 tokens: com as instruções, 6.144 de contexto estourava e o Ollama cortava a conversa.
+Contexto de 8.192 (KV de 1,15 GB). Para o Qwen 3 4B caber inteiro (37/37 camadas, ~85 tokens/s; com 6 camadas na CPU
+eram 5 a 17), o Whisper usa int8_float16 no Modo Local (~0,3 GB a menos). Orçamento medido: Qwen 3,6 + Whisper 1,1 +
+VoiceStudio 1,1 + Windows ~0,7 = ~6,8 de 8,1 GB. Demora do VoiceStudio (40 s) manda só aquela frase no Piper; a pausa
+de 1 min fica só para o motor fechado (antes uma demora trocava a voz por 1 min). Whisper continua carregando antes da
+IA ao sair do modo jogo: se o Ollama ocupasse a placa antes, o Whisper cairia para a CPU (~4 s por frase).
 
 ## Microfone pelo padrão do Windows via Core Audio (v1.7.7)
 O PortAudio só lê o dispositivo padrão ao iniciar. Ler o padrão pelo Core Audio (ctypes cru, sem comtypes/pycaw) a cada

@@ -5,7 +5,7 @@
   "cerebro_online": "claude-haiku-5-5",
   "modelo_ia": "qwen3:4b-instruct",
   "modelos_locais": ["qwen3:4b-instruct", "qwen3.5:9b", "nemotron-3-nano:4b"],
-  "contexto": 6144,
+  "contexto": 8192,
   "modelo_fala": "large-v3-turbo",
   "usar_gpu_na_fala": "auto",
   "threads_da_fala": 8,
