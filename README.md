@@ -117,6 +117,8 @@ Crie estes arquivos na pasta do Jarvis, cada um com a sua chave. Eles **nunca** 
 `venv\Scripts\python.exe -m pip install -r requirements-gerador.txt` e depois
 `venv\Scripts\python.exe -c "import gerador; gerador.baixar_modelos()"`.
 
+**Voz local (Modo Local)**: instale o **VoiceStudio** pela Microsoft Store e, em *Ambiente do aplicativo › Alterar*, escolha a pasta `C:\Users\<você>\VoiceStudio` (fora do AppData: dentro dele o app da Store não consegue rodar o próprio Python). O Jarvis liga o motor sozinho, só em `127.0.0.1`. Para clonar a sua voz, ~10 s de fala limpa; depois ponha o ID em Ajustes › Voz › Voz local (ou `default`). Os modelos de voz são para uso **não comercial** (CC-BY-NC).
+
 **Outras IAs** (cada uma pelo login da sua assinatura, sem chave de API): Claude Code (`claude`, depois `/login`)
 e ChatGPT (`npm i -g @openai/codex`, depois `codex login`).
 
