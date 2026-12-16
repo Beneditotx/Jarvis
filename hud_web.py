@@ -71,6 +71,25 @@ ICONE = PASTA / "jarvis.ico"
 ATIVOS = {"ouvindo", "pensando", "falando", "carregando", "iniciando"}  # estados que trazem o HUD à frente
 TITULO_NOTCH, TITULO_AJ = "Jarvis Notch", "Ajustes do Jarvis"
 TITULOS_HW = {"sensores": "Sensores do Jarvis", "bench": "Benchmark do Jarvis"}
+TITULO_WA = "WhatsApp do Jarvis"
+# o que a página do WhatsApp Web mostra agora; os seletores seguem os ícones dela (mudam às vezes: vale rever se falhar)
+WA_ESTADO = """(() => {
+  if (document.querySelector('canvas[aria-label]')) return 'qr';
+  const d = document.querySelector('div[role="dialog"]');
+  if (d && /inv[aá]lido|invalid/i.test(d.innerText)) return 'invalido';
+  if (document.querySelector('span[data-icon="send"], span[data-icon="wds-ic-send-filled"], button[aria-label="Enviar"], button[aria-label="Send"]')) return 'pronto';
+  return 'carregando';
+})()"""
+WA_ENVIAR = """(() => {
+  const b = document.querySelector('span[data-icon="send"], span[data-icon="wds-ic-send-filled"], button[aria-label="Enviar"], button[aria-label="Send"]');
+  if (!b) return false;
+  (b.closest('button') || b).click();
+  return true;
+})()"""
+WA_SAIU = """(() => {
+  const caixa = document.querySelector('footer [contenteditable="true"]');
+  return !!caixa && !caixa.innerText.trim() && !document.querySelector('#main span[data-icon="msg-time"]');
+})()"""
 TITULO_HOLO = "Jarvis Holodesk"
 TITULO_CENTRO = "Jarvis Centro {}"  # uma janela por monitor além do principal
 
@@ -115,8 +134,12 @@ def _sem_mica(hwnd):
     ctypes.windll.dwmapi.DwmGetWindowAttribute(hwnd, 38, ctypes.byref(v), 4)  # DWMWA_SYSTEMBACKDROP_TYPE
     if v.value != 1:
         ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, 38, ctypes.byref(ctypes.c_int(1)), 4)  # 1 = nenhum
-NOTCH_W, NOTCH_H = 360, 40                  # janela da pílula (pixels do desenho); o recorte mostra só a pílula
-PILULA = {False: (150, 30), True: (340, 38)}  # (largura, altura): fechada / aberta
+NOTCH_W, NOTCH_H = 920, 40                  # janela da pílula (pixels do desenho); o recorte mostra só a pílula
+PILULA = {False: (150, 30), True: (372, 38), "wa": (900, 38)}  # "wa": esticada, com o WhatsApp embaixo
+WA_H = 720  # altura do WhatsApp embaixo da pílula (pixels do desenho)
+# logado, o WhatsApp Web põe lista e conversa lado a lado e precisa de ~880 px: com menos, o chat saía cortado.
+# Onde a janela for mais estreita (tela pequena), diminui o zoom da página até caber
+WA_CABER = "document.documentElement.style.zoom = Math.min(1, innerWidth / 880)"  # (largura, altura): fechada / aberta
 CAMPOS_AJ = {"como_te_chamar", "cidade", "modo", "cerebro_online", "modelo_ia", "voz_elevenlabs", "voz_online", "velocidade_da_voz",
              "microfone", "alto_falante", "sensibilidade_hey_jarvis", "sensibilidade_interromper",
              "silencio_para_terminar", "interromper_falando", "telegram_responder_em_audio", "telegram_lembretes", "segundos_de_conversa_aberta", "usar_gpu_na_fala", "hud_notch", "hud_escala", "hud_pilula",
@@ -536,6 +559,7 @@ class HUD(hud.HUD):
         self.usar_notch = cfg.get("hud_notch", True)
         self.hwnd_notch, self._mouse_notch, self._pilula, self.ajustes = None, False, None, None
         self.hardware, self.bench = {}, {"rodando": False}  # janelas hardware.html por aba e o benchmark em andamento
+        self.whatsapp, self._wa_trava, self._wa_visivel, self._wa_mouse = None, threading.Lock(), False, 0.0  # WhatsApp Web na pílula
         self._no_jogo, self._pid_jogo = False, None
         self.pedido_parar = False      # Esc/microfone na interface nova: o jarvis.py corta a fala e a escuta
         self.falas = collections.deque(maxlen=60)  # frases do Jarvis ainda não mostradas na interface
@@ -562,6 +586,8 @@ class HUD(hud.HUD):
             self._abrir_ajustes()
         elif nome in ("sensores", "bench"):
             self.abrir_hardware(nome)
+        elif nome == "whatsapp":
+            self.abrir_whatsapp()
         elif nome == "overlay":
             self.alternar_overlay()
         elif nome == "overlay_fora":
@@ -639,6 +665,98 @@ class HUD(hud.HUD):
         j.events.loaded += lambda: j.evaluate_js(f"document.documentElement.style.zoom = {z:.3f}")
         j.events.closed += lambda: self.hardware.pop(aba, None)
         j.events.shown += lambda: _por_icone(TITULOS_HW[aba])
+
+    def _medidas_wa(self):
+        """(x, y, largura, altura) do WhatsApp: colado embaixo da pílula esticada, com a mesma largura."""
+        k = self.kp
+        w = min(round(PILULA["wa"][0] * k), u32.GetSystemMetrics(0) - 40)
+        y = round(PILULA["wa"][1] * k)
+        h = min(round(WA_H * k), u32.GetSystemMetrics(1) - y - 60)
+        return u32.GetSystemMetrics(0) // 2 - w // 2, y, w, h
+
+    def _criar_whatsapp(self, visivel):
+        """WhatsApp Web sem borda. O login fica salvo (storage_path do webview.start)."""
+        x, y, w, h = self._medidas_wa()
+        pronta = threading.Event()
+        j = webview.create_window(TITULO_WA, url="https://web.whatsapp.com/", x=x, y=y, width=w, height=h,
+                                  frameless=True, easy_drag=False, on_top=True, shadow=False,
+                                  background_color="#0b141a", hidden=not visivel)
+        j.events.loaded += pronta.set
+        j.events.loaded += lambda: j.evaluate_js(WA_CABER)
+        j.events.closed += lambda: self._wa_fechou(j)
+        self.whatsapp = j
+        pronta.wait(30)
+        return j
+
+    def _wa_fechou(self, j):
+        if self.whatsapp is j:
+            self.whatsapp, self._wa_visivel = None, False
+
+    def _encaixar_wa(self):
+        """Fora da barra de tarefas e no lugar exato, com só os cantos de baixo redondos (os de cima emendam na pílula)."""
+        hwnd = u32.FindWindowW(None, TITULO_WA)
+        if not hwnd:
+            return
+        # TOOLWINDOW sem NOACTIVATE: precisa receber o foco para digitar
+        u32.SetWindowLongW(hwnd, -20, (u32.GetWindowLongW(hwnd, -20) | 0x80) & ~0x40000)
+        x, y, w, h = self._medidas_wa()
+        u32.SetWindowPos(hwnd, 0, x, y, w, h, 0x0004)  # NOZORDER
+        r = round(26 * self.kp)
+        u32.SetWindowRgn(hwnd, gdi.CreateRoundRectRgn(0, -r, w + 1, h + 1, 2 * r, 2 * r), True)
+        u32.SetForegroundWindow(hwnd)
+
+    def _mouse_no_wa(self):
+        h = u32.FindWindowW(None, TITULO_WA)
+        p, r = wt.POINT(), wt.RECT()
+        return bool(h) and u32.GetCursorPos(ctypes.byref(p)) and u32.GetWindowRect(h, ctypes.byref(r)) and \
+            r.left <= p.x < r.right and r.top <= p.y < r.bottom
+
+    def abrir_whatsapp(self):
+        """Botão da pílula: estica a pílula com o WhatsApp embaixo; de novo, recolhe (fica carregado para abrir na hora;
+        o modo jogo fecha de vez)."""
+        if self._wa_visivel and self.whatsapp:
+            self._wa_visivel = False
+            self.whatsapp.hide()
+            return
+        j = self.whatsapp or self._criar_whatsapp(False)
+        self._wa_visivel, self._wa_mouse = True, time.time()
+        j.show()
+        self._encaixar_wa()
+
+    def whatsapp_enviar(self, numero, texto):
+        """Manda pelo WhatsApp Web (abre escondido se preciso). Devolve o resultado; começa com SEM_LOGIN se não há
+        sessão ligada (aí quem chamou usa o app do WhatsApp)."""
+        from urllib.parse import quote
+        with self._wa_trava:
+            criada = self.whatsapp is None
+            j = self.whatsapp or self._criar_whatsapp(False)
+            try:
+                j.load_url(f"https://web.whatsapp.com/send?phone={numero}&text={quote(texto)}")
+                time.sleep(2)  # a página antiga ainda responde logo depois do load_url
+                fim, estado = time.time() + 45, "carregando"
+                while time.time() < fim:
+                    estado = j.evaluate_js(WA_ESTADO)
+                    if estado in ("pronto", "qr", "invalido"):
+                        break
+                    time.sleep(0.5)
+                if estado == "qr":
+                    return "SEM_LOGIN"
+                if estado == "invalido":
+                    return "ERRO: o WhatsApp diz que esse número não tem WhatsApp ou é inválido."
+                if estado != "pronto" or not j.evaluate_js(WA_ENVIAR):
+                    return "ERRO: o WhatsApp Web não abriu a conversa a tempo; a mensagem não foi enviada."
+                fim = time.time() + 15
+                while time.time() < fim:
+                    time.sleep(0.5)
+                    if j.evaluate_js(WA_SAIU):
+                        return "Mensagem enviada pelo WhatsApp."
+                return "ERRO: cliquei em enviar, mas a mensagem ainda não saiu (sem internet?). Vale conferir no WhatsApp."
+            finally:
+                if criada and not self._wa_visivel:  # aberta só para enviar: fecha para não ficar ocupando RAM
+                    try:
+                        j.destroy()
+                    except Exception:
+                        pass
 
     def benchmark(self, tipo="completo", ao_terminar=None):
         """Roda em segundo plano; devolve um texto de erro ou None se começou. A janela acompanha por bench_estado."""
@@ -840,6 +958,8 @@ class HUD(hud.HUD):
             rgn = gdi.CreateRoundRectRgn(round(cx - w / 2), round(-h), round(cx + w / 2), round(h), round(h), round(h))
             u32.SetWindowRgn(self.hwnd_notch, rgn, True)
             time.sleep(0.016)
+        if aberto == "wa":
+            u32.SetWindowRgn(self.hwnd_notch, gdi.CreateRectRgn(round(cx - w / 2), 0, round(cx + w / 2), round(h)), True)
 
     def _mouse_na_roda(self):
         p, r = wt.POINT(), wt.RECT()
@@ -918,6 +1038,11 @@ class HUD(hud.HUD):
             no_jogo = self._no_jogo = bool(jogo)
             if self.estado == "jogo" and self.gestos and self.gestos.ligado:  # mão no volante/teclado não pode clicar no jogo
                 self._parar_gestos()
+            if self.estado == "jogo" and self.whatsapp and not self._wa_trava.locked():  # o WebView2 dele ocupa ~300 MB
+                try:
+                    self.whatsapp.destroy()
+                except Exception:
+                    self.whatsapp, self._wa_visivel = None, False
             # overlay: no jogo e ligado (atalho/bandeja alternam), ou pedido fora de jogo
             if ((no_jogo and self.cfg_overlay) or self.overlay_fora) != ov_visivel:
                 ov_visivel = not ov_visivel
@@ -930,7 +1055,7 @@ class HUD(hud.HUD):
                     if self.overlay:
                         self.overlay.hide()
             # app ocupando a tela ou passando por baixo da pílula: ela só aparece por cima quando ele é chamado
-            chamado = self.estado in ATIVOS or time.time() < self._ativo_ate
+            chamado = self.estado in ATIVOS or time.time() < self._ativo_ate or self._wa_visivel
             esconder = not chamado and (no_jogo or tela_cheia() or self._ocupa_tela() or self._sob_a_pilula())
             if self.usar_notch and notch_visivel == esconder:
                 notch_visivel = not esconder
@@ -940,7 +1065,13 @@ class HUD(hud.HUD):
                 self.notch.hide()
                 self._mostrar(self.notch, TITULO_NOTCH, False)
             if notch_visivel:
-                aberto = self.estado in ATIVOS or self._mouse_notch
+                if self._wa_visivel:  # o mouse saiu da pílula e do WhatsApp: recolhe os dois (1 s de folga entre eles)
+                    if self._mouse_notch or self._mouse_no_wa():
+                        self._wa_mouse = time.time()
+                    elif time.time() - self._wa_mouse > 1 and self.whatsapp:
+                        self._wa_visivel = False
+                        self.whatsapp.hide()
+                aberto = "wa" if self._wa_visivel else self.estado in ATIVOS or self._mouse_notch
                 self._notch(aberto)
                 self._js(self.notch, {"estado": self.estado, "aberto": aberto})
             if self.estado in ATIVOS:
@@ -1202,7 +1333,8 @@ def rodar_janelas(thread_voz):
     os.environ["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = (
         os.environ.get("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "") + " --autoplay-policy=no-user-gesture-required").strip()
     try:
-        webview.start(gui="edgechromium")
+        # private_mode=False: o login do WhatsApp Web fica salvo entre uma abertura e outra (pasta local, fora do Git)
+        webview.start(gui="edgechromium", private_mode=False, storage_path=str(PASTA / "dados_webview"))
     except Exception as e:
         print("   HUD: a janela HTML não abriu:", e)
     thread_voz.join()

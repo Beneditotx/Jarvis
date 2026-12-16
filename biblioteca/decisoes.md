@@ -110,3 +110,15 @@ O usuário não gostou de nenhuma voz do Piper (Faber, Cadu, Jeff, Tugão) nem d
 texto falado vai para a Microsoft. Sem internet fala o Kokoro (kokoro-onnx, int8, voz pm_alex: a única masculina em
 PT que o Whisper entendeu sem erro; ~0,8 s por frase na CPU, ~160 MB de RAM, sem placa). Piper removido (pacote, vozes e
 download no preparar.py). Não voltar ao Piper.
+
+## WhatsApp Web na pílula
+O usuário quer o WhatsApp DENTRO da pílula, não numa janela. O WhatsApp Web não deixa ser embutido (iframe), então o
+botão estica a pílula para 900 (base reta) e cola embaixo uma janela sem borda, da mesma largura e com só os cantos
+de baixo redondos: parece uma peça só. O botão de novo, ou o mouse fora da pílula e do WhatsApp por 1 s, recolhe (fica carregado; o modo jogo fecha de vez,
+~300 MB). Logado, o WhatsApp põe lista e conversa lado a lado e precisa de ~880 px: com 654 o chat saía cortado.
+Em tela menor a página diminui o zoom até caber (WA_CABER). `enviar_whatsapp` manda por ele:
+abre a conversa por `web.whatsapp.com/send?phone=...&text=...` (escondida, se a janela estiver fechada), clica em
+enviar e espera a caixa esvaziar e o relógio sumir. Sem login (QR code na tela) cai no jeito antigo (app + Enter).
+O login fica salvo porque o `webview.start` usa `private_mode=False` com `storage_path=dados_webview/` (gitignored:
+tem a sessão do WhatsApp). Nenhuma página do Jarvis usa localStorage, então guardar dados não muda as outras janelas.
+A confirmação antes de enviar (PERIGOSAS) continua.

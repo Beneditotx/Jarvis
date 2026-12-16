@@ -62,7 +62,7 @@ sentence by sentence while he is still thinking. You can interrupt him at any ti
 | ⏰ | **Reminders and alarms** | *"Me lembra de beber água em 20 minutos"* → remind me in 20 min · *"me acorda às 7"* → wake me at 7 |
 | 👀 | **Sees your screen** | *"O que é isso na tela?"* → what's on my screen? |
 | ⌨️ | **Dictation** | *"Modo ditado"* → everything you say gets typed |
-| 💬 | **Messages** | *"Lê minhas notificações"* → read my notifications · send WhatsApp messages |
+| 💬 | **Messages** | *"Lê minhas notificações"* → read my notifications · send WhatsApp messages; the WhatsApp button stretches the pill with WhatsApp Web inside, and Jarvis sends through it |
 | 📝 | **Notes** | *"Anota na lista de mercado: leite"* → add milk to the shopping list; text (.txt) or Markdown (.md) files, also on your Desktop |
 | 📄 | **Word, Excel and PowerPoint** | *"Create a spending spreadsheet for the month"*, *"make a 5-slide presentation about solar power"*: made from scratch, no Office needed |
 | 📊 | **PC health** | *"Como está o PC?"* → CPU, RAM, temperatures, on-screen HUD and in-game FPS |

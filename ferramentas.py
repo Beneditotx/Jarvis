@@ -691,6 +691,14 @@ class Ferramentas:
 
     def enviar_whatsapp(self, contato, mensagem):
         import mensagens, tela
+        if hasattr(self.hud_obj, "whatsapp_enviar"):  # pelo WhatsApp Web da pílula: envia sem roubar a tela
+            nome, numero, erro = mensagens.achar_contato(self.pasta, contato, melhor)
+            if erro:
+                return erro
+            r = self.hud_obj.whatsapp_enviar(numero, mensagem)
+            if not r.startswith("SEM_LOGIN"):
+                return r.replace("Mensagem enviada", f"Mensagem para {nome} enviada")
+            print("   WhatsApp Web sem login (abra pela pílula e leia o QR code); usando o app.")
         return mensagens.enviar_whatsapp(self.pasta, contato, mensagem, melhor, tela.janela_ativa, tela.tecla)
 
     # ---------- notas: .txt ou .md, em Documentos\Jarvis ou na Área de Trabalho ----------

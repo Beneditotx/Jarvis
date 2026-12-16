@@ -37,6 +37,7 @@
     <span id="estado">ONLINE</span>
     <span class="barras"><i></i><i></i><i></i><i></i><i></i></span>
     <span id="hora">--:--</span>
+    <span class="bt" id="b-wa" title="WhatsApp">&#xE8BD;</span>
     <span class="bt" id="b-hud" title="Abrir HUD">&#xE740;</span>
     <span class="bt" id="b-aj" title="Ajustes">&#xE713;</span>
   </span>
@@ -47,9 +48,10 @@ const ESTADOS = { pronto:["ONLINE","#00d8ff",3], ouvindo:["OUVINDO","#a0f0ff",.6
   iniciando:["INICIALIZANDO","#ffb020",1.2] };
 const api = () => window.pywebview && pywebview.api;
 const cmd = n => { if (api()) pywebview.api.comando(n); };
-// clique na pílula: falar; botões: abrir o HUD completo / ajustes; botão direito: ajustes
+// clique na pílula: falar; botões: WhatsApp / abrir o HUD completo / ajustes; botão direito: ajustes
 document.getElementById("p").addEventListener("click", e => {
-  if (e.target.id === "b-hud") cmd("abrir"); else if (e.target.id === "b-aj") cmd("ajustes"); else cmd("voz");
+  if (e.target.id === "b-hud") cmd("abrir"); else if (e.target.id === "b-aj") cmd("ajustes");
+  else if (e.target.id === "b-wa") cmd("whatsapp"); else cmd("voz");
 });
 document.addEventListener("contextmenu", e => { e.preventDefault(); cmd("ajustes"); });
 document.addEventListener("mouseenter", () => api() && pywebview.api.passou(true));

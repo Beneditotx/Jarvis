@@ -59,7 +59,7 @@ frase a frase, enquanto ainda está pensando, e você pode interromper a qualque
 | ⏰ | **Lembretes e alarmes** | *"Me lembra de beber água em 20 minutos"*, *"me acorda às 7"* |
 | 👀 | **Vê a sua tela** | *"O que é isso na tela?"*, *"o download terminou?"* |
 | ⌨️ | **Ditado** | *"Modo ditado"*: tudo o que você fala é digitado |
-| 💬 | **Mensagens** | *"Lê minhas notificações"*, *"manda no WhatsApp pra mãe que vou chegar tarde"* |
+| 💬 | **Mensagens** | *"Lê minhas notificações"*, *"manda no WhatsApp pra mãe que vou chegar tarde"*; o botão de WhatsApp estica a pílula com o WhatsApp Web dentro, e o Jarvis envia por ele |
 | 📝 | **Notas** | *"Anota na lista de mercado: leite"*, *"cria na área de trabalho um arquivo md com as minhas ideias"* |
 | 📄 | **Word, Excel e PowerPoint** | *"Cria uma planilha de gastos do mês"*, *"faz uma apresentação de 5 slides sobre energia solar"*: criados do zero, sem precisar do Office |
 | 📊 | **Saúde do PC** | *"Como está o PC?"*, temperaturas, HUD na tela e FPS nos jogos |
