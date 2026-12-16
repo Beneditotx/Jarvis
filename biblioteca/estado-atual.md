@@ -54,9 +54,8 @@ Atualizado em 14/12/2026.
   de 6 pedidos com ferramentas no teste; o Qwen 3 4B acertou 6 e continua o padrão.
 
 ## Pendente com o usuário
-- Instalar o VoiceStudio (Microsoft Store, assinado), clonar a voz e pôr o ID em Ajustes › Voz › Voz local. Testado só
-  com um servidor falso: conferir com o programa de verdade (formato PCM, motor com pt-BR, se o Smart App Control
-  deixa o Python dele rodar).
+- VoiceStudio instalado em `~/VoiceStudio` e testado de verdade (PCM, pt, ~1 s por frase; o Jarvis liga o motor).
+  Falta o usuário pôr Modo = Local e Voz local = `default` (ou o ID de uma voz criada no Voice Design).
 - Publicar as releases v1.6.0 e v1.6.1 pelos links.
 - Para o Jarvis mandar WhatsApp, conectar o WhatsApp para Windows no PC (hoje não está logado).
 - Opcional: liberar mais pastas para o Claude Code em "claude_pastas" no config.json (padrão: Documentos\Jarvis\Claude).

@@ -61,6 +61,12 @@ O VoiceStudio imita a API da ElevenLabs, então a voz local é um pedido HTTP pa
 internet quando pedidos), sem chave (uma chave errada é recusada) e em PCM 24 kHz (sem
 decodificar). O modo é aplicado em memória no `jarvis.py` (o config guarda as escolhas do Híbrido). O Jarvis não instala
 o VoiceStudio: o instalador do GitHub pode não ter assinatura (Smart App Control); a versão da Microsoft Store tem.
+O app da Store roda numa caixa isolada: não consegue abrir o Python que ele mesmo instala (`spawn EPERM`, e o
+`0xc0000135` com o ambiente dentro do AppData) nem falar com 127.0.0.1. Por isso o ambiente fica em `~/VoiceStudio`
+(escolhido no app) e o Jarvis liga o motor por fora (`voz.abrir_voicestudio`: `uvicorn main:app --host 127.0.0.1`,
+sem janela, registro em `~/VoiceStudio/motor.log`) quando o Modo Local não o encontra. Enquanto sobe ele responde 503;
+leva ~45 s até a 1ª frase e ~1 s por frase depois. Licenças do OmniVoice e do tokenizador aceitas pelo usuário via
+`/models/licenses/accept` (o app não alcança o motor para mostrar o catálogo).
 
 ## Microfone pelo padrão do Windows via Core Audio (v1.7.7)
 O PortAudio só lê o dispositivo padrão ao iniciar. Ler o padrão pelo Core Audio (ctypes cru, sem comtypes/pycaw) a cada

@@ -7,6 +7,26 @@ TAXA, BLOCO = 16000, 1280  # 80 ms
 # shortcut: porta padrão do VoiceStudio fixa; se alguém mudar OMNIVOICE_PORT, vira uma opção dos Ajustes.
 # Fixo em 127.0.0.1 de propósito: o Modo Local promete que a conversa não sai do PC
 VOICESTUDIO = "http://127.0.0.1:3900"
+# shortcut: pasta escolhida no app (Ambiente do aplicativo); se mudar de lugar, vira uma opção dos Ajustes
+PASTA_VOICESTUDIO = Path.home() / "VoiceStudio"
+
+
+def abrir_voicestudio():
+    """Liga o motor do VoiceStudio por fora do app: o app da Store roda numa caixa isolada que não consegue abrir o
+    Python dele (spawn EPERM) nem falar com 127.0.0.1. True se havia motor instalado para ligar."""
+    import subprocess
+    projeto = PASTA_VOICESTUDIO / "project"
+    py = projeto / ".venv" / "Scripts" / "python.exe"
+    if not py.exists():
+        return False
+    env = dict(os.environ, OMNIVOICE_DATA_DIR=str(PASTA_VOICESTUDIO / "data"),
+               OMNIVOICE_CACHE_DIR=str(PASTA_VOICESTUDIO / "models"), OMNIVOICE_PORT="3900")
+    log = open(PASTA_VOICESTUDIO / "motor.log", "ab")
+    # --host 127.0.0.1: o motor nunca fica aberto para a rede
+    subprocess.Popen([str(py), "-m", "uvicorn", "main:app", "--app-dir", str(projeto / "backend"),
+                      "--host", "127.0.0.1", "--port", "3900"], cwd=projeto, env=env, stdout=log, stderr=log,
+                     stdin=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    return True
 
 
 def _dlls_nvidia():
@@ -374,12 +394,30 @@ class Boca:
         return np.frombuffer(dados[:len(dados) // 2 * 2], dtype=np.int16), 24000
 
     def _aquecer_local(self):
-        """A 1ª frase do VoiceStudio carrega o modelo (~8 s): carrega já, para a 1ª resposta sair rápida."""
-        try:
-            self._por_voicestudio("Olá.", limite=90)
-            print("   Voz local (VoiceStudio) pronta.")
-        except Exception as e:
-            print(f"   VoiceStudio não respondeu ({type(e).__name__}); a voz local fica no Piper até ele abrir.")
+        """A 1ª frase do VoiceStudio carrega o modelo (~45 s): carrega já, para a 1ª resposta sair rápida. Com o motor
+        fechado, liga ele e espera subir (o PyTorch demora ~1 min para importar)."""
+        import urllib.error
+        fim, ligou = time.time() + 240, False
+        while True:
+            try:
+                self._por_voicestudio("Olá.", limite=150)
+                self.local_ate = 0.0  # as falhas enquanto ele subia não podem deixar a voz no Piper
+                print("   Voz local (VoiceStudio) pronta.")
+                return
+            except urllib.error.HTTPError as e:
+                if e.code != 503 or time.time() > fim:  # 503 = o motor ainda está subindo
+                    print(f"   VoiceStudio recusou (HTTP {e.code}); a voz local fica no Piper.")
+                    return
+                time.sleep(3)
+            except Exception as e:
+                if not ligou and abrir_voicestudio():
+                    ligou = True
+                    print("   VoiceStudio fechado; ligando o motor.")
+                    continue
+                if not ligou or time.time() > fim:
+                    print(f"   VoiceStudio não respondeu ({type(e).__name__}); a voz local fica no Piper até ele abrir.")
+                    return
+                time.sleep(3)
 
     def _sintetizar(self):
         while True:
