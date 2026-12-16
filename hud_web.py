@@ -117,7 +117,7 @@ def _sem_mica(hwnd):
         ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, 38, ctypes.byref(ctypes.c_int(1)), 4)  # 1 = nenhum
 NOTCH_W, NOTCH_H = 360, 40                  # janela da pílula (pixels do desenho); o recorte mostra só a pílula
 PILULA = {False: (150, 30), True: (340, 38)}  # (largura, altura): fechada / aberta
-CAMPOS_AJ = {"como_te_chamar", "cidade", "modo", "voz_local", "modelo_fala_cpu", "cerebro_online", "modelo_ia", "voz_elevenlabs", "voz_online", "velocidade_da_voz",
+CAMPOS_AJ = {"como_te_chamar", "cidade", "modo", "voz_local", "cerebro_online", "modelo_ia", "voz_elevenlabs", "voz_online", "velocidade_da_voz",
              "microfone", "alto_falante", "sensibilidade_hey_jarvis", "sensibilidade_interromper",
              "silencio_para_terminar", "interromper_falando", "telegram_responder_em_audio", "telegram_lembretes", "segundos_de_conversa_aberta", "usar_gpu_na_fala", "hud_notch", "hud_escala", "hud_pilula",
              "hud_posicao", "hud_atalho", "modo_jogo_automatico", "modo_jogo_tela_cheia", "overlay_fps", "jogos",

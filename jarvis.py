@@ -333,7 +333,9 @@ def modo_voz():
         while True:
             # o PC voltou da hibernação/suspensão ou o microfone parou de mandar som: reabre
             dormiu, trocou = tempo_dormindo(), False
-            if time.time() > proxima_padrao:  # microfone ou alto-falante padrão trocado no Windows (ou fone conectado)
+            # microfone ou alto-falante padrão trocado no Windows (ou fone conectado). Só em silêncio: reiniciar o
+            # PortAudio com uma frase tocando em outra thread pode derrubar o processo
+            if time.time() > proxima_padrao and not boca.ocupada() and not grav:
                 proxima_padrao, agora = time.time() + 2, padrao_agora()
                 trocou, padrao = agora is not None and agora != padrao, agora or padrao
                 if trocou:

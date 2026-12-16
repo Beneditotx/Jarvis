@@ -57,7 +57,8 @@ Não precisa do Office: python-docx, python-pptx e openpyxl.
 
 ## Modo Local com VoiceStudio pela API da ElevenLabs (v1.7.7)
 O VoiceStudio imita a API da ElevenLabs, então a voz local é um pedido HTTP para `127.0.0.1:3900/elevenlabs` (fixo em
-127.0.0.1: o Modo Local promete que nada sai do PC), sem chave (uma chave errada é recusada) e em PCM 24 kHz (sem
+127.0.0.1: no Modo Local a IA e a voz ficam no PC; pesquisas, clima, notícias, Hub de IAs e celular continuam na
+internet quando pedidos), sem chave (uma chave errada é recusada) e em PCM 24 kHz (sem
 decodificar). O modo é aplicado em memória no `jarvis.py` (o config guarda as escolhas do Híbrido). O Jarvis não instala
 o VoiceStudio: o instalador do GitHub pode não ter assinatura (Smart App Control); a versão da Microsoft Store tem.
 

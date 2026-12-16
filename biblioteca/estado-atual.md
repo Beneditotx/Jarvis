@@ -25,8 +25,9 @@ Atualizado em 14/12/2026.
 - **Microfone e alto-falante seguem o padrão do Windows** sem reiniciar (`dispositivos_padrao`, Core Audio por ctypes,
   checado a cada 2 s; ~3 ms).
 - **Ollama aberto sozinho** quando a IA local não responde (`abrir_ollama`).
-- **Reconhecimento sem a placa** (`modelo_fala_cpu`): opção "Rápido" (small); medido: large-v3-turbo na CPU ~4,4 s por
-  frase (8 threads é o melhor dos 10 núcleos), na placa ~0,3 s. Sem o modelo rápido baixado, cai para o do PC.
+- **Reconhecimento sem a placa** (`modelo_fala_cpu`, só no config, sem opção nos Ajustes até medir o `small`, que
+  precisa baixar ~480 MB): medido large-v3-turbo na CPU ~4,4 s por frase (8 threads é o melhor dos 10 núcleos), na
+  placa ~0,3 s. Se o modelo escolhido não abrir, cai para o do PC.
 - **Segurança:** `criar_documento` em `SENSIVEIS`; rotinas escapadas no `<textarea>` dos Ajustes (antes dava para
   injetar HTML com acesso ao `pywebview.api`). Portas conferidas: Ollama só em 127.0.0.1; o Jarvis não escuta nada.
 - **Word, Excel e PowerPoint do zero** (`criar_documento`, módulo `documentos.py`; python-docx novo, python-pptx e
