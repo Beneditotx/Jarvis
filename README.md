@@ -32,7 +32,7 @@ frase a frase, enquanto ainda está pensando, e você pode interromper a qualque
   uma **IA local** (Ollama) quando não há. Funciona até sem internet.
 - 👂 **Ouve bem:** reconhecimento de voz **Whisper large-v3-turbo**, na placa de vídeo quando ela está
   ligada e no processador quando não está (ótimo para notebooks).
-- 🗣️ **Fala natural:** vozes neurais da Microsoft ou ElevenLabs, com voz offline (Piper) de reserva.
+- 🗣️ **Fala natural:** vozes neurais da Microsoft ou ElevenLabs, com voz offline (Kokoro) de reserva.
 - 🎮 **Não atrapalha os jogos:** entra em *modo jogo* sozinho, libera a memória e volta quando você chama.
 
 ## 📸 Imagens reais
@@ -73,7 +73,7 @@ frase a frase, enquanto ainda está pensando, e você pode interromper a qualque
 | 🎨 | **Imagens e vídeos no PC** | *"Cria uma imagem de um gato astronauta"*, *"gera um vídeo de ondas na praia"*: modelos SANA da NVIDIA, 100% locais e grátis (precisa de placa NVIDIA) |
 | 🤝 | **Hub de IAs** | *"Manda o Claude criar um site"*, *"pede pro ChatGPT uma imagem de logo"*: elas trabalham em segundo plano, pelo seu plano, e o Jarvis avisa quando terminam |
 | 🌡️ | **Sensores e benchmark** | Roda › **HARDWARE** › **SENSORES**: todos os sensores com mínimo, máximo e média, como o HWiNFO; *"roda um benchmark"* dá a nota do processador e da placa de vídeo; as janelas abrem lado a lado e podem ser arrastadas |
-| 🧠 | **Modo Local (100% no PC)** | Ajustes › **Modo** ou por voz ("modo local", "modo híbrido"): *Híbrido* usa o Claude e a ElevenLabs, com o PC de reserva; *Local* deixa a IA (Qwen 3 ou o **Nemotron** da NVIDIA) e a voz só no PC, com a sua voz clonada no [VoiceStudio](https://github.com/debpalash/VoiceStudio) ou a voz offline Piper |
+| 🧠 | **Modo Local (IA no PC)** | Ajustes › **Modo** ou por voz ("modo local", "modo híbrido"): *Híbrido* usa o Claude e a ElevenLabs, com o PC de reserva; *Local* deixa a IA (Qwen 3 ou o **Nemotron** da NVIDIA) só no PC, com a voz da Microsoft escolhida em Ajustes (ou só a voz offline Kokoro, sem internet) |
 
 > 💡 Não há frases decoradas: fale do seu jeito. Diga **"dispensado"** para ele parar de ouvir.
 
@@ -116,8 +116,6 @@ Crie estes arquivos na pasta do Jarvis, cada um com a sua chave. Eles **nunca** 
 **Imagens e vídeos no PC** (~16 GB, só com placa NVIDIA):
 `venv\Scripts\python.exe -m pip install -r requirements-gerador.txt` e depois
 `venv\Scripts\python.exe -c "import gerador; gerador.baixar_modelos()"`.
-
-**Voz local (Modo Local)**: instale o **VoiceStudio** pela Microsoft Store e, em *Ambiente do aplicativo › Alterar*, escolha a pasta `C:\Users\<você>\VoiceStudio` (fora do AppData: dentro dele o app da Store não consegue rodar o próprio Python). O Jarvis liga o motor sozinho, só em `127.0.0.1`. Para clonar a sua voz, ~10 s de fala limpa; depois ponha o ID em Ajustes › Voz › Voz local (ou `default`). Os modelos de voz são para uso **não comercial** (CC-BY-NC).
 
 **Outras IAs** (cada uma pelo login da sua assinatura, sem chave de API): Claude Code (`claude`, depois `/login`)
 e ChatGPT (`npm i -g @openai/codex`, depois `codex login`).

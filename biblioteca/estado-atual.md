@@ -19,9 +19,8 @@ Atualizado em 14/12/2026.
 
 ## Feito, ainda sem release
 - **Modo Híbrido / Local** (Ajustes › Geral › Modo). Local: `jarvis.py` zera em memória `cerebro_online`,
-  `voz_elevenlabs` e `voz_online`; a voz vem do VoiceStudio (`voz_local`, API compatível com a ElevenLabs em
-  127.0.0.1:3900, PCM 24 kHz, sem chave), com o Piper de reserva (1 min de pausa se o VoiceStudio estiver fechado).
-  Aquece a voz ao iniciar e pede para o VoiceStudio soltar o modelo no modo jogo.
+  `voz_elevenlabs`; a voz é a da Microsoft (`voz_online`, hoje o William), com o Kokoro sem internet. Troca também por
+  voz (`trocar_modo`).
 - **Microfone e alto-falante seguem o padrão do Windows** sem reiniciar (`dispositivos_padrao`, Core Audio por ctypes,
   checado a cada 2 s; ~3 ms).
 - **Ollama aberto sozinho** quando a IA local não responde (`abrir_ollama`).
@@ -54,8 +53,7 @@ Atualizado em 14/12/2026.
   de 6 pedidos com ferramentas no teste; o Qwen 3 4B acertou 6 e continua o padrão.
 
 ## Pendente com o usuário
-- VoiceStudio instalado em `~/VoiceStudio` e testado de verdade (PCM, pt, ~1 s por frase; o Jarvis liga o motor).
-  Falta o usuário pôr Modo = Local e Voz local = `default` (ou o ID de uma voz criada no Voice Design).
+- Testar no uso real o Kokoro (voz offline) e o William no Modo Local.
 - Publicar as releases v1.6.0 e v1.6.1 pelos links.
 - Para o Jarvis mandar WhatsApp, conectar o WhatsApp para Windows no PC (hoje não está logado).
 - Opcional: liberar mais pastas para o Claude Code em "claude_pastas" no config.json (padrão: Documentos\Jarvis\Claude).

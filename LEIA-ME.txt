@@ -57,8 +57,8 @@ Ajustes (config.json)
 
 Voz
   voz_online usa as vozes da Microsoft (precisa de internet; o texto falado vai para a Microsoft).
-  Opções: "pt-BR-AntonioNeural", "pt-BR-FranciscaNeural", "pt-BR-ThalitaMultilingualNeural".
-  Sem internet ele usa sozinho a voz offline (Piper). Para usar só a offline: "voz_online": null
+  Opções: "pt-BR-AntonioNeural", "en-AU-WilliamMultilingualNeural", "pt-BR-FranciscaNeural", "pt-BR-ThalitaMultilingualNeural".
+  Sem internet ele usa sozinho a voz offline (Kokoro). Para usar só a offline: "voz_online": null
   Original antes dessas mudanças: pasta backup-original.
 
 Status do PC

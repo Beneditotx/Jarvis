@@ -940,7 +940,7 @@ ESQUEMAS = [
        acao={"type": "string", "enum": ["mostrar", "esconder", "alternar"]}),
     _f("modo_jogo", "Ativa o modo jogo: libera a memória da IA e do reconhecimento de voz e fica dormindo até "
                     "o usuário dizer hey Jarvis. Use quando ele pedir modo jogo, liberar RAM ou que você descanse"),
-    _f("trocar_modo", "Troca o modo do Jarvis e reinicia. local: IA e voz só no PC (Ollama e VoiceStudio); hibrido: "
+    _f("trocar_modo", "Troca o modo do Jarvis e reinicia. local: IA só no PC (Ollama), voz da Microsoft com o Kokoro sem internet; hibrido: "
                       "Claude e ElevenLabs, com o PC de reserva. Use para 'modo local', 'modo híbrido', 'modo online', "
                       "'modo offline'", ["modo"], modo={"type": "string", "enum": ["local", "hibrido"]}),
     _f("briefing", "Briefing curto para começar a trabalhar: estado do PC e etapa atual do projeto do Jarvis. Use quando "

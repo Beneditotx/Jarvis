@@ -29,8 +29,9 @@ from lembretes import Lembretes
 if not (PASTA / "config.json").exists():  # primeira vez (baixado do GitHub): começa pelo exemplo
     (PASTA / "config.json").write_bytes((PASTA / "config.exemplo.json").read_bytes())
 CFG = json.loads((PASTA / "config.json").read_text(encoding="utf-8"))
-if CFG.get("modo") == "local":  # Modo Local: IA e voz só no PC. O arquivo guarda as escolhas do Híbrido para a volta
-    CFG.update(cerebro_online=None, voz_elevenlabs=None, voz_online=None)
+if CFG.get("modo") == "local":  # Modo Local: IA no PC. O arquivo guarda as escolhas do Híbrido para a volta
+    # a voz é a da Microsoft (voz_online, pela internet), com o Kokoro sem internet; voz_online vazio = só o Kokoro
+    CFG.update(cerebro_online=None, voz_elevenlabs=None)
 
 
 def abrir_ollama():

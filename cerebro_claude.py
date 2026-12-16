@@ -34,6 +34,8 @@ class CerebroClaude(Cerebro):
                 self.claude.models.retrieve(self.modelo)  # gratuito: só confere a chave e o modelo
                 self.usando_local = False
                 print(f"   Cérebro: {self.modelo} (online). IA local fica de reserva.")
+                # o Ollama mantém o modelo de uma sessão no Modo Local (keep_alive=-1): ~4 GB de placa à toa
+                threading.Thread(target=self.descarregar, daemon=True).start()
                 return
             except Exception as e:  # sem credencial a biblioteca levanta TypeError, não APIError
                 print(f"   Claude indisponível ({type(e).__name__}: {getattr(e, 'message', e)}); usando a IA local.")

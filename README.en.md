@@ -35,7 +35,7 @@ sentence by sentence while he is still thinking. You can interrupt him at any ti
   to a **local AI** (Ollama) when there isn't. It works even offline.
 - 👂 **Great hearing:** **Whisper large-v3-turbo** speech recognition, on the graphics card when it is on
   and on the CPU when it isn't (great for laptops).
-- 🗣️ **Natural voice:** Microsoft or ElevenLabs neural voices, with an offline voice (Piper) as backup.
+- 🗣️ **Natural voice:** Microsoft or ElevenLabs neural voices, with an offline voice (Kokoro) as backup.
 - 🎮 **Stays out of your games:** switches to *game mode* on its own, frees memory and comes back when you call.
 
 ## 📸 Real screenshots
@@ -76,7 +76,7 @@ sentence by sentence while he is still thinking. You can interrupt him at any ti
 | 🎨 | **Images and videos on your PC** | *"Create an image of an astronaut cat"*, *"make a video of waves on a beach"*: NVIDIA SANA models, 100% local and free (needs an NVIDIA GPU) |
 | 🤝 | **AI hub** | *"Have Claude build a website"*, *"ask ChatGPT for a logo image"*: they work in the background on your own plan, and Jarvis tells you when they finish |
 | 🌡️ | **Sensors and benchmark** | Wheel › **HARDWARE** › **SENSORES**: every sensor with min, max and average, HWiNFO-style; *"run a benchmark"* scores your CPU and GPU; the windows open side by side and can be dragged |
-| 🧠 | **Local Mode (100% on your PC)** | Settings › **Modo** or by voice ("modo local", "modo híbrido"): *Hybrid* uses Claude and ElevenLabs, with the PC as backup; *Local* keeps the AI (Qwen 3 or NVIDIA **Nemotron**) and the voice on your PC, with your voice cloned in [VoiceStudio](https://github.com/debpalash/VoiceStudio) or the offline Piper voice |
+| 🧠 | **Local Mode (AI on your PC)** | Settings › **Modo** or by voice ("modo local", "modo híbrido"): *Hybrid* uses Claude and ElevenLabs, with the PC as backup; *Local* keeps the AI (Qwen 3 or NVIDIA **Nemotron**) on your PC, with the Microsoft voice picked in Settings (or only the offline Kokoro voice, no internet) |
 
 > 💡 No memorized phrases: just talk naturally. Say **"dispensado"** (dismissed) to make him stop listening.
 
@@ -119,8 +119,6 @@ Create these files in the Jarvis folder, each containing its key. They are **nev
 **Images and videos on your PC** (~16 GB, NVIDIA GPU only):
 `venv\Scripts\python.exe -m pip install -r requirements-gerador.txt`, then
 `venv\Scripts\python.exe -c "import gerador; gerador.baixar_modelos()"`.
-
-**Local voice (Local Mode)**: install **VoiceStudio** from the Microsoft Store and, under *App environment › Change*, pick `C:\Users\<you>\VoiceStudio` (outside AppData: inside it the Store app cannot run its own Python). Jarvis starts the engine by itself, on `127.0.0.1` only. To clone your voice, ~10 s of clean speech; then put the ID in Settings › Voz › Voz local (or `default`). The voice models are for **non-commercial** use (CC-BY-NC).
 
 **Other AIs** (each one through your own subscription login, no API key): Claude Code (`claude`, then `/login`)
 and ChatGPT (`npm i -g @openai/codex`, then `codex login`).

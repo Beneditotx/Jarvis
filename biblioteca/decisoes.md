@@ -96,3 +96,17 @@ mas ocupa ~3,2 GB da placa e não cabe junto com a IA local em 8 GB. Fica o Omni
 ## Microfone pelo padrão do Windows via Core Audio (v1.7.7)
 O PortAudio só lê o dispositivo padrão ao iniciar. Ler o padrão pelo Core Audio (ctypes cru, sem comtypes/pycaw) a cada
 2 s e reabrir o microfone quando muda custa ~3 ms e não precisa de biblioteca nova.
+
+## VoiceStudio removido
+Tirado do Jarvis e do PC a pedido do usuário. No uso real travava: o modelo (OmniVoice) disputava a placa de 8 GB com a
+IA local e o Whisper e a RAM com o resto do PC (4 a 8 s por frase), a referência clonada trazia ruído e eco, e no
+Híbrido o Jarvis ficou preso em "falando" esperando o motor subir. Não voltar a ele (nem ao Qwen3-TTS, que ocupa
+~3,2 GB de placa). A IA local de reserva sai da placa quando o Claude
+está online (o Ollama guardava o modelo de uma sessão no Modo Local com keep_alive=-1).
+
+## Piper trocado pelo Kokoro; Modo Local com a voz da Microsoft
+O usuário não gostou de nenhuma voz do Piper (Faber, Cadu, Jeff, Tugão) nem das do Kokoro sozinhas, e escolheu o William
+(en-AU-WilliamMultilingualNeural, Edge TTS, fala português) também no Modo Local: o Modo Local agora é "IA no PC", e o
+texto falado vai para a Microsoft. Sem internet fala o Kokoro (kokoro-onnx, int8, voz pm_alex: a única masculina em
+PT que o Whisper entendeu sem erro; ~0,8 s por frase na CPU, ~160 MB de RAM, sem placa). Piper removido (pacote, vozes e
+download no preparar.py). Não voltar ao Piper.

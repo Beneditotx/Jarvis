@@ -12,7 +12,6 @@ janelas.json
 # gerados, baixados ou grandes
 venv/
 __pycache__/
-vozes/
 presentmon/
 modelos/
 backup-original/

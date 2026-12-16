@@ -1,37 +1,9 @@
-"""Microfone, "hey Jarvis", fala->texto (Whisper) e texto->fala (Edge TTS online ou Piper offline)."""
+"""Microfone, "hey Jarvis", fala->texto (Whisper) e texto->fala (Edge TTS online ou Kokoro offline)."""
 import collections, difflib, os, queue, re, sys, threading, time
 from pathlib import Path
 import numpy as np
 
 TAXA, BLOCO = 16000, 1280  # 80 ms
-# shortcut: porta padrão do VoiceStudio fixa; se alguém mudar OMNIVOICE_PORT, vira uma opção dos Ajustes.
-# Fixo em 127.0.0.1 de propósito: o Modo Local promete que a conversa não sai do PC
-VOICESTUDIO = "http://127.0.0.1:3900"
-# shortcut: pasta escolhida no app (Ambiente do aplicativo); se mudar de lugar, vira uma opção dos Ajustes
-PASTA_VOICESTUDIO = Path.home() / "VoiceStudio"
-
-
-def abrir_voicestudio():
-    """Liga o motor do VoiceStudio por fora do app: o app da Store roda numa caixa isolada que não consegue abrir o
-    Python dele (spawn EPERM) nem falar com 127.0.0.1. True se havia motor instalado para ligar."""
-    import subprocess
-    projeto = PASTA_VOICESTUDIO / "project"
-    py = projeto / ".venv" / "Scripts" / "python.exe"
-    if not py.exists():
-        return False
-    # RAM: OpenBLAS com 2 threads (~1 GB a menos; a voz roda na placa) e sem o que o Jarvis não usa (ditado, MCP).
-    # FREE_VRAM_BEFORE_GENERATE=never: com menos de 6 GB de RAM livre (sempre, neste PC) ele apagava o cache da voz
-    # clonada antes de cada frase e reprocessava a gravação de referência: ~1,5 s viravam ~4 s
-    env = dict(os.environ, OMNIVOICE_DATA_DIR=str(PASTA_VOICESTUDIO / "data"),
-               OMNIVOICE_CACHE_DIR=str(PASTA_VOICESTUDIO / "models"), OMNIVOICE_PORT="3900",
-               OPENBLAS_NUM_THREADS="2", OMNIVOICE_PRELOAD_CAPTURE_ASR="0", OMNIVOICE_MCP_DISABLE="1",
-               OMNIVOICE_ANALYTICS_DISABLED="1", OMNIVOICE_FREE_VRAM_BEFORE_GENERATE="never")
-    log = open(PASTA_VOICESTUDIO / "motor.log", "ab")
-    # --host 127.0.0.1: o motor nunca fica aberto para a rede
-    subprocess.Popen([str(py), "-m", "uvicorn", "main:app", "--app-dir", str(projeto / "backend"),
-                      "--host", "127.0.0.1", "--port", "3900"], cwd=projeto, env=env, stdout=log, stderr=log,
-                     stdin=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    return True
 
 
 def _dlls_nvidia():
@@ -96,9 +68,7 @@ class Ouvido:
             # "auto" (ou true): usa a placa se ela estiver ligada agora; false: sempre o processador
             if cfg.get("usar_gpu_na_fala", "auto") and self._placa_ligada():
                 try:
-                    # Modo Local: a IA e o VoiceStudio dividem a placa; int8 ocupa ~0,6 GB a menos e entende igual
-                    tipo = "int8_float16" if cfg.get("modo") == "local" else "float16"
-                    self.modelo = WhisperModel(cfg["modelo_fala"], device="cuda", compute_type=tipo)
+                    self.modelo = WhisperModel(cfg["modelo_fala"], device="cuda", compute_type="float16")
                     self._transcrever(np.zeros(TAXA, np.int16), vad=False)  # aquece e testa a placa
                     self.na_gpu = True
                 except Exception as e:
@@ -229,30 +199,21 @@ def _para_fala(t):
 
 class Boca:
     """Texto->fala. Usa a voz neural online da Microsoft (Edge TTS) se "voz_online" estiver no config;
-    sem internet, cai sozinha para o Piper (offline). Enquanto uma frase toca, a próxima já é preparada."""
+    sem internet, cai sozinha para o Kokoro (offline). Enquanto uma frase toca, a próxima já é preparada."""
 
     def __init__(self, cfg, pasta):
         import sounddevice as sd
         self.sd, self.saida, self.pasta = sd, cfg["alto_falante"], Path(pasta)
         self.velocidade = cfg["velocidade_da_voz"]
         self.voz_online = cfg.get("voz_online")
-        self.offline_ate, self.piper = 0.0, None
-        # ElevenLabs (opcional): voz principal se houver chave e voz escolhida; o Antonio fica de reserva
+        self.offline_ate, self.kokoro = 0.0, None
+        # ElevenLabs (opcional): voz principal se houver chave e voz escolhida; a voz da Microsoft fica de reserva
         chave = Path(pasta) / "chave_elevenlabs.txt"
         self.eleven_voz = cfg.get("voz_elevenlabs")
         self.eleven_chave = chave.read_text(encoding="utf-8").strip() if chave.exists() and self.eleven_voz else None
         self.eleven_ate, self.eleven_ajustes = 0.0, None
-        # VoiceStudio (Modo Local): voz clonada no próprio PC; o Piper fica de reserva
-        local = cfg.get("modo") == "local" or cfg.get("voz_local_no_hibrido")  # no Híbrido, a ElevenLabs vira reserva
-        self.voz_local = cfg.get("voz_local") if local else None
-        self.local_ate = 0.0
-        self.local_pronto = threading.Event()  # até o aquecimento acabar, as frases esperam em vez de irem no Piper
-        if self.voz_local:
-            threading.Thread(target=self._aquecer_local, daemon=True).start()
-        else:
-            self.local_pronto.set()
         if not self.voz_online:
-            self._carregar_piper()
+            self._carregar_kokoro()
         self.textos, self.audios = queue.Queue(), queue.Queue()
         self.pendentes, self.trava = 0, threading.Lock()
         self.nome_ate = 0.0  # até quando o alto-falante está dizendo "Jarvis" (o microfone não pode achar que é o usuário)
@@ -311,29 +272,20 @@ class Boca:
     def descarregar(self):
         """Modo jogo: solta a voz offline, se ela estiver carregada (a online não ocupa RAM)."""
         if self.voz_online:
-            self.piper = None
-        if self.voz_local:  # o VoiceStudio é outro programa: pede para ele soltar o modelo da placa
-            try:
-                import urllib.request
-                urllib.request.urlopen(urllib.request.Request(VOICESTUDIO + "/model/unload/tts", method="POST"),
-                                       timeout=3).close()
-            except Exception:
-                pass
+            self.kokoro = None
 
     # ---------- texto -> áudio ----------
-    def _carregar_piper(self):
-        if self.piper is None:
-            from piper import PiperVoice, SynthesisConfig
-            self.piper = (PiperVoice.load(str(self.pasta / "vozes" / "pt_BR-faber-medium.onnx")),
-                          SynthesisConfig(length_scale=1 / self.velocidade))
-        return self.piper
+    def _carregar_kokoro(self):
+        if self.kokoro is None:
+            from kokoro_onnx import Kokoro
+            pasta = self.pasta / "modelos" / "kokoro"
+            self.kokoro = Kokoro(str(pasta / "kokoro-v1.0.int8.onnx"), str(pasta / "voices-v1.0.bin"))
+        return self.kokoro
 
-    def _por_piper(self, texto):
-        voz, ajuste = self._carregar_piper()
-        pedacos = list(voz.synthesize(texto, ajuste))
-        if not pedacos:
-            return np.zeros(0, np.int16), 22050
-        return np.concatenate([p.audio_int16_array for p in pedacos]), pedacos[0].sample_rate
+    def _por_kokoro(self, texto):
+        # pm_alex: a voz masculina do Kokoro em português que o Whisper entendeu sem erro (~0,8 s por frase na CPU)
+        audio, taxa = self._carregar_kokoro().create(texto, voice="pm_alex", speed=self.velocidade, lang="pt-br")
+        return (np.clip(audio, -1, 1) * 32767).astype(np.int16), taxa
 
     def _por_edge(self, texto):
         import asyncio, edge_tts, miniaudio
@@ -387,55 +339,6 @@ class Boca:
         d = miniaudio.decode(mp3, output_format=miniaudio.SampleFormat.SIGNED16, nchannels=1, sample_rate=24000)
         return np.array(d.samples, dtype=np.int16), 24000
 
-    def _por_voicestudio(self, texto, limite=20):
-        """VoiceStudio pela API dele compatível com a da ElevenLabs. Sem chave: em 127.0.0.1 ele não pede, e uma
-        chave errada é recusada. PCM cru de 24 kHz: sem decodificar e na mesma taxa do alto-falante."""
-        import json, urllib.parse, urllib.request
-        corpo = {"text": texto, "model_id": "eleven_multilingual_v2", "language_code": "pt",  # eleven_* = motor ativo no app
-                 "voice_settings": {"speed": min(1.2, max(0.7, self.velocidade))}}
-        req = urllib.request.Request(
-            f"{VOICESTUDIO}/elevenlabs/v1/text-to-speech/{urllib.parse.quote(str(self.voz_local), safe='')}"
-            "?output_format=pcm_24000", data=json.dumps(corpo).encode(), headers={"Content-Type": "application/json"})
-        with urllib.request.urlopen(req, timeout=limite) as r:
-            dados = r.read()
-        if dados[:4] == b"RIFF":  # veio WAV em vez de PCM cru
-            import miniaudio
-            d = miniaudio.decode(dados, output_format=miniaudio.SampleFormat.SIGNED16, nchannels=1, sample_rate=24000)
-            return np.array(d.samples, dtype=np.int16), 24000
-        return np.frombuffer(dados[:len(dados) // 2 * 2], dtype=np.int16), 24000
-
-    def _aquecer_local(self):
-        """A 1ª frase do VoiceStudio carrega o modelo (~45 s): carrega já, para a 1ª resposta sair rápida. Com o motor
-        fechado, liga ele e espera subir (o PyTorch demora ~1 min para importar)."""
-        try:
-            self._subir_local()
-        finally:
-            self.local_pronto.set()
-
-    def _subir_local(self):
-        import urllib.error
-        fim, ligou = time.time() + 240, False
-        while True:
-            try:
-                self._por_voicestudio("Olá.", limite=150)
-                self.local_ate = 0.0  # as falhas enquanto ele subia não podem deixar a voz no Piper
-                print("   Voz local (VoiceStudio) pronta.")
-                return
-            except urllib.error.HTTPError as e:
-                if e.code != 503 or time.time() > fim:  # 503 = o motor ainda está subindo
-                    print(f"   VoiceStudio recusou (HTTP {e.code}); a voz local fica no Piper.")
-                    return
-                time.sleep(3)
-            except Exception as e:
-                if not ligou and abrir_voicestudio():
-                    ligou = True
-                    print("   VoiceStudio fechado; ligando o motor.")
-                    continue
-                if not ligou or time.time() > fim:
-                    print(f"   VoiceStudio não respondeu ({type(e).__name__}); a voz local fica no Piper até ele abrir.")
-                    return
-                time.sleep(3)
-
     def _sintetizar(self):
         while True:
             texto, cancelar, quando, original = self.textos.get()
@@ -453,23 +356,9 @@ class Boca:
         return self._gerar(_para_fala(texto), threading.Event())
 
     def _gerar(self, texto, cancelar, anterior=None, ids=None):
-        """VoiceStudio (Modo Local) ou ElevenLabs -> voz da Microsoft (Híbrido) -> Piper offline, o primeiro que funcionar."""
+        """ElevenLabs -> voz da Microsoft (Híbrido) -> Kokoro offline, o primeiro que funcionar."""
         import urllib.error
         audio = None
-        while self.voz_local and not self.local_pronto.wait(0.5) and not cancelar.is_set():
-            pass  # o motor está subindo: uma voz diferente no meio é pior que esperar
-        if not cancelar.is_set() and self.voz_local and time.time() > self.local_ate:
-            try:
-                audio = self._por_voicestudio(texto, limite=40)
-            except Exception as e:
-                # erro ou demora só desta frase: ela vai no Piper; programa fechado: 1 min no Piper antes de tentar de
-                # novo. Demora não pausa: era a placa ocupada por um instante, e a voz trocava por 1 min inteiro
-                fechado = isinstance(e, urllib.error.URLError) and not isinstance(e, urllib.error.HTTPError)
-                print(f"   VoiceStudio falhou ({getattr(e, 'code', type(e).__name__)}); "
-                      + ("usando a voz reserva por 1 min." if fechado else "esta frase vai na voz reserva."))
-                self.local_ate = time.time() + 60 if fechado else 0
-                if fechado:  # o motor caiu no meio do uso: religa (no máximo 1 vez por minuto, pelo local_ate)
-                    threading.Thread(target=self._subir_local, daemon=True).start()
         if audio is None and not cancelar.is_set() and self.eleven_chave and time.time() > self.eleven_ate:
             for tentativa in (1, 2):
                 try:
@@ -488,10 +377,10 @@ class Boca:
                         time.sleep(1)
                         continue
                     cota = http and (e.code in (401, 402) or "quota" in detalhe)
-                    # sem crédito: 30 min no Antonio; sem internet: 1 min; erro só desta frase: só ela vai no Antonio
+                    # sem crédito: 30 min na voz da Microsoft; sem internet: 1 min; erro só desta frase: só ela vai na Microsoft
                     pausa = 1800 if cota else 0 if http else 60
                     print(f"   ElevenLabs falhou ({getattr(e, 'code', type(e).__name__)} {detalhe}); "
-                          + (f"usando o Antonio por {pausa // 60} min." if pausa else "esta frase vai no Antonio."))
+                          + (f"usando a voz da Microsoft por {pausa // 60} min." if pausa else "esta frase vai na voz da Microsoft."))
                     self.eleven_ate = time.time() + pausa
                     break
         if audio is None and not cancelar.is_set():
@@ -509,7 +398,7 @@ class Boca:
                     self.offline_ate = time.time() + 20
             if audio is None:
                 try:
-                    audio = self._por_piper(texto)
+                    audio = self._por_kokoro(texto)
                 except Exception as e:
                     print("   Erro na voz:", e)
         return audio

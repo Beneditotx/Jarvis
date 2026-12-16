@@ -114,8 +114,8 @@ const ABAS = [
   ["Geral", "", [
     ["como_te_chamar", "Como te chamar", "Como o Jarvis se dirige a você.", "texto"],
     ["cidade", "Cidade", "Para o clima. Vazio = descobre pela internet.", "texto"],
-    ["modo", "Modo", "Híbrido: Claude e ElevenLabs, com a IA e a voz do PC de reserva. Local: IA e voz só no PC; pesquisas, clima, notícias, Hub de IAs e celular usam a internet quando você pede.", "lista",
-      [["hibrido","Híbrido"],["local","Local (100% no PC)"]]],
+    ["modo", "Modo", "Híbrido: Claude e ElevenLabs, com a IA e a voz do PC de reserva. Local: IA só no PC, com a voz da Microsoft (internet) e o Kokoro sem internet; pesquisas, clima, notícias, Hub de IAs e celular usam a internet quando você pede.", "lista",
+      [["hibrido","Híbrido"],["local","Local (IA no PC)"]]],
     ["cerebro_online", "Modelo da IA online", "Modelo da Anthropic usado nas respostas. Vazio = tudo no PC, só com a IA local.", "texto"],
     ["modelo_ia", "IA local", "Usada sem internet, com o modelo online vazio ou quando o Claude falha. O botão IA LOCAL da roda também troca.", "lista", "ias"],
     ["telegram_responder_em_audio", "Telegram: responder áudio com áudio", "Quando você manda áudio, ele responde na voz dele.", "chave"],
@@ -128,10 +128,8 @@ const ABAS = [
     ["rotinas", "Rotinas", "Uma por linha. Ex.: estudo: app Notion; site classroom.google.com; musica lofi; fechar Discord", "linhas"]]],
   ["Voz", "", [
     ["voz_elevenlabs", "Voz da ElevenLabs", "Modo Híbrido. ID da voz (vazio = usa a voz da Microsoft).", "texto"],
-    ["voz_local", "Voz local (VoiceStudio)", "ID da voz clonada no VoiceStudio (vazio = voz offline Piper). O Jarvis liga o VoiceStudio sozinho.", "texto"],
-    ["voz_local_no_hibrido", "Voz do VoiceStudio também no Híbrido", "No lugar da ElevenLabs, que fica de reserva junto com a voz da Microsoft.", "chave"],
-    ["voz_online", "Voz reserva (Microsoft)", "Usada se a ElevenLabs falhar.", "lista",
-      [["pt-BR-AntonioNeural","Antonio"],["pt-BR-FranciscaNeural","Francisca"],["pt-BR-ThalitaMultilingualNeural","Thalita"],[null,"Só offline (Piper)"]]],
+    ["voz_online", "Voz da Microsoft", "Híbrido: usada se a ElevenLabs falhar. Local: a voz principal. Sem internet, fala o Kokoro.", "lista",
+      [["pt-BR-AntonioNeural","Antonio"],["en-AU-WilliamMultilingualNeural","William"],["pt-BR-FranciscaNeural","Francisca"],["pt-BR-ThalitaMultilingualNeural","Thalita"],[null,"Só offline (Kokoro)"]]],
     ["velocidade_da_voz", "Velocidade da voz", "Vale para a voz reserva.", "faixa", [0.8, 1.4, 0.05]]]],
   ["Ouvir", "", [
     ["microfone", "Microfone", "", "lista", "mics"],
