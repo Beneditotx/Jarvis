@@ -1,6 +1,10 @@
 """JARVIS - assistente de voz local.   python jarvis.py   |   python jarvis.py --texto"""
-import json, queue, re, sys, threading, time
+import json, os, queue, re, sys, threading, time
 from pathlib import Path
+
+# antes de qualquer numpy: o OpenBLAS do numpy e o do scipy (openWakeWord) reservam memória para cada um dos núcleos,
+# ~1 GB a mais, e o Jarvis não faz conta pesada no processador (o benchmark libera os núcleos só durante o teste)
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 
 PASTA = Path(__file__).resolve().parent
 if sys.stdout is None:  # aberto sem janela (pythonw): tudo vai para jarvis.log

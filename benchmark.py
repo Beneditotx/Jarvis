@@ -67,13 +67,15 @@ def _cpu(etapa):
     etapa(f"SHA-256 em {n} threads"); m["sha_n"] = _por_tempo(sha, 5, n)
     etapa(f"Compressão em {n} threads"); m["zlib_n"] = _por_tempo(comp, 5, n)
     etapa("Multiplicação de matrizes")
+    from threadpoolctl import threadpool_limits
     a = np.random.rand(2048, 2048).astype(np.float32)
-    a @ a  # aquece
-    t0, voltas = time.perf_counter(), 0
-    while time.perf_counter() - t0 < 4:
-        a @ a
-        voltas += 1
-    m["matriz"] = voltas * 2 * 2048 ** 3 / (time.perf_counter() - t0) / 1e9
+    with threadpool_limits(limits=n, user_api="blas"):  # o jarvis.py limita o OpenBLAS a 1 thread para poupar RAM
+        a @ a  # aquece
+        t0, voltas = time.perf_counter(), 0
+        while time.perf_counter() - t0 < 4:
+            a @ a
+            voltas += 1
+        m["matriz"] = voltas * 2 * 2048 ** 3 / (time.perf_counter() - t0) / 1e9
     etapa("Velocidade da memória RAM")
     x = np.ones(1 << 26, dtype=np.float32)  # 256 MB
     y = np.empty_like(x)

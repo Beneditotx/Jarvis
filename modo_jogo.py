@@ -111,7 +111,8 @@ class Vigilante:
         if not ligado:
             self.suprimido = False
         espera = time.time() - (self.desde or time.time())
-        if ligado and not em_jogo and not self.suprimido and espera >= ENTRAR_APOS:
+        # falta de RAM precisa durar: carregar um modelo (IA, VoiceStudio) dá picos de segundos que não são jogo
+        if ligado and not em_jogo and not self.suprimido and espera >= (60 if m.startswith("pouca RAM") else ENTRAR_APOS):
             return "entrar", m
         if not ligado and em_jogo and espera >= SAIR_APOS:
             return "sair", None

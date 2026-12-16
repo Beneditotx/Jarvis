@@ -77,6 +77,21 @@ eram 5 a 17), o Whisper usa int8_float16 no Modo Local (~0,3 GB a menos). Orçam
 VoiceStudio 1,1 + Windows ~0,7 = ~6,8 de 8,1 GB. Demora do VoiceStudio (40 s) manda só aquela frase no Piper; a pausa
 de 1 min fica só para o motor fechado (antes uma demora trocava a voz por 1 min). Whisper continua carregando antes da
 IA ao sair do modo jogo: se o Ollama ocupasse a placa antes, o Whisper cairia para a CPU (~4 s por frase).
+Enquanto o motor sobe (só depois de ligar o PC: ele sobrevive aos reinícios do Jarvis), as frases esperam em vez de
+irem no Piper: uma voz diferente na saudação parecia defeito. O modo jogo por "pouca RAM" precisa de 60 s seguidos
+(jogo e tela cheia seguem com 10 s): o PyTorch do motor subindo derrubava a RAM livre a 0,5 GB por alguns segundos.
+
+## RAM: OpenBLAS com poucas threads
+O numpy e o scipy (puxado pelo openWakeWord) trazem cada um um OpenBLAS que reserva memória por núcleo (16 lógicos):
+~1 GB só por importar. O jarvis.py põe `OPENBLAS_NUM_THREADS=1` antes de tudo (o Jarvis sem IA e Whisper caiu de
+1,13 para 0,19 GB); o benchmark de CPU libera os núcleos com `threadpoolctl` só durante a multiplicação de matrizes
+(nota igual, ~500 GFLOPS). O motor do VoiceStudio sobe com 2 threads e sem ditado, MCP e estatísticas.
+`OMNIVOICE_FREE_VRAM_BEFORE_GENERATE=never`: com menos de 6 GB de RAM disponível (sempre, neste PC) o motor apagava o
+cache da voz clonada antes de cada frase e reprocessava a referência (frase de ~1,5 s virava 4 a 6 s).
+Testado o Qwen3-TTS 0.6B Base (faster-qwen3-tts) com o mesmo trecho: clona bem e tem streaming (1º pedaço em 0,6 s),
+mas ocupa ~3,2 GB da placa e não cabe junto com a IA local em 8 GB. Fica o OmniVoice. Picar a 1ª frase não compensa:
+"Pois não," (1,5 s de áudio) leva 1,2 s, quase o mesmo de uma frase inteira.
+`voz_local_no_hibrido`: a voz do VoiceStudio também no Híbrido, com a ElevenLabs e a Microsoft de reserva.
 
 ## Microfone pelo padrão do Windows via Core Audio (v1.7.7)
 O PortAudio só lê o dispositivo padrão ao iniciar. Ler o padrão pelo Core Audio (ctypes cru, sem comtypes/pycaw) a cada

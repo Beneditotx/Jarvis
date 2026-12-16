@@ -128,7 +128,8 @@ const ABAS = [
     ["rotinas", "Rotinas", "Uma por linha. Ex.: estudo: app Notion; site classroom.google.com; musica lofi; fechar Discord", "linhas"]]],
   ["Voz", "", [
     ["voz_elevenlabs", "Voz da ElevenLabs", "Modo Híbrido. ID da voz (vazio = usa a voz da Microsoft).", "texto"],
-    ["voz_local", "Voz local (VoiceStudio)", "Modo Local. ID da voz clonada no VoiceStudio, com ele aberto (vazio = voz offline Piper).", "texto"],
+    ["voz_local", "Voz local (VoiceStudio)", "ID da voz clonada no VoiceStudio (vazio = voz offline Piper). O Jarvis liga o VoiceStudio sozinho.", "texto"],
+    ["voz_local_no_hibrido", "Voz do VoiceStudio também no Híbrido", "No lugar da ElevenLabs, que fica de reserva junto com a voz da Microsoft.", "chave"],
     ["voz_online", "Voz reserva (Microsoft)", "Usada se a ElevenLabs falhar.", "lista",
       [["pt-BR-AntonioNeural","Antonio"],["pt-BR-FranciscaNeural","Francisca"],["pt-BR-ThalitaMultilingualNeural","Thalita"],[null,"Só offline (Piper)"]]],
     ["velocidade_da_voz", "Velocidade da voz", "Vale para a voz reserva.", "faixa", [0.8, 1.4, 0.05]]]],

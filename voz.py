@@ -19,8 +19,13 @@ def abrir_voicestudio():
     py = projeto / ".venv" / "Scripts" / "python.exe"
     if not py.exists():
         return False
+    # RAM: OpenBLAS com 2 threads (~1 GB a menos; a voz roda na placa) e sem o que o Jarvis não usa (ditado, MCP).
+    # FREE_VRAM_BEFORE_GENERATE=never: com menos de 6 GB de RAM livre (sempre, neste PC) ele apagava o cache da voz
+    # clonada antes de cada frase e reprocessava a gravação de referência: ~1,5 s viravam ~4 s
     env = dict(os.environ, OMNIVOICE_DATA_DIR=str(PASTA_VOICESTUDIO / "data"),
-               OMNIVOICE_CACHE_DIR=str(PASTA_VOICESTUDIO / "models"), OMNIVOICE_PORT="3900")
+               OMNIVOICE_CACHE_DIR=str(PASTA_VOICESTUDIO / "models"), OMNIVOICE_PORT="3900",
+               OPENBLAS_NUM_THREADS="2", OMNIVOICE_PRELOAD_CAPTURE_ASR="0", OMNIVOICE_MCP_DISABLE="1",
+               OMNIVOICE_ANALYTICS_DISABLED="1", OMNIVOICE_FREE_VRAM_BEFORE_GENERATE="never")
     log = open(PASTA_VOICESTUDIO / "motor.log", "ab")
     # --host 127.0.0.1: o motor nunca fica aberto para a rede
     subprocess.Popen([str(py), "-m", "uvicorn", "main:app", "--app-dir", str(projeto / "backend"),
@@ -238,10 +243,14 @@ class Boca:
         self.eleven_chave = chave.read_text(encoding="utf-8").strip() if chave.exists() and self.eleven_voz else None
         self.eleven_ate, self.eleven_ajustes = 0.0, None
         # VoiceStudio (Modo Local): voz clonada no próprio PC; o Piper fica de reserva
-        self.voz_local = cfg.get("voz_local") if cfg.get("modo") == "local" else None
+        local = cfg.get("modo") == "local" or cfg.get("voz_local_no_hibrido")  # no Híbrido, a ElevenLabs vira reserva
+        self.voz_local = cfg.get("voz_local") if local else None
         self.local_ate = 0.0
+        self.local_pronto = threading.Event()  # até o aquecimento acabar, as frases esperam em vez de irem no Piper
         if self.voz_local:
             threading.Thread(target=self._aquecer_local, daemon=True).start()
+        else:
+            self.local_pronto.set()
         if not self.voz_online:
             self._carregar_piper()
         self.textos, self.audios = queue.Queue(), queue.Queue()
@@ -398,6 +407,12 @@ class Boca:
     def _aquecer_local(self):
         """A 1ª frase do VoiceStudio carrega o modelo (~45 s): carrega já, para a 1ª resposta sair rápida. Com o motor
         fechado, liga ele e espera subir (o PyTorch demora ~1 min para importar)."""
+        try:
+            self._subir_local()
+        finally:
+            self.local_pronto.set()
+
+    def _subir_local(self):
         import urllib.error
         fim, ligou = time.time() + 240, False
         while True:
@@ -441,6 +456,8 @@ class Boca:
         """VoiceStudio (Modo Local) ou ElevenLabs -> voz da Microsoft (Híbrido) -> Piper offline, o primeiro que funcionar."""
         import urllib.error
         audio = None
+        while self.voz_local and not self.local_pronto.wait(0.5) and not cancelar.is_set():
+            pass  # o motor está subindo: uma voz diferente no meio é pior que esperar
         if not cancelar.is_set() and self.voz_local and time.time() > self.local_ate:
             try:
                 audio = self._por_voicestudio(texto, limite=40)
@@ -449,8 +466,10 @@ class Boca:
                 # novo. Demora não pausa: era a placa ocupada por um instante, e a voz trocava por 1 min inteiro
                 fechado = isinstance(e, urllib.error.URLError) and not isinstance(e, urllib.error.HTTPError)
                 print(f"   VoiceStudio falhou ({getattr(e, 'code', type(e).__name__)}); "
-                      + ("usando o Piper por 1 min." if fechado else "esta frase vai no Piper."))
+                      + ("usando a voz reserva por 1 min." if fechado else "esta frase vai na voz reserva."))
                 self.local_ate = time.time() + 60 if fechado else 0
+                if fechado:  # o motor caiu no meio do uso: religa (no máximo 1 vez por minuto, pelo local_ate)
+                    threading.Thread(target=self._subir_local, daemon=True).start()
         if audio is None and not cancelar.is_set() and self.eleven_chave and time.time() > self.eleven_ate:
             for tentativa in (1, 2):
                 try:
