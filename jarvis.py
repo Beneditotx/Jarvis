@@ -25,17 +25,31 @@ from lembretes import Lembretes
 if not (PASTA / "config.json").exists():  # primeira vez (baixado do GitHub): começa pelo exemplo
     (PASTA / "config.json").write_bytes((PASTA / "config.exemplo.json").read_bytes())
 CFG = json.loads((PASTA / "config.json").read_text(encoding="utf-8"))
+if CFG.get("modo") == "local":  # Modo Local: IA e voz só no PC. O arquivo guarda as escolhas do Híbrido para a volta
+    CFG.update(cerebro_online=None, voz_elevenlabs=None, voz_online=None)
+
+
+def abrir_ollama():
+    """O Ollama nem sempre sobe com o Windows: sem ele não há IA local (nem a reserva do Claude)."""
+    import os, subprocess
+    exe = Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Ollama" / "ollama app.exe"
+    if exe.exists():
+        print("   Ollama fechado; abrindo.")
+        subprocess.Popen([str(exe)], creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
 
 
 def aquecer(cer, sair_se_falhar=True):
-    """Carrega a IA. Ao ligar o PC o Ollama pode demorar a subir, então tenta por até 90 s."""
+    """Carrega a IA. Ao ligar o PC o Ollama pode demorar a subir, então tenta por até 90 s (e o abre, se preciso)."""
     print("Carregando a IA (a primeira vez demora)...")
-    fim = time.time() + 90
+    fim, abriu = time.time() + 90, False
     while True:
         try:
             cer.aquecer()
             return True
         except Exception as e:
+            if not abriu and "connect" in str(e).lower():
+                abriu = True
+                abrir_ollama()
             if time.time() > fim:
                 msg = f"Não consegui falar com o Ollama: {e}\nAbra o programa Ollama e confira se rodou o instalar.bat."
                 if sair_se_falhar:
@@ -122,7 +136,7 @@ def modo_texto():
 
 def modo_voz():
     import sounddevice as sd
-    from voz import Boca, Gravador, Interrupcao, Ouvido, Vigia, BLOCO, TAXA
+    from voz import Boca, Gravador, Interrupcao, Ouvido, Vigia, BLOCO, TAXA, dispositivos_padrao
     from modo_jogo import Vigilante
 
     hud = None
@@ -302,7 +316,14 @@ def modo_voz():
         k.QueryUnbiasedInterruptTime(ctypes.byref(sem_sono))  # não conta o tempo dormindo
         return k.GetTickCount64() / 1000 - sem_sono.value / 1e7
 
+    def padrao_agora():
+        try:
+            return dispositivos_padrao()
+        except Exception:
+            return None
+
     sem_audio, ultimo = 0, tempo_dormindo()
+    padrao, proxima_padrao = padrao_agora(), time.time() + 2
     with abrir_mic() as stream:
         if estado["jogo"]:
             print('\nModo jogo: diga "hey Jarvis" para acordar. Ctrl+C para sair.')
@@ -311,8 +332,13 @@ def modo_voz():
             print('\nDiga "hey Jarvis" e o seu pedido. Ctrl+C para sair.')
         while True:
             # o PC voltou da hibernação/suspensão ou o microfone parou de mandar som: reabre
-            dormiu = tempo_dormindo()
-            if dormiu - ultimo > 2 or sem_audio >= 5:
+            dormiu, trocou = tempo_dormindo(), False
+            if time.time() > proxima_padrao:  # microfone ou alto-falante padrão trocado no Windows (ou fone conectado)
+                proxima_padrao, agora = time.time() + 2, padrao_agora()
+                trocou, padrao = agora is not None and agora != padrao, agora or padrao
+                if trocou:
+                    print("   O dispositivo de áudio padrão do Windows mudou.")
+            if dormiu - ultimo > 2 or sem_audio >= 5 or trocou:
                 stream, sem_audio = reabrir_mic(stream), 0
                 esvaziar()
             ultimo = dormiu

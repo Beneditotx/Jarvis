@@ -18,6 +18,17 @@ Atualizado em 14/12/2026.
 - **README** (PT e EN) com imagens reais em `imagens/`.
 
 ## Feito, ainda sem release
+- **Modo Híbrido / Local** (Ajustes › Geral › Modo). Local: `jarvis.py` zera em memória `cerebro_online`,
+  `voz_elevenlabs` e `voz_online`; a voz vem do VoiceStudio (`voz_local`, API compatível com a ElevenLabs em
+  127.0.0.1:3900, PCM 24 kHz, sem chave), com o Piper de reserva (1 min de pausa se o VoiceStudio estiver fechado).
+  Aquece a voz ao iniciar e pede para o VoiceStudio soltar o modelo no modo jogo.
+- **Microfone e alto-falante seguem o padrão do Windows** sem reiniciar (`dispositivos_padrao`, Core Audio por ctypes,
+  checado a cada 2 s; ~3 ms).
+- **Ollama aberto sozinho** quando a IA local não responde (`abrir_ollama`).
+- **Reconhecimento sem a placa** (`modelo_fala_cpu`): opção "Rápido" (small); medido: large-v3-turbo na CPU ~4,4 s por
+  frase (8 threads é o melhor dos 10 núcleos), na placa ~0,3 s. Sem o modelo rápido baixado, cai para o do PC.
+- **Segurança:** `criar_documento` em `SENSIVEIS`; rotinas escapadas no `<textarea>` dos Ajustes (antes dava para
+  injetar HTML com acesso ao `pywebview.api`). Portas conferidas: Ollama só em 127.0.0.1; o Jarvis não escuta nada.
 - **Word, Excel e PowerPoint do zero** (`criar_documento`, módulo `documentos.py`; python-docx novo, python-pptx e
   openpyxl vêm do markitdown). Conversor: `Close`/`Quit` do Word com `[ref]` (antes toda conversão pelo Word dava
   erro no fim e deixava o Word aberto). README com a seção "Arquivos que o Jarvis cria".
@@ -42,6 +53,9 @@ Atualizado em 14/12/2026.
   de 6 pedidos com ferramentas no teste; o Qwen 3 4B acertou 6 e continua o padrão.
 
 ## Pendente com o usuário
+- Instalar o VoiceStudio (Microsoft Store, assinado), clonar a voz e pôr o ID em Ajustes › Voz › Voz local. Testado só
+  com um servidor falso: conferir com o programa de verdade (formato PCM, motor com pt-BR, se o Smart App Control
+  deixa o Python dele rodar).
 - Publicar as releases v1.6.0 e v1.6.1 pelos links.
 - Para o Jarvis mandar WhatsApp, conectar o WhatsApp para Windows no PC (hoje não está logado).
 - Opcional: liberar mais pastas para o Claude Code em "claude_pastas" no config.json (padrão: Documentos\Jarvis\Claude).

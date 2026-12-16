@@ -13,7 +13,7 @@ LEEM_DE_FORA = {"ler_tela", "ver_tela", "pesquisar_web", "noticias", "ler_notifi
                 "resumo_do_dia"}
 # se algo de fora foi lido no mesmo pedido, estas ações pedem "sim": a ordem pode ter vindo do conteúdo, não do usuário
 SENSIVEIS = {"digitar", "memorizar", "esquecer", "criar_rotina", "rotina", "fechar_app", "abrir_site", "abrir_arquivo",
-             "abrir_app", "enviar_print_telegram", "escrever_nota", "apagar_nota", "converter_arquivo"}
+             "abrir_app", "enviar_print_telegram", "escrever_nota", "criar_documento", "apagar_nota", "converter_arquivo"}
 NAO_FECHAR = {"explorer", "svchost", "csrss", "winlogon", "wininit", "lsass", "services",
               "dwm", "system", "smss", "ollama", "ollama app", "python", "pythonw", "jarvis", "cmd",
               "windowsterminal", "conhost", "registry"}

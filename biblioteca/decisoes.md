@@ -54,3 +54,13 @@ Testado com o prompt e as ferramentas reais: o Nemotron 3 Nano 4B chamou ferrame
 O conteúdo de `criar_documento` vem num texto parecido com Markdown (`#`, `-`, células separadas por `|`), não num
 JSON estruturado, para o Ollama também acertar. Fórmulas do Excel em inglês (o .xlsx guarda assim; o Excel traduz).
 Não precisa do Office: python-docx, python-pptx e openpyxl.
+
+## Modo Local com VoiceStudio pela API da ElevenLabs (v1.7.7)
+O VoiceStudio imita a API da ElevenLabs, então a voz local é um pedido HTTP para `127.0.0.1:3900/elevenlabs` (fixo em
+127.0.0.1: o Modo Local promete que nada sai do PC), sem chave (uma chave errada é recusada) e em PCM 24 kHz (sem
+decodificar). O modo é aplicado em memória no `jarvis.py` (o config guarda as escolhas do Híbrido). O Jarvis não instala
+o VoiceStudio: o instalador do GitHub pode não ter assinatura (Smart App Control); a versão da Microsoft Store tem.
+
+## Microfone pelo padrão do Windows via Core Audio (v1.7.7)
+O PortAudio só lê o dispositivo padrão ao iniciar. Ler o padrão pelo Core Audio (ctypes cru, sem comtypes/pycaw) a cada
+2 s e reabrir o microfone quando muda custa ~3 ms e não precisa de biblioteca nova.

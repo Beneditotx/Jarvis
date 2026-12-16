@@ -73,7 +73,7 @@ frase a frase, enquanto ainda está pensando, e você pode interromper a qualque
 | 🎨 | **Imagens e vídeos no PC** | *"Cria uma imagem de um gato astronauta"*, *"gera um vídeo de ondas na praia"*: modelos SANA da NVIDIA, 100% locais e grátis (precisa de placa NVIDIA) |
 | 🤝 | **Hub de IAs** | *"Manda o Claude criar um site"*, *"pede pro ChatGPT uma imagem de logo"*: elas trabalham em segundo plano, pelo seu plano, e o Jarvis avisa quando terminam |
 | 🌡️ | **Sensores e benchmark** | Roda › **HARDWARE** › **SENSORES**: todos os sensores com mínimo, máximo e média, como o HWiNFO; *"roda um benchmark"* dá a nota do processador e da placa de vídeo; as janelas abrem lado a lado e podem ser arrastadas |
-| 🧠 | **IA 100% local** | Sem internet ele usa a IA no PC (Qwen 3 ou o **Nemotron** da NVIDIA), à escolha nos Ajustes |
+| 🧠 | **Modo Local (100% no PC)** | Ajustes › **Modo**: *Híbrido* usa o Claude e a ElevenLabs, com o PC de reserva; *Local* deixa a IA (Qwen 3 ou o **Nemotron** da NVIDIA) e a voz só no PC, com a sua voz clonada no [VoiceStudio](https://github.com/debpalash/VoiceStudio) ou a voz offline Piper |
 
 > 💡 Não há frases decoradas: fale do seu jeito. Diga **"dispensado"** para ele parar de ouvir.
 

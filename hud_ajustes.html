@@ -114,6 +114,8 @@ const ABAS = [
   ["Geral", "", [
     ["como_te_chamar", "Como te chamar", "Como o Jarvis se dirige a você.", "texto"],
     ["cidade", "Cidade", "Para o clima. Vazio = descobre pela internet.", "texto"],
+    ["modo", "Modo", "Híbrido: Claude e ElevenLabs, com a IA e a voz do PC de reserva. Local: IA e voz só no PC, a conversa não sai para a internet.", "lista",
+      [["hibrido","Híbrido"],["local","Local (100% no PC)"]]],
     ["cerebro_online", "Modelo da IA online", "Modelo da Anthropic usado nas respostas. Vazio = tudo no PC, só com a IA local.", "texto"],
     ["modelo_ia", "IA local", "Usada sem internet, com o modelo online vazio ou quando o Claude falha. O botão IA LOCAL da roda também troca.", "lista", "ias"],
     ["telegram_responder_em_audio", "Telegram: responder áudio com áudio", "Quando você manda áudio, ele responde na voz dele.", "chave"],
@@ -125,7 +127,8 @@ const ABAS = [
     ["limite_temp_gpu", "Limite da GPU (°C)", "Só com a placa NVIDIA ligada.", "faixa", [65, 95, 1]],
     ["rotinas", "Rotinas", "Uma por linha. Ex.: estudo: app Notion; site classroom.google.com; musica lofi; fechar Discord", "linhas"]]],
   ["Voz", "", [
-    ["voz_elevenlabs", "Voz da ElevenLabs", "ID da voz (vazio = usa a voz da Microsoft).", "texto"],
+    ["voz_elevenlabs", "Voz da ElevenLabs", "Modo Híbrido. ID da voz (vazio = usa a voz da Microsoft).", "texto"],
+    ["voz_local", "Voz local (VoiceStudio)", "Modo Local. ID da voz clonada no VoiceStudio, com ele aberto (vazio = voz offline Piper).", "texto"],
     ["voz_online", "Voz reserva (Microsoft)", "Usada se a ElevenLabs falhar.", "lista",
       [["pt-BR-AntonioNeural","Antonio"],["pt-BR-FranciscaNeural","Francisca"],["pt-BR-ThalitaMultilingualNeural","Thalita"],[null,"Só offline (Piper)"]]],
     ["velocidade_da_voz", "Velocidade da voz", "Vale para a voz reserva.", "faixa", [0.8, 1.4, 0.05]]]],
@@ -137,7 +140,8 @@ const ABAS = [
     ["sensibilidade_interromper", "Exigência para interromper", "Mais alto = ele corta menos a própria fala por engano.", "faixa", [0.1, 0.9, 0.05]],
     ["silencio_para_terminar", "Silêncio para terminar (s)", "Quanto tempo calado até ele entender que você acabou.", "faixa", [0.4, 2, 0.1]],
     ["segundos_de_conversa_aberta", "Conversa aberta (s)", "Tempo para continuar sem dizer \"hey Jarvis\" de novo.", "faixa", [0, 15, 1]],
-    ["usar_gpu_na_fala", "Reconhecimento de voz", "Automático usa a placa de vídeo quando ela está ligada.", "lista", [["auto","Automático"],[false,"Sempre no processador"]]]]],
+    ["usar_gpu_na_fala", "Reconhecimento de voz", "Automático usa a placa de vídeo quando ela está ligada.", "lista", [["auto","Automático"],[false,"Sempre no processador"]]],
+    ["modelo_fala_cpu", "Reconhecimento sem a placa", "Com a placa desligada, o modelo preciso leva ~4 s por frase. O rápido responde bem antes, errando um pouco mais (baixa ~480 MB na 1ª vez).", "lista", [[null,"Preciso (o mesmo da placa)"],["small","Rápido"]]]]],
   ["HUD", "", [
     ["interface_nova", "Interface nova (esfera de partículas)", "Usada pelo Holodesk, pelo Centro de Comando e pela apresentação. Desligado: volta para as telas antigas.", "chave"],
     ["hud_notch", "Pílula no topo da tela", "Minimizado, o Jarvis vira uma pílula no topo (desligado: some de vez).", "chave"],
@@ -182,7 +186,7 @@ function campo([k, rot, dica, tipo, op]) {
   else if (tipo === "faixa") ctl = `<div class="faixa"><input type="range" id="${id}" min="${op[0]}" max="${op[1]}" step="${op[2]}" value="${v ?? op[0]}"
       oninput="this.nextElementSibling.textContent=this.value"><span>${v ?? op[0]}</span></div>`;
   else if (tipo === "chave") ctl = `<label class="chave"><input type="checkbox" id="${id}" ${v !== false ? "checked" : ""}><b></b></label>`;
-  else if (tipo === "linhas") ctl = `<textarea id="${id}">${(v || []).join("\n")}</textarea>`;
+  else if (tipo === "linhas") ctl = `<textarea id="${id}">${esc((v || []).join("\n"))}</textarea>`;  // a IA cria rotinas: sem escape, "</textarea><img onerror=..." rodaria aqui
   else if (tipo === "marcas") return `<div class="campo largo" id="${id}"><div><div class="rot">${rot}</div><div class="dica">${dica}</div></div>
       <div class="marcas">${listas[op].map(([val, r, d]) => `<label class="marca" title="${d.replace(/"/g, "&quot;")}"><input type="checkbox"
       data-k="${k}" value="${val}" ${(v || []).includes(val) ? "checked" : ""}>${r}</label>`).join("")}</div></div>`;

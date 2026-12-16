@@ -4,6 +4,9 @@ from pathlib import Path
 import numpy as np
 
 TAXA, BLOCO = 16000, 1280  # 80 ms
+# shortcut: porta padrão do VoiceStudio fixa; se alguém mudar OMNIVOICE_PORT, vira uma opção dos Ajustes.
+# Fixo em 127.0.0.1 de propósito: o Modo Local promete que a conversa não sai do PC
+VOICESTUDIO = "http://127.0.0.1:3900"
 
 
 def _dlls_nvidia():
@@ -13,6 +16,42 @@ def _dlls_nvidia():
         for d in base.glob("nvidia/*/bin"):
             os.add_dll_directory(str(d))
             os.environ["PATH"] = str(d) + os.pathsep + os.environ["PATH"]
+
+
+def _com(obj, indice, *tipos):
+    """Método `indice` da tabela de uma interface COM (chamada crua por ctypes, sem comtypes)."""
+    import ctypes
+    tabela = ctypes.cast(obj, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p))).contents
+    return ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, *tipos)(tabela[indice])
+
+
+def dispositivos_padrao():
+    """(microfone, alto-falante) padrão do Windows agora, como ids do Core Audio (None se não houver). O PortAudio só
+    lê o padrão quando inicia: sem comparar isto, trocar o padrão ou conectar um fone exigia reiniciar o Jarvis."""
+    import ctypes, uuid
+    guid = lambda s: (ctypes.c_byte * 16).from_buffer_copy(uuid.UUID(s).bytes_le)
+    ole = ctypes.windll.ole32
+    ole.CoInitializeEx(None, 0)  # já iniciado nesta thread: devolve só um aviso
+    enum = ctypes.c_void_p()
+    if ole.CoCreateInstance(guid("BCDE0395-E52F-467C-8E3D-C4579291692E"), None, 23,  # MMDeviceEnumerator
+                            guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), ctypes.byref(enum)) or not enum:
+        return None
+    ids = []
+    try:
+        for fluxo in (1, 0):  # eCapture, eRender (papel eConsole = o "dispositivo padrão" das Configurações)
+            dev, nome = ctypes.c_void_p(), ctypes.c_wchar_p()
+            if _com(enum, 4, ctypes.c_int, ctypes.c_int, ctypes.c_void_p)(enum, fluxo, 0, ctypes.byref(dev)) or not dev:
+                ids.append(None)  # nenhum dispositivo desse tipo
+                continue
+            if _com(dev, 5, ctypes.c_void_p)(dev, ctypes.byref(nome)) == 0:  # IMMDevice::GetId
+                ids.append(nome.value)
+                ole.CoTaskMemFree(nome)
+            else:
+                ids.append(None)
+            _com(dev, 2)(dev)  # Release
+    finally:
+        _com(enum, 2)(enum)
+    return tuple(ids)
 
 
 class Ouvido:
@@ -38,6 +77,12 @@ class Ouvido:
                 except Exception as e:
                     print(f"   Placa de vídeo indisponível para a fala ({e}); usando o processador.")
                     self.modelo = None
+            if self.modelo is None and cfg.get("modelo_fala_cpu"):  # no processador o large-v3-turbo leva ~4 s por frase
+                try:
+                    self.modelo = WhisperModel(cfg["modelo_fala_cpu"], device="cpu", compute_type="int8",
+                                               cpu_threads=cfg.get("threads_da_fala", 6))
+                except Exception as e:  # ainda não baixado e sem internet: fica com o modelo que já está no PC
+                    print(f"   Modelo rápido de fala indisponível ({type(e).__name__}); usando o {cfg['modelo_fala']}.")
             if self.modelo is None:
                 self.modelo = WhisperModel(cfg["modelo_fala"], device="cpu", compute_type="int8",
                                            cpu_threads=cfg.get("threads_da_fala", 6))
@@ -170,6 +215,11 @@ class Boca:
         self.eleven_voz = cfg.get("voz_elevenlabs")
         self.eleven_chave = chave.read_text(encoding="utf-8").strip() if chave.exists() and self.eleven_voz else None
         self.eleven_ate, self.eleven_ajustes = 0.0, None
+        # VoiceStudio (Modo Local): voz clonada no próprio PC; o Piper fica de reserva
+        self.voz_local = cfg.get("voz_local") if cfg.get("modo") == "local" else None
+        self.local_ate = 0.0
+        if self.voz_local:
+            threading.Thread(target=self._aquecer_local, daemon=True).start()
         if not self.voz_online:
             self._carregar_piper()
         self.textos, self.audios = queue.Queue(), queue.Queue()
@@ -231,6 +281,13 @@ class Boca:
         """Modo jogo: solta a voz offline, se ela estiver carregada (a online não ocupa RAM)."""
         if self.voz_online:
             self.piper = None
+        if self.voz_local:  # o VoiceStudio é outro programa: pede para ele soltar o modelo da placa
+            try:
+                import urllib.request
+                urllib.request.urlopen(urllib.request.Request(VOICESTUDIO + "/model/unload/tts", method="POST"),
+                                       timeout=3).close()
+            except Exception:
+                pass
 
     # ---------- texto -> áudio ----------
     def _carregar_piper(self):
@@ -299,6 +356,31 @@ class Boca:
         d = miniaudio.decode(mp3, output_format=miniaudio.SampleFormat.SIGNED16, nchannels=1, sample_rate=24000)
         return np.array(d.samples, dtype=np.int16), 24000
 
+    def _por_voicestudio(self, texto, limite=20):
+        """VoiceStudio pela API dele compatível com a da ElevenLabs. Sem chave: em 127.0.0.1 ele não pede, e uma
+        chave errada é recusada. PCM cru de 24 kHz: sem decodificar e na mesma taxa do alto-falante."""
+        import json, urllib.parse, urllib.request
+        corpo = {"text": texto, "model_id": "eleven_multilingual_v2", "language_code": "pt",  # eleven_* = motor ativo no app
+                 "voice_settings": {"speed": min(1.2, max(0.7, self.velocidade))}}
+        req = urllib.request.Request(
+            f"{VOICESTUDIO}/elevenlabs/v1/text-to-speech/{urllib.parse.quote(str(self.voz_local), safe='')}"
+            "?output_format=pcm_24000", data=json.dumps(corpo).encode(), headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=limite) as r:
+            dados = r.read()
+        if dados[:4] == b"RIFF":  # veio WAV em vez de PCM cru
+            import miniaudio
+            d = miniaudio.decode(dados, output_format=miniaudio.SampleFormat.SIGNED16, nchannels=1, sample_rate=24000)
+            return np.array(d.samples, dtype=np.int16), 24000
+        return np.frombuffer(dados[:len(dados) // 2 * 2], dtype=np.int16), 24000
+
+    def _aquecer_local(self):
+        """A 1ª frase do VoiceStudio carrega o modelo (~8 s): carrega já, para a 1ª resposta sair rápida."""
+        try:
+            self._por_voicestudio("Olá.", limite=90)
+            print("   Voz local (VoiceStudio) pronta.")
+        except Exception as e:
+            print(f"   VoiceStudio não respondeu ({type(e).__name__}); a voz local fica no Piper até ele abrir.")
+
     def _sintetizar(self):
         while True:
             texto, cancelar, quando, original = self.textos.get()
@@ -316,10 +398,19 @@ class Boca:
         return self._gerar(_para_fala(texto), threading.Event())
 
     def _gerar(self, texto, cancelar, anterior=None, ids=None):
-        """ElevenLabs -> voz da Microsoft -> Piper offline, o primeiro que funcionar."""
+        """VoiceStudio (Modo Local) ou ElevenLabs -> voz da Microsoft (Híbrido) -> Piper offline, o primeiro que funcionar."""
         import urllib.error
         audio = None
-        if not cancelar.is_set() and self.eleven_chave and time.time() > self.eleven_ate:
+        if not cancelar.is_set() and self.voz_local and time.time() > self.local_ate:
+            try:
+                audio = self._por_voicestudio(texto)
+            except Exception as e:
+                # erro só desta frase: ela vai no Piper; programa fechado ou travado: 1 min no Piper antes de tentar de novo
+                http = isinstance(e, urllib.error.HTTPError)
+                print(f"   VoiceStudio falhou ({getattr(e, 'code', type(e).__name__)}); "
+                      + ("esta frase vai no Piper." if http else "usando o Piper por 1 min."))
+                self.local_ate = 0 if http else time.time() + 60
+        if audio is None and not cancelar.is_set() and self.eleven_chave and time.time() > self.eleven_ate:
             for tentativa in (1, 2):
                 try:
                     audio = self._por_eleven(texto, anterior, ids)
