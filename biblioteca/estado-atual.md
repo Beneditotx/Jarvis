@@ -53,6 +53,9 @@ Atualizado em 14/12/2026.
   de 6 pedidos com ferramentas no teste; o Qwen 3 4B acertou 6 e continua o padrão.
 
 ## Pendente com o usuário
+- Servidor na rede: código pronto e testado com o notebook no papel de servidor (voz clonada simulada). Falta o
+  usuário montar o servidor (Zorin/Ubuntu, RTX 3060 12 GB) seguindo `biblioteca/servidor.md`, gravar a voz de
+  referência e fazer o teste de ouvido entre os modelos.
 - **Ilha do Jarvis, Fases A a E** (`ilha.html`, `launchpad.html`, `dock.html`, `central.py`; B = estados, confirmação,
   texto, ouvir/parar, nova conversa e ditado; C = mídia do Windows, volume/mudo, rede só leitura e energia com
   confirmação e Cancelar; vidro fosco e bordas suaves; D = Launchpad com os apps reais e Ferramentas rápidas;

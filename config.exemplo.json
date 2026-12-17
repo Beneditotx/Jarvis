@@ -1,6 +1,7 @@
 {
   "como_te_chamar": "senhor",
   "modo": "hibrido",
+  "servidor": "",
   "cerebro_online": "claude-haiku-5-5",
   "modelo_ia": "qwen3:4b-instruct",
   "modelos_locais": ["qwen3:4b-instruct", "qwen3.5:9b", "nemotron-3-nano:4b"],

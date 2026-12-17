@@ -182,3 +182,15 @@ ativa, Enviar desabilitado com o campo vazio; barra VISUAL só no "Modo protóti
 bateria abaixo de 25% fora da tomada desliga o vidro (fica quase sólida).
 Menu circular (roda) e painel do monitor também em preto vidro: fundo #06080c (FUNDO e a cor do anel suave), tons neutros no lugar do azul e borda branca fina; as cores de estado e o gradiente que gira continuam.
 Launchpad, apresentação (apresentacao_esfera.html) e Centro de Comando (interface.html e centro.html) também em preto vidro: fundo #06080c (também o padrão da esfera.js e o fundo das janelas, FUNDO), superfícies e bordas neutras; o Launchpad usa a tela de trás reduzida e desfocada (só em memória) sob um véu escuro. Os destaques coloridos ficaram para estado, botão principal e efeitos da esfera.
+
+## Servidor na rede (fala, voz clonada e IA local)
+O pesado pode ir para um PC Linux com NVIDIA (`servidor_jarvis.py`; guia em `biblioteca/servidor.md`). O notebook fica
+com o microfone, o "hey Jarvis", as janelas e os comandos do Windows. Liga com `"servidor"` no config e a chave em
+`chave_servidor.txt` (a mesma nos dois). Sem resposta do servidor, cada parte volta ao notebook (pausa de 60 s; 10 min
+se o servidor estiver sem a voz clonada). O Ollama do servidor fica em 127.0.0.1: ele não tem senha, então o serviço
+repassa `/api/*` só com a chave. Só a biblioteca padrão no serviço (http.server), sem registro dos pedidos.
+A voz clonada volta, agora no servidor: o VoiceStudio e o Qwen3-TTS tinham saído por falta de placa e RAM no
+notebook, o que não vale para uma placa de 12 GB só para isso. Modelo: Qwen3-TTS 1.7B Base (Apache 2.0, português,
+clona com poucos segundos), o 0.6B com `--modelo-voz` para o Modo Local com modelo grande. Escolha final por teste de
+ouvido (Qwen3-TTS 1.7B, VoxCPM2 e Chatterbox PT-BR) quando o servidor existir. A voz do servidor é a 1ª da fila,
+antes da ElevenLabs; frase a frase como as outras (streaming dentro da frase fica para depois do teste).

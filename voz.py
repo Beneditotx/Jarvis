@@ -1,7 +1,8 @@
 """Microfone, "hey Jarvis", fala->texto (Whisper) e texto->fala (Edge TTS online ou Kokoro offline)."""
-import collections, difflib, os, queue, re, sys, threading, time
+import collections, difflib, json, os, queue, re, sys, threading, time, types
 from pathlib import Path
 import numpy as np
+from remoto import Servidor
 
 TAXA, BLOCO = 16000, 1280  # 80 ms
 
@@ -55,10 +56,16 @@ class Ouvido:
     def __init__(self, cfg, carregar=True):
         _dlls_nvidia()
         self.cfg, self.modelo, self.trava, self.na_gpu = cfg, None, threading.Lock(), False
+        self.servidor = Servidor(cfg)
         if carregar:
             self.carregar()
 
-    def carregar(self):
+    def carregar(self, local=False):
+        if not local and self.modelo is None and self.servidor.ligado():
+            s = self.servidor.saude()
+            if s and s["fala"]:  # o servidor ouve por ele: o notebook não gasta placa nem RAM com o Whisper
+                print("   Reconhecimento de voz no servidor.")
+                return
         from faster_whisper import WhisperModel
         cfg = self.cfg
         with self.trava:
@@ -101,7 +108,14 @@ class Ouvido:
         gc.collect()
 
     def transcrever(self, audio, vad=True):
-        self.carregar()
+        if self.servidor.disponivel("fala"):
+            try:
+                corpo, _ = self.servidor.pedir("/transcrever" + ("" if vad else "?vad=0"), audio.astype(np.int16).tobytes(),
+                                               {"X-Dicas": json.dumps(self._palavras())}, tempo=15)
+                return filtrar(types.SimpleNamespace(**s) for s in json.loads(corpo))
+            except Exception as e:
+                self.servidor.falhou("fala", e)
+        self.carregar(local=True)
         try:
             with self.trava:
                 return self._transcrever(audio, vad)
@@ -112,7 +126,7 @@ class Ouvido:
             print(f"   A placa de vídeo parou de responder ({type(e).__name__}); passando a fala para a CPU.")
             cfg, self.cfg = self.cfg, dict(self.cfg, usar_gpu_na_fala=False)
             self.descarregar()
-            self.carregar()
+            self.carregar(local=True)
             self.cfg = cfg  # na próxima recarga (ex.: saída do modo jogo) tenta a placa de novo
             with self.trava:
                 return self._transcrever(audio, vad)
@@ -134,10 +148,15 @@ class Ouvido:
         seg, _ = self.modelo.transcribe(audio.astype(np.float32) / 32768, language="pt",
                                         beam_size=5 if self.na_gpu else 3,  # na placa sobra tempo para ouvir melhor
                                         vad_filter=vad, condition_on_previous_text=False, hotwords=self._palavras())
-        # sem fala de verdade o Whisper inventa texto (muitas vezes repetindo as dicas): descarta trechos incertos
-        texto = " ".join(s.text.strip() for s in seg if s.no_speech_prob < 0.6 and s.avg_logprob > -1.0
-                         and s.compression_ratio < 2.2).strip()
-        return "" if alucinacao(texto) else texto
+        return filtrar(seg)
+
+
+def filtrar(seg):
+    """Junta os trechos do Whisper (local ou do servidor). Sem fala de verdade ele inventa texto (muitas vezes
+    repetindo as dicas): descarta trechos incertos."""
+    texto = " ".join(s.text.strip() for s in seg if s.no_speech_prob < 0.6 and s.avg_logprob > -1.0
+                     and s.compression_ratio < 2.2).strip()
+    return "" if alucinacao(texto) else texto
 
 
 def alucinacao(texto):
@@ -212,6 +231,7 @@ class Boca:
         self.eleven_voz = cfg.get("voz_elevenlabs")
         self.eleven_chave = chave.read_text(encoding="utf-8").strip() if chave.exists() and self.eleven_voz else None
         self.eleven_ate, self.eleven_ajustes = 0.0, None
+        self.servidor = Servidor(cfg)
         if not self.voz_online:
             self._carregar_kokoro()
         self.textos, self.audios = queue.Queue(), queue.Queue()
@@ -287,6 +307,11 @@ class Boca:
         audio, taxa = self._carregar_kokoro().create(texto, voice="pm_alex", speed=self.velocidade, lang="pt-br")
         return (np.clip(audio, -1, 1) * 32767).astype(np.int16), taxa
 
+    def _por_servidor(self, texto):
+        corpo, cab = self.servidor.pedir("/falar", json.dumps({"texto": texto}).encode(),
+                                         {"Content-Type": "application/json"}, tempo=20)
+        return np.frombuffer(corpo, np.int16).copy(), int(cab["X-Taxa"])
+
     def _por_edge(self, texto):
         import asyncio, edge_tts, miniaudio
         taxa = f"{round((self.velocidade - 1) * 100):+d}%"
@@ -356,9 +381,14 @@ class Boca:
         return self._gerar(_para_fala(texto), threading.Event())
 
     def _gerar(self, texto, cancelar, anterior=None, ids=None):
-        """ElevenLabs -> voz da Microsoft (Híbrido) -> Kokoro offline, o primeiro que funcionar."""
+        """Voz clonada do servidor -> ElevenLabs -> voz da Microsoft (Híbrido) -> Kokoro offline, o primeiro que funcionar."""
         import urllib.error
         audio = None
+        if not cancelar.is_set() and self.servidor.disponivel("voz"):
+            try:
+                audio = self._por_servidor(texto)
+            except Exception as e:  # 503: o servidor está sem a voz clonada (sem referência): não insiste por 10 min
+                self.servidor.falhou("voz", e, 600 if getattr(e, "code", 0) == 503 else 60)
         if audio is None and not cancelar.is_set() and self.eleven_chave and time.time() > self.eleven_ate:
             for tentativa in (1, 2):
                 try:

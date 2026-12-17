@@ -3,6 +3,7 @@ import re, threading
 from datetime import datetime, timedelta
 from ollama import Client
 from ferramentas import ESQUEMAS
+from remoto import Servidor
 
 SEMANA = ["segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado", "domingo"]
 
@@ -16,8 +17,17 @@ def limpar(t):
 class Cerebro:
     def __init__(self, cfg, ferramentas, cliente=None):
         self.cfg, self.fer = cfg, ferramentas
-        self.cli = cliente or Client(host="http://127.0.0.1:11434")
+        self.servidor, self.fixo = Servidor(cfg), cliente is not None
+        self.cli = cliente or self._cliente()
         self.historico, self.trava = [], threading.Lock()
+
+    def _cliente(self):
+        """O Ollama do servidor, se ele responder; senão o do notebook (escolhido de novo a cada aquecer)."""
+        s = self.servidor.saude() if self.servidor.ligado() else None
+        if s and s["ia"]:
+            print("   IA local no servidor.")
+            return Client(host=self.servidor.url, headers={"X-Chave": self.servidor.chave})
+        return Client(host="http://127.0.0.1:11434")
 
     def _sistema(self):
         # Este texto precisa ficar IGUAL entre pedidos: assim o Ollama reaproveita o que já leu (cache)
@@ -57,6 +67,8 @@ class Cerebro:
 
     def aquecer(self):
         # carrega o modelo E já deixa as instruções + ferramentas lidas no cache do Ollama
+        if not self.fixo:
+            self.cli = self._cliente()
         self.cli.chat(model=self.cfg["modelo_ia"], tools=ESQUEMAS, think=False, keep_alive=-1,
                       messages=[{"role": "system", "content": self._sistema()},
                                 {"role": "user", "content": self._com_hora("oi")}],

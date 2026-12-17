@@ -1,0 +1,7 @@
+# Só para o servidor (Linux com placa NVIDIA): pip install -r requirements-servidor.txt
+numpy
+faster-whisper
+faster-qwen3-tts
+# bibliotecas da NVIDIA que o Whisper (ctranslate2) procura na placa
+nvidia-cublas-cu12
+nvidia-cudnn-cu12==9.*

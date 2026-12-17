@@ -3,6 +3,7 @@ chave_*.txt
 config.json
 contatos.json
 memoria.json
+voz_referencia.*
 lembretes.json*
 ultimo_bom_dia.txt
 benchmark.json
