@@ -73,7 +73,7 @@ void main() {
     constructor(canvas, op = {}) {
       this.cv = canvas;
       this.lugar = op.lugar || (() => ({ x: innerWidth / 2, y: innerHeight / 2, r: Math.min(innerWidth, innerHeight) * .3 }));
-      this.fundo = rgb(op.fundo || "#02050a");
+      this.fundo = rgb(op.fundo || "#06080c");
       this._red = op.reduzido ?? matchMedia("(prefers-reduced-motion: reduce)").matches;
       this._pausa = false; this._nome = "repouso"; this._volta = null;
       this.alvo = { ...ESTADOS.repouso }; this.cur = { ...ESTADOS.repouso, cores: ESTADOS.repouso.cores.map(rgb) };

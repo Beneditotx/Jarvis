@@ -6,9 +6,9 @@
   /* Visual da interface nova: esfera de partículas no núcleo, vidro escuro e gradiente azul-ciano-verde.
      A janela é recortada pelo Python: círculo do núcleo (r 74, ou 163 com a roda) + retângulo do painel. */
   :root { --ciano:#22d3ee; --claro:#bdf3ff; --ambar:#ffd76a; --vermelho:#ff5a4a; --cinza:#5d7385; --azul:#3d8bff; --verde:#3cf7a8;
-          --tx2:#8ea6b8; --linha:rgba(120,190,255,.16); --cor:var(--azul); --giro:1.6s; --pulso:1.2s; --amp:1.1; }
+          --tx2:#9aa7b2; --linha:rgba(255,255,255,.09); --cor:var(--azul); --giro:1.6s; --pulso:1.2s; --amp:1.1; }
   * { box-sizing:border-box; margin:0; padding:0; }
-  html, body { background:#03070d; overflow:hidden; user-select:none; cursor:default; }
+  html, body { background:#06080c; overflow:hidden; user-select:none; cursor:default; }
   body { font-family:"Bahnschrift","Segoe UI",sans-serif; color:#e8f4ff; width:640px; height:340px; position:relative; }
 
   /* ---------- núcleo + roda (esquerda, centro em 170,170) ---------- */
@@ -79,7 +79,7 @@
   #prog { position:absolute; left:128px; width:84px; top:212px; opacity:0; transition:opacity .3s; pointer-events:none; }
   body.convertendo #prog { opacity:1; }
   body.convertendo #aviso { -webkit-line-clamp:1; }
-  #prog .trilho { height:3px; border-radius:2px; background:rgba(120,190,255,.12); overflow:hidden; position:relative; }
+  #prog .trilho { height:3px; border-radius:2px; background:rgba(255,255,255,.12); overflow:hidden; position:relative; }
   #prog .enche { position:absolute; left:0; top:0; bottom:0; width:0; border-radius:2px;
                  background:linear-gradient(90deg, var(--azul), var(--ciano), var(--verde)); box-shadow:0 0 6px var(--ciano);
                  transition:width .4s cubic-bezier(.2,.8,.2,1); }
@@ -92,11 +92,11 @@
   /* ---------- painel (direita) ---------- */
   .painel { opacity:0; transform:translateX(-24px); pointer-events:none; transition:opacity .35s, transform .35s;
             position:absolute; left:330px; top:22px; width:304px; height:296px; border-radius:18px; overflow:hidden;
-            background:radial-gradient(ellipse 80% 60% at 100% 0%, rgba(61,139,255,.13), transparent 60%),
-                       radial-gradient(ellipse 70% 50% at 0% 100%, rgba(60,247,168,.06), transparent 60%), #060d16;
+            background:radial-gradient(ellipse 80% 60% at 100% 0%, rgba(255,255,255,.05), transparent 60%),
+                       linear-gradient(180deg, rgba(255,255,255,.03), transparent 35%), #0a0c10;
             border:1px solid var(--linha); }
   body.monitor .painel { opacity:1; transform:none; pointer-events:auto; }
-  .painel::before { content:""; position:absolute; left:0; right:0; top:0; height:2px; pointer-events:none; opacity:.8;
+  .painel::before { content:""; position:absolute; left:0; right:0; top:0; height:2px; pointer-events:none; opacity:.35;
                     background:linear-gradient(90deg, var(--azul), var(--ciano), var(--verde), var(--ambar)); }
   /* cantoneiras da moldura */
   .canto { display:none; }
@@ -114,7 +114,7 @@
   .sublinha { position:absolute; left:24px; top:95px; width:150px; height:1px;
               background:linear-gradient(90deg, var(--azul), var(--ciano), transparent); opacity:.8; }
   .selo { position:absolute; right:22px; top:38px; padding:6px 11px; border:1px solid var(--linha); border-radius:20px;
-          background:rgba(120,190,255,.05); font-size:9px; letter-spacing:2.5px; color:var(--cor);
+          background:rgba(255,255,255,.05); font-size:9px; letter-spacing:2.5px; color:var(--cor);
           display:flex; align-items:center; gap:6px; transition:color .5s; }
   .ia { position:absolute; right:22px; top:66px; width:120px; text-align:right; font-size:7.5px; letter-spacing:1px;
         color:var(--cinza); line-height:1.35; }
@@ -161,19 +161,19 @@
   <svg id="roda" viewBox="0 0 340 340">
     <defs>
       <radialGradient id="g-fundo" cx="170" cy="170" r="158" gradientUnits="userSpaceOnUse">
-        <stop offset=".5" stop-color="#08111c"/><stop offset=".93" stop-color="#03070d"/><stop offset="1" stop-color="#0a1626"/></radialGradient>
+        <stop offset=".5" stop-color="#0e1014"/><stop offset=".93" stop-color="#06080c"/><stop offset="1" stop-color="#15181d"/></radialGradient>
       <linearGradient id="g-grad" x1="0" y1="0" x2="1" y2="1">
         <stop offset="0" stop-color="#3d8bff"/><stop offset=".5" stop-color="#22d3ee"/><stop offset="1" stop-color="#3cf7a8"/></linearGradient>
       <linearGradient id="g-borda" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0" stop-color="#3d8bff" stop-opacity=".55"/><stop offset=".5" stop-color="#22d3ee" stop-opacity=".18"/>
-        <stop offset="1" stop-color="#3cf7a8" stop-opacity=".35"/></linearGradient>
+        <stop offset="0" stop-color="#ffffff" stop-opacity=".16"/><stop offset=".5" stop-color="#ffffff" stop-opacity=".05"/>
+        <stop offset="1" stop-color="#ffffff" stop-opacity=".10"/></linearGradient>
       <radialGradient id="g-realce" cx="170" cy="170" r="152" gradientUnits="userSpaceOnUse">
         <stop offset=".55" stop-color="#3d8bff" stop-opacity=".04"/><stop offset="1" stop-color="#22d3ee" stop-opacity=".24"/></radialGradient>
       <radialGradient id="g-realce-borda" cx="170" cy="170" r="152" gradientUnits="userSpaceOnUse">
         <stop offset=".55" stop-color="#3d8bff" stop-opacity=".1"/><stop offset="1" stop-color="#3cf7a8" stop-opacity=".7"/></radialGradient>
     </defs>
     <circle cx="170" cy="170" r="158" fill="url(#g-fundo)" stroke="url(#g-borda)" stroke-width="1"/>
-    <circle cx="170" cy="170" r="81" fill="none" stroke="#78beff" stroke-opacity=".14" stroke-width=".75"/>
+    <circle cx="170" cy="170" r="81" fill="none" stroke="#ffffff" stroke-opacity=".07" stroke-width=".75"/>
     <g class="gira-roda"><circle cx="170" cy="170" r="158" fill="none" stroke="url(#g-grad)" stroke-width="1.4" stroke-linecap="round"
                                  pathLength="100" stroke-dasharray="6 94" opacity=".55"/></g>
     <g id="divisores"></g>
@@ -227,7 +227,7 @@ const ESTADOS = {  // texto, cor, s por volta, ritmo do pulso, tamanho do pulso,
   iniciando:["INICIALIZANDO",COR.azul,1.6,1.2,1.08,"pensando"] };
 // esfera de partículas do núcleo (a mesma da interface nova, com menos partículas)
 const esfera = window.Esfera ? new Esfera(document.getElementById("esfera"),
-  { lugar: () => ({ x: 72, y: 58, r: 33 }), fundo: "#03070d", particulas: 3500 }) : null;
+  { lugar: () => ({ x: 72, y: 58, r: 33 }), fundo: "#06080c", particulas: 3500 }) : null;
 
 // ---------- roda de comandos: anel entre os raios 84 e 150 ----------
 const CMDS = [  // id, rótulo, ícone (Segoe MDL2 Assets)

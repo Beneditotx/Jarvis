@@ -166,6 +166,7 @@ def modo_voz():
     vig.gpu = lambda: fer.sensores.gpu()  # uso da placa de vídeo: segura o modo jogo enquanto o PC está carregado
     if hud:
         fer.hud_obj, fer._sensores = hud, hud.sens
+        hud.fer, hud.cer = fer, cer  # a Ilha mostra a confirmação pendente e limpa a conversa
         hud.lembretes = lem  # a janela de lembretes do Holodesk
 
     def marcar(e):
@@ -176,8 +177,8 @@ def modo_voz():
     barge = Interrupcao()  # percebe o usuário falando por cima do Jarvis
     if hud:
         hud.boca = boca  # a apresentação acompanha a frase que está tocando e cala a voz se for fechada
-        if hasattr(hud, "falas"):
-            boca.ao_falar = hud.falas.append  # a interface nova mostra a resposta em texto
+        if hasattr(hud, "ao_falar"):
+            boca.ao_falar = hud.ao_falar  # a interface nova e a Ilha mostram a resposta em texto
     bot = None
     try:  # falar com o Jarvis pelo celular (só liga se existir chave_telegram.txt)
         from telegram_bot import BotTelegram
@@ -242,6 +243,8 @@ def modo_voz():
                 if not primeira:  # mostra na janela quanto a resposta demorou a começar
                     primeira.append(f)
                     print(f"   (primeira frase em {time.time() - t1:.1f} s)")
+                    if hud:
+                        hud.latencia = time.time() - t1
                 boca.falar(f, cancelar)
             cer.responder(t, cancelar, falar)
         except Exception as e:

@@ -13,6 +13,7 @@ markitdown[docx,pptx,xlsx,xls,outlook]==0.1.10
 python-docx==1.2.0  # criar .docx do zero (python-pptx e openpyxl já vêm com o markitdown)
 winrt-runtime==4.2.1
 winrt-Windows.Media.Ocr==4!10.0.28000.2957
+winrt-Windows.Media.Control==4!10.0.28000.2957
 winrt-Windows.Graphics.Imaging==4!10.0.28000.2957
 winrt-Windows.Storage==4!10.0.28000.2957
 winrt-Windows.Storage.Streams==4!10.0.28000.2957

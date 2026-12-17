@@ -58,7 +58,7 @@ FRASES = {  # botões da roda que viram um pedido para a IA, como se fossem fala
     "diagnostico": "Como está o meu PC agora?", "clima": "Como está o clima hoje?",
     "noticias": "Quais são as principais notícias de hoje?", "lembretes": "Quais são os meus lembretes?",
     "jogo": "Ative o modo jogo."}
-FUNDO = "#03070d"
+FUNDO = "#06080c"  # preto vidro (roda, pílula e dock)
 OVERLAY_W, OVERLAY_H = 256, 156  # hud_overlay.html (overlay do jogo)
 u32, gdi = ctypes.windll.user32, ctypes.windll.gdi32
 u32.MonitorFromWindow.restype = u32.MonitorFromPoint.restype = ctypes.c_void_p  # HMONITOR (64 bits)
@@ -70,6 +70,7 @@ u32.SetWindowPos.argtypes = [wt.HWND, wt.HWND, ctypes.c_int, ctypes.c_int, ctype
 ICONE = PASTA / "jarvis.ico"
 ATIVOS = {"ouvindo", "pensando", "falando", "carregando", "iniciando"}  # estados que trazem o HUD à frente
 TITULO_NOTCH, TITULO_AJ = "Jarvis Notch", "Ajustes do Jarvis"
+TITULO_LAUNCH, TITULO_DOCK = "Apps do Jarvis", "Dock do Jarvis"
 TITULOS_HW = {"sensores": "Sensores do Jarvis", "bench": "Benchmark do Jarvis"}
 TITULO_WA = "WhatsApp do Jarvis"
 # o que a página do WhatsApp Web mostra agora; os seletores seguem os ícones dela (mudam às vezes: vale rever se falhar)
@@ -136,6 +137,12 @@ def _sem_mica(hwnd):
         ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, 38, ctypes.byref(ctypes.c_int(1)), 4)  # 1 = nenhum
 NOTCH_W, NOTCH_H = 920, 40                  # janela da pílula (pixels do desenho); o recorte mostra só a pílula
 PILULA = {False: (150, 30), True: (372, 38), "wa": (900, 38)}  # "wa": esticada, com o WhatsApp embaixo
+PILULA["ilha"] = (780, 450)  # Ilha do Jarvis aberta (abas)
+ILHA_JANELA_H = 484  # no modo Ilha a janela da pílula já nasce alta: o recorte mostra só o estado atual
+MARGEM_ILHA, RAIO_ILHA = 12, 24  # a Ilha aberta flutua 12 px abaixo do topo, com os 4 cantos redondos (sobra embaixo: sombra)
+COR_PILULA = (6, 8, 12)  # preto vidro da pílula (o mesmo #06080c da página): o anel suave da borda usa esta cor
+BORDA_VIDRO = (255, 255, 255, 0.08)  # a linha fina e clara da borda (pílula, dock e Ilha no tema escuro)
+DOCK_W, DOCK_RAIO, COR_DOCK = {False: 76, True: 196}, 18, COR_PILULA  # dock: só ícones / com os nomes; o mesmo preto vidro
 WA_H = 720  # altura do WhatsApp embaixo da pílula (pixels do desenho)
 # logado, o WhatsApp Web põe lista e conversa lado a lado e precisa de ~880 px: com menos, o chat saía cortado.
 # Onde a janela for mais estreita (tela pequena), diminui o zoom da página até caber
@@ -274,6 +281,258 @@ class _Api:  # o que o HTML pode chamar: window.pywebview.api.<método>
             return {"ok": True, "msg": f"Pronto: {conversor.converter(caminho, formato, progresso).name}"}
         except Exception as e:  # ValueError explica o motivo; o resto é falha inesperada
             return {"ok": False, "msg": f"Não deu: {e}"}
+
+
+def _contagem(agendada):
+    """("desligar", instante) -> ["desligar", segundos que faltam] enquanto não chegou a hora."""
+    if agendada and agendada[1] > time.time():
+        return [agendada[0], round(agendada[1] - time.time())]
+    return None
+
+
+ENERGIA_ILHA = {"suspender", "bloquear", "reiniciar", "sair", "desligar"}
+
+
+class _ApiIlha(_Api):
+    """Ilha, Launchpad e Dock. Além do comando() de sempre (que só aceita os nomes conhecidos de _comando), só isto."""
+    def _janela(self):  # o diálogo de arquivos do conversor nasce da Ilha (a janela do HUD pode estar escondida)
+        return self._hud.notch
+
+    def expandir(self, sim):
+        self._hud.ilha_expandir(sim is True)
+
+    def launchpad(self, abrir):
+        threading.Thread(target=self._hud.abrir_launchpad, args=(abrir is True,), daemon=True).start()
+
+    def dock(self):
+        threading.Thread(target=self._hud.alternar_dock, daemon=True).start()
+
+    def dock_rotulos(self, sim):
+        self._hud.dock_rotulos(sim is True)
+
+    def metricas(self):
+        """Só leitura. Valores que o PC não dá ficam None (a página mostra "indisponível")."""
+        import psutil
+        l = self._hud.sens.leitura()
+        g = l.get("gpu") or {}
+        try:
+            d = psutil.disk_usage(os.environ.get("SystemDrive", "C:") + "\\")
+            disco = (d.used / 2 ** 30, d.total / 2 ** 30)
+        except OSError:
+            disco = (None, None)
+        return {"cpu": l["cpu"], "cpu_temp": l["cpu_temp"], "ram": l["ram"], "ram_total": l["ram_total"],
+                "gpu": g.get("uso"), "vram": g.get("vram"), "vram_total": g.get("vram_total"), "gpu_temp": g.get("temp"),
+                "disco": disco[0], "disco_total": disco[1], "bateria": l["bateria"],
+                "rede_d": l["rede_d"], "rede_u": l["rede_u"]}
+
+    def enviar(self, texto):  # campo de texto: entra como o chat da interface nova (fila do jarvis.py)
+        texto = str(texto).strip()[:4000]
+        if texto:
+            self._hud.comandos.put(texto)
+
+    def responder_confirmacao(self, sim):
+        """Sim/Não da confirmação: vira a mesma resposta que seria falada, e o resolver_pendente decide.
+        Sem confirmação pendente não faz nada (um clique atrasado não vira um "sim" solto para a IA)."""
+        fer = getattr(self._hud, "fer", None)
+        if fer and fer.pendente and time.time() < fer.pendente[2]:
+            self._hud.comandos.put("sim" if sim is True else "não")
+
+    def ouvir(self):
+        self._hud.pedido_ouvir = True
+
+    def parar(self):  # para de ouvir e de falar (o mesmo Esc da interface nova)
+        self._hud.pedido_parar = True
+
+    def nova_conversa(self):
+        cer = getattr(self._hud, "cer", None)
+        for campo in ("hist", "historico"):
+            if isinstance(getattr(cer, campo, None), list):
+                setattr(cer, campo, [])
+        self._hud.ultima_fala = self._hud.voce = None
+
+    def ditado(self, ligar):
+        fer = getattr(self._hud, "fer", None)
+        if fer:
+            fer.ditando = ligar is True
+            if fer.ditando:
+                self._hud.pedido_ouvir = True
+
+    # ---------- Central e Mídia (Fase C) ----------
+    def midia(self):
+        import central
+        return central.midia()
+
+    def midia_comando(self, acao):
+        import central
+        central.midia_comando(str(acao))  # só anterior, tocar_pausar e próxima (lista em central.TECLAS)
+
+    def central(self):
+        import central
+        return {"volume": central.volume(), "rede": central.rede()}
+
+    def volume(self, nivel=None, mudo=None):
+        import central
+        return central.volume(nivel=float(nivel) if isinstance(nivel, (int, float)) else None,
+                              mudo=mudo if isinstance(mudo, bool) else None)
+
+    def energia(self, acao):
+        """Só cria a pergunta: quem executa é o "sim" pelo resolver_pendente, como na voz. Nunca executa direto."""
+        fer = getattr(self._hud, "fer", None)
+        if acao not in ENERGIA_ILHA or not fer:
+            return "Indisponível."
+        if acao == "bloquear":  # bloquear_tela não costuma pedir confirmação; pela Ilha pede, como o resto da energia
+            fer.pendente, fer.pergunta = ("bloquear_tela", {}, time.time() + 40), "Confirma que devo bloquear a tela?"
+            return ""
+        r = fer.executar("energia", {"acao": acao})
+        return "" if r.startswith("CONFIRMAR") else r
+
+    def tinta(self, cor, alfa):
+        """Tema ou opacidade nova: o anel da borda usa a mesma tinta do vidro ("#rrggbb" e 0-1, conferidos)."""
+        import re
+        if isinstance(cor, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", cor) and isinstance(alfa, (int, float)):
+            self._hud.tinta_ilha = (tuple(int(cor[i:i + 2], 16) for i in (1, 3, 5)), max(0.0, min(1.0, float(alfa))))
+
+    def cancelar_energia(self):
+        fer = getattr(self._hud, "fer", None)
+        return fer.cancelar_desligamento() if fer else ""
+
+    @staticmethod
+    def _gravar_config(chave, valor):
+        arq = PASTA / "config.json"
+        cfg = json.loads(arq.read_text(encoding="utf-8"))
+        cfg[chave] = valor
+        tmp = arq.with_suffix(".tmp")
+        tmp.write_text(json.dumps(cfg, indent=2, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, arq)  # troca de uma vez: nunca fica um config.json pela metade
+
+    # ---------- Aparência (Fase E): salva no config.json, valores conferidos aqui ----------
+    TEMAS = {"meia-noite", "aurora", "esmeralda", "claro", "ambar", "oceano"}
+
+    def aparencia_salva(self):
+        h = self._hud
+        return {**h.cfg_vivo.get("ilha_aparencia", {}), "dock": h.cfg_vivo.get("ilha_dock_lado", "direita")}
+
+    def aparencia(self, ap):
+        if not isinstance(ap, dict):
+            return False
+        h, velho = self._hud, self._hud.cfg_vivo.get("ilha_dock_lado", "direita")
+        opac = ap.get("opacidade")
+        novo = {"tema": ap.get("tema") if ap.get("tema") in self.TEMAS else "meia-noite",
+                "opacidade": int(opac) if isinstance(opac, (int, float)) and 40 <= opac <= 100 else 68,
+                "movimento": ap.get("movimento") is not False, "vidro": ap.get("vidro") is not False,
+                "dev": ap.get("dev") is True}
+        dock = "esquerda" if ap.get("dock") == "esquerda" else "direita"
+        h.cfg_vivo["ilha_aparencia"], h.cfg_vivo["ilha_dock_lado"] = novo, dock
+        self._gravar_config("ilha_aparencia", novo)
+        self._gravar_config("ilha_dock_lado", dock)
+        if novo["vidro"] and h._ilha_aberta and not getattr(h, "_vidro_vivo", False):
+            h.ilha_expandir(True)  # religa a foto do fundo
+        if dock != velho and h.dock:
+            def trocar_lado():
+                h.alternar_dock()
+                h.alternar_dock()
+            threading.Thread(target=trocar_lado, daemon=True).start()
+        return True
+
+    def voltar_para_esfera(self):
+        """Volta atrás: interface_modo = "esfera" no config; vale ao reiniciar."""
+        self._gravar_config("interface_modo", "esfera")
+        return "Pronto: reinicie o Jarvis para voltar à pílula de antes."
+
+    # ---------- Launchpad (Fase D): a página só conhece números; o AppID fica aqui ----------
+    JARVIS_APPS = {"j:ajustes": ("Ajustes do Jarvis", "ajustes"), "j:sensores": ("Hardware", "sensores"),
+                   "j:holodesk": ("Holodesk", "holodesk"), "j:esfera": ("Esfera", "abrir"), "j:notas": ("Notas do Jarvis", None)}
+
+    def apps(self):
+        import apps
+        fer, h = getattr(self._hud, "fer", None), self._hud
+        if not fer:
+            return []
+        h.apps_lista = apps.listar(fer._lista_apps())
+        fixos = set(h.cfg_vivo.get("launchpad_apps_fixados", []))
+        lista = [{"id": i, "nome": n, "cat": apps.categoria(n), "fixo": n in fixos} for i, (n, _) in enumerate(h.apps_lista)]
+        return lista + [{"id": k, "nome": n, "cat": "Projeto", "fixo": False} for k, (n, _) in self.JARVIS_APPS.items()]
+
+    def _app(self, i):
+        lista = getattr(self._hud, "apps_lista", [])
+        return lista[i] if isinstance(i, int) and not isinstance(i, bool) and 0 <= i < len(lista) else None
+
+    def icones(self, ids):
+        import apps
+        r = {}
+        for i in list(ids)[:24]:
+            app = self._app(i)
+            if app:
+                try:
+                    r[i] = apps.icone_cache(app[1])
+                except Exception:
+                    r[i] = None
+        return r
+
+    def abrir_app(self, i):
+        import apps
+        if i in self.JARVIS_APPS:
+            cmd = self.JARVIS_APPS[i][1]
+            if cmd:
+                self._hud._comando(cmd)
+            else:
+                pasta = getattr(getattr(self._hud, "fer", None), "notas", None)
+                if pasta:
+                    pasta.mkdir(parents=True, exist_ok=True)
+                    os.startfile(pasta)
+        elif self._app(i):
+            apps.abrir(self._app(i)[1])
+        else:
+            return False
+        threading.Thread(target=self._hud.abrir_launchpad, args=(False,), daemon=True).start()
+        return True
+
+    # ---------- Ferramentas rápidas (Fase D) ----------
+    def ferramenta(self, nome):
+        """Lista fechada. O texto do OCR e a área de transferência são dados: só aparecem ou vão para a IA como
+        pedido de leitura (area_transferencia marca "leu de fora", e ações sensíveis passam a pedir confirmação)."""
+        import tela
+        if nome in ("ocr", "captura"):
+            img = tela.recorte()
+            if img is None:
+                return {"erro": "Recorte cancelado."}
+            if nome == "captura":
+                return {"ok": "Recorte copiado: é só colar (Ctrl+V) onde quiser."}
+            texto = tela.ocr_imagem(img)
+            if not texto:
+                return {"erro": "Não achei texto no recorte."}
+            tela.copiar_clipboard(texto)
+            return {"texto": texto[:4000]}
+        if nome == "cor":
+            cor = tela.cor_no_cursor()
+            if not cor:
+                return {"erro": "Não peguei a cor (aperte Ctrl com o mouse em cima dela)."}
+            tela.copiar_clipboard(cor)
+            return {"cor": cor}
+        fer = getattr(self._hud, "fer", None)
+        if nome == "pomodoro" and fer:
+            return {"ok": fer._rodar("criar_lembrete", {"texto": "Pomodoro: hora de uma pausa", "em_minutos": 25})}
+        if nome == "texto_copiado":
+            self._hud.comandos.put("Leia a área de transferência e me diga em poucas frases do que se trata.")
+            return {"ok": "Pedi ao Jarvis para ler o texto copiado."}
+        return {"erro": "Indisponível."}
+
+    def nota(self, texto):
+        texto, fer = str(texto).strip()[:4000], getattr(self._hud, "fer", None)
+        if not texto or not fer:
+            return "Nada para salvar."
+        return fer._rodar("escrever_nota", {"titulo": "Notas rápidas", "texto": time.strftime("[%d/%m %H:%M] ") + texto,
+                                             "modo": "adicionar"})
+
+    def fixar(self, i):
+        app = self._app(i)
+        if not app:
+            return None
+        fixos = list(self._hud.cfg_vivo.get("launchpad_apps_fixados", []))
+        fixos.remove(app[0]) if app[0] in fixos else fixos.append(app[0])
+        self._hud.cfg_vivo["launchpad_apps_fixados"] = fixos
+        self._gravar_config("launchpad_apps_fixados", fixos)
+        return app[0] in fixos
 
 
 class _ApiAjustes(_Api):  # janela de ajustes
@@ -426,7 +685,7 @@ class _Halo:
     não faz janela transparente de verdade no Windows. Esta janela fica por cima do HUD (é "dona" dele), não recebe
     cliques e desenha, com transparência por pixel (UpdateLayeredWindow), um anel fino da cor do fundo na borda do
     recorte: opaco sobre os degraus e sumindo 1 px para fora, o que vira uma borda lisa."""
-    COR = (3, 7, 13)  # FUNDO #03070d
+    COR = (6, 8, 12)  # FUNDO #06080c
     FORA = 1.0        # px de tela que o anel passa da borda do recorte (mais a suavização)
     # quanto o anel entra no HUD, em px do desenho: opaco e da cor do fundo, não aparece, e cobre a junção mesmo com
     # 1-2 px de diferença entre as duas janelas (com 0,5 sobrava uma fresta clara). Roda: o enfeite vai até r 158,7
@@ -545,6 +804,67 @@ class _Halo:
             self.forma, self._pos = chave, (r.left, r.top, r.right, r.bottom)
 
 
+class _HaloIlha(_Halo):
+    """O mesmo anel suave do _Halo, na borda de uma janela recortada (pílula, Ilha aberta ou dock).
+    cor = (rgb, diâmetro do canto, caixa (x0, y0, x1, y1) da forma na janela, borda (r, g, b, alfa) ou None, t).
+    Com t (Ilha aberta), a cor de cada pixel vem de `fonte`: a foto desfocada com a tinta, igual ao vidro da página,
+    então o anel não aparece como contorno. Forma flutuante (y0 >= 0) ganha uma sombra suave embaixo."""
+    FORA, DENTRO = 1.5, 2.0  # px de tela: passa 1,5 da borda (suavizado) e entra 2 (cobre os degraus do recorte)
+
+    def __init__(self, dono):
+        super().__init__(dono)
+        self._cache["_"] = None  # cache não vazio: pula o aquecimento do _Halo, que é das formas da roda
+        self.fonte, self._sombras = None, {}
+
+    def desenhar_vidro(self, diam, caixa, borda, fonte):
+        for k in [k for k in list(self._cache) if k != "_" and k[4][4]]:  # uma imagem por segundo: só a atual fica
+            self._cache.pop(k, None)
+        self.fonte = fonte
+        self.desenhar(0, 0, ((0, 0, 0), diam, caixa, borda, time.time()))
+
+    def _imagem(self, w, h, _larg, _alt, cor):
+        from PIL import Image, ImageChops, ImageDraw, ImageFilter
+        import numpy as np
+        rgb, diam, (x0, y0, x1, y1), borda, vidro = cor
+        q, raio = 4, diam / 2
+
+        def mascara(d):  # a forma do recorte, d px para fora (d < 0: para dentro)
+            m = Image.new("L", (w * q, h * q), 0)
+            ImageDraw.Draw(m).rounded_rectangle([(x0 - d) * q, (y0 - d) * q, (x1 + d) * q, (y1 + d) * q],
+                                                radius=max(1, (raio + d) * q), fill=255)
+            return m.reduce(q)
+        dentro = mascara(-self.DENTRO).point(lambda v: 255 if v == 255 else 0)
+        a = np.asarray(ImageChops.subtract(mascara(self.FORA), dentro), np.float32) / 255
+        base = np.empty((h, w, 3), np.float32)
+        base[:] = rgb
+        if vidro and self.fonte is not None:  # o vidro, com as beiradas estendidas 4 px para fora da forma
+            f = np.pad(self.fonte, ((4, 4), (4, 4), (0, 0)), mode="edge").astype(np.float32)
+            bx, by = round(x0) - 4, round(y0) - 4
+            fx, fy = max(0, -bx), max(0, -by)
+            bx, by = max(0, bx), max(0, by)
+            pedaco = f[fy:fy + h - by, fx:fx + w - bx]
+            base[by:by + pedaco.shape[0], bx:bx + pedaco.shape[1]] = pedaco
+        if borda:  # linha fina da borda (clara no escuro, escura no tema claro)
+            base = base * (1 - borda[3]) + np.array(borda[:3], np.float32) * borda[3]
+        alfa = a
+        if y0 >= 0:  # flutuante: sombra suave fora da forma (dentro, a própria janela cobre)
+            chave = (w, h, x0, y0, x1, y1, diam)
+            if chave not in self._sombras:
+                s = Image.new("L", (w, h), 0)
+                ImageDraw.Draw(s).rounded_rectangle([x0 + 4, y0 + 6, x1 - 4, y1 + 4], radius=raio, fill=255)
+                s = np.asarray(s.filter(ImageFilter.GaussianBlur(7)), np.float32) / 255 * 0.32
+                self._sombras = {chave: s * (1 - np.asarray(mascara(0), np.float32) / 255)}
+            alfa = a + self._sombras[chave] * (1 - a)
+        bgra = np.empty((h, w, 4), np.uint8)
+        for i in range(3):
+            bgra[..., 2 - i] = np.clip(base[..., i] * a, 0, 255).astype(np.uint8)  # pré-multiplicado (a sombra é preta)
+        bgra[..., 3] = np.clip(alfa * 255, 0, 255).astype(np.uint8)
+        return bgra.tobytes()
+
+    def esconder(self):
+        self.forma, self._pedido = None, None
+
+
 class HUD(hud.HUD):
     def __init__(self, cfg, sensores):
         self.cfg_overlay = cfg.get("overlay_fps", True)
@@ -558,6 +878,12 @@ class HUD(hud.HUD):
         self._ativo_ate = 0.0          # até quando fica à mostra depois de falar (só sem a pílula)
         self.usar_notch = cfg.get("hud_notch", True)
         self.hwnd_notch, self._mouse_notch, self._pilula, self.ajustes = None, False, None, None
+        # Ilha do Jarvis: "esfera" = pílula de sempre (voltar atrás); "ilha"/"hibrido" = ilha.html na mesma janela
+        self.ilha = cfg.get("interface_modo", "esfera") in ("ilha", "hibrido")
+        self.pagina_notch = "ilha.html" if self.ilha else "hud_notch.html"
+        self.notch_h = ILHA_JANELA_H if self.ilha else NOTCH_H
+        self._ilha_aberta, self.launchpad, self.dock, self.ultima_fala = False, None, None, None
+        self.tinta_ilha = ((10, 18, 30), 0.58)  # cor e opacidade da tinta do vidro (a página avisa quando muda)
         self.hardware, self.bench = {}, {"rodando": False}  # janelas hardware.html por aba e o benchmark em andamento
         self.whatsapp, self._wa_trava, self._wa_visivel, self._wa_mouse = None, threading.Lock(), False, 0.0  # WhatsApp Web na pílula
         self._no_jogo, self._pid_jogo = False, None
@@ -635,7 +961,7 @@ class HUD(hud.HUD):
         w, h = round(760 * k), round(560 * k)
         x, y = _posicao(TITULO_AJ, w, h)
         self.ajustes = webview.create_window(TITULO_AJ, url=(PASTA / "hud_ajustes.html").as_uri(), width=w, height=h, x=x, y=y,
-                                             background_color="#03070d", js_api=_ApiAjustes(self), frameless=True, easy_drag=False,
+                                             background_color=FUNDO, js_api=_ApiAjustes(self), frameless=True, easy_drag=False,
                                              min_size=(round(600 * k), round(420 * k)))
         self.ajustes.events.loaded += lambda: self.ajustes and self.ajustes.evaluate_js(
             f"document.documentElement.style.zoom = {z:.3f}")  # texto renderizado maior (nítido), não esticado
@@ -658,13 +984,231 @@ class HUD(hud.HUD):
         w, h = round((980 if aba == "sensores" else 900) * k), round((680 if aba == "sensores" else 640) * k)
         x, y = _posicao(TITULOS_HW[aba], w, h, "esquerda" if aba == "sensores" else "direita")
         j = webview.create_window(TITULOS_HW[aba], url=(PASTA / "hardware.html").as_uri(), x=x, y=y,
-                                  width=w, height=h, background_color="#03070d",
+                                  width=w, height=h, background_color=FUNDO,
                                   js_api=_ApiHardware(self, aba), frameless=True, easy_drag=False,
                                   min_size=(round(700 * k), round(460 * k)))
         self.hardware[aba] = j
         j.events.loaded += lambda: j.evaluate_js(f"document.documentElement.style.zoom = {z:.3f}")
         j.events.closed += lambda: self.hardware.pop(aba, None)
         j.events.shown += lambda: _por_icone(TITULOS_HW[aba])
+
+    # ---------- Ilha do Jarvis (Fase A: protótipo visual) ----------
+    def ilha_expandir(self, sim):
+        """Abre as abas da Ilha. Só aberta por clique ela pode pegar o foco (campo de texto, Esc); recolhida volta a
+        não roubar o foco de jogo ou editor."""
+        sim = bool(sim) and self.ilha and not self._no_jogo
+        self._ilha_aberta = sim
+        if not self.hwnd_notch:
+            return
+        est = u32.GetWindowLongW(self.hwnd_notch, -20)
+        u32.SetWindowLongW(self.hwnd_notch, -20, est & ~0x08000000 if sim else est | 0x08000000)  # NOACTIVATE
+        self._notch("ilha" if sim else False)
+        if sim:
+            u32.SetForegroundWindow(self.hwnd_notch)
+            if not getattr(self, "_vidro_vivo", False) and self._vidro_ligado():
+                self._vidro_vivo = True
+                threading.Thread(target=self._vidro, daemon=True, name="vidro").start()
+
+    def _borda_ilha(self):  # a linha fina da borda: clara no tema escuro, escura no claro
+        return (20, 60, 100, 0.16) if sum(self.tinta_ilha[0]) > 450 else (255, 255, 255, 0.10)
+
+    def _vidro_ligado(self):
+        """Vidro fosco: desligado em Aparência ou na bateria fraca (a Ilha fica quase sólida, sem foto nem desfoque)."""
+        if not self.cfg_vivo.get("ilha_aparencia", {}).get("vidro", True):
+            return False
+        if time.time() - getattr(self, "_bateria_t", 0) > 30:
+            import psutil
+            b = psutil.sensors_battery()
+            self._bateria_fraca, self._bateria_t = bool(b and not b.power_plugged and b.percent < 25), time.time()
+        return not self._bateria_fraca
+
+    def _vidro(self):
+        """Vidro fosco da Ilha aberta: o desfoque do Windows (acrílico/Mica) pinta o retângulo todo e ignora o recorte,
+        então a Ilha fotografa o que está atrás dela, desfoca e usa de fundo (1 vez por segundo, só aberta).
+        A imagem fica só na memória. Durante a foto a janela sai da captura (WDA_EXCLUDEFROMCAPTURE) e volta logo."""
+        from PIL import Image, ImageGrab, ImageFilter, ImageEnhance
+        import base64, io
+        try:
+            while self._ilha_aberta and self.hwnd_notch and self._vidro_ligado():
+                k, (w, h) = self.kp, PILULA["ilha"]
+                r = wt.RECT()
+                u32.GetWindowRect(self.hwnd_notch, ctypes.byref(r))
+                cx, w, h, m = (r.left + r.right) // 2, round(w * k), round(h * k), MARGEM_ILHA * k
+                u32.SetWindowDisplayAffinity(self.hwnd_notch, 0x11)
+                try:
+                    img = ImageGrab.grab(bbox=(cx - w // 2, round(r.top + m), cx + w // 2, round(r.top + m) + h), all_screens=True)
+                finally:
+                    u32.SetWindowDisplayAffinity(self.hwnd_notch, 0)
+                img = img.resize((max(1, w // 6), max(1, h // 6))).filter(ImageFilter.GaussianBlur(5))  # ~30 px na tela
+                img = ImageEnhance.Color(img).enhance(1.4)
+                halo = getattr(self, "_halo_ilha", None)
+                if halo and self._pilula == PILULA["ilha"]:
+                    import numpy as np
+                    cor, alfa = self.tinta_ilha  # a mesma conta do CSS: tinta (alfa + 0,08 em cima, alfa embaixo) sobre a foto
+                    a = (alfa + 0.08 * (1 - np.linspace(0, 1, h)))[:, None, None]
+                    vidro = np.asarray(img.resize((w, h), Image.BILINEAR), np.float32) * (1 - a) + np.array(cor, np.float32) * a
+                    cj = NOTCH_W * k / 2
+                    halo.desenhar_vidro(round(min(h, 2 * RAIO_ILHA * k)), (cj - w / 2, m, cj + w / 2, m + h), self._borda_ilha(),
+                                        np.clip(vidro, 0, 255).astype(np.uint8))
+                buf = io.BytesIO()
+                img.save(buf, "JPEG", quality=80)
+                self.notch.evaluate_js(f"vidro('data:image/jpeg;base64,{base64.b64encode(buf.getvalue()).decode()}')")
+                time.sleep(1.0)
+        except Exception as e:
+            print("   HUD: vidro da Ilha:", e)
+        finally:
+            self._vidro_vivo = False
+            if self._ilha_aberta and not self._vidro_ligado():
+                try:
+                    self.notch.evaluate_js("semVidro(true)")  # sem foto velha parada atrás do texto
+                except Exception:
+                    pass
+
+    def _dados_ilha(self):
+        """O que a Ilha mostra além do estado. Tudo vira texto na página (textContent), nunca HTML."""
+        c, fer = self.cfg_vivo, getattr(self, "fer", None)
+        voz = ("ElevenLabs" if c.get("voz_elevenlabs") and c.get("modo") != "local" else
+               "Microsoft" if c.get("voz_online") else "Kokoro (offline)")
+        pend = getattr(fer, "pendente", None)
+        lat = getattr(self, "latencia", None)
+        return {"modo": "Local" if c.get("modo") == "local" else "Híbrido",
+                "cerebro": getattr(self, "cerebro", "").removeprefix("IA: "), "voz": voz,
+                "latencia": round(lat, 1) if lat else None,
+                "resposta": self.ultima_fala, "voce": self.voce[1] if self.voce else None,
+                "pergunta": getattr(fer, "pergunta", None) if pend and time.time() < pend[2] else None,
+                "ditando": bool(getattr(fer, "ditando", False)),
+                "energia": _contagem(getattr(fer, "energia_agendada", None))}
+
+    def ao_falar(self, frase):  # a voz chama a cada frase: interface nova (fila) e Ilha (última resposta)
+        self.falas.append(frase)
+        self.ultima_fala = frase
+
+    def _janela_extra(self, titulo, pagina, x, y, w, h, foco):
+        pronta = threading.Event()
+        j = webview.create_window(titulo, url=(PASTA / pagina).as_uri(), x=x, y=y, width=w, height=h, frameless=True,
+                                  on_top=True, easy_drag=False, focus=foco, shadow=False, background_color=FUNDO,
+                                  js_api=_ApiIlha(self), min_size=(40, 40))
+        j.events.loaded += pronta.set
+        pronta.wait(15)
+        j.evaluate_js(f"document.documentElement.style.zoom = {_fator_tela()[1]:.3f}")
+        hwnd = u32.FindWindowW(None, titulo)
+        if hwnd:
+            u32.SetWindowPos(hwnd, 0, x, y, w, h, 0x0004)  # o pywebview desconta uma borda que não existe
+        return j, hwnd
+
+    def abrir_launchpad(self, abrir=True):
+        """Launchpad em tela cheia no monitor principal. Só existe aberto (cada janela é um processo do WebView2)."""
+        if not abrir or self.launchpad:
+            j, self.launchpad = self.launchpad, None
+            if j:
+                try:
+                    j.destroy()
+                except Exception:
+                    pass
+            return
+        self.ilha_expandir(False)
+        lw, lh = u32.GetSystemMetrics(0), u32.GetSystemMetrics(1)
+        fundo = self._tela_desfocada(lw, lh)  # antes de abrir: é a tela de trás que vira o vidro
+        self.launchpad, hwnd = self._janela_extra(TITULO_LAUNCH, "launchpad.html", 0, 0, lw, lh, True)
+        if hwnd:
+            u32.SetForegroundWindow(hwnd)
+            if fundo:
+                self.launchpad.evaluate_js(f"fundo('{fundo}')")
+
+    @staticmethod
+    def _tela_desfocada(lw, lh):
+        """A tela principal reduzida e bem desfocada (vidro do Launchpad). Só em memória, nunca vai para o disco."""
+        try:
+            from PIL import ImageGrab, ImageFilter
+            import base64, io
+            img = ImageGrab.grab(bbox=(0, 0, lw, lh)).resize((max(1, lw // 12), max(1, lh // 12))).filter(ImageFilter.GaussianBlur(5))
+            buf = io.BytesIO()
+            img.save(buf, "JPEG", quality=75)
+            return "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode()
+        except Exception:
+            return None
+
+    def alternar_dock(self):
+        """Dock na lateral (ilha_dock_lado): não pega o foco e não mexe na barra de tarefas do Windows."""
+        if self.dock:
+            j, self.dock = self.dock, None
+            if getattr(self, "_halo_dock", None):
+                self._halo_dock.hwnd = None  # a janela do anel some com a dona; isto encerra a thread dele
+            try:
+                j.destroy()
+            except Exception:
+                pass
+            return
+        dpi, z = _fator_tela()
+        k = dpi * z
+        w, h = round(DOCK_W[False] * k), round(520 * k)
+        lw, lh = u32.GetSystemMetrics(0), u32.GetSystemMetrics(1)
+        esquerda = self.cfg_vivo.get("ilha_dock_lado") == "esquerda"
+        x = 10 if esquerda else lw - w - 10
+        self.dock, hwnd = self._janela_extra(TITULO_DOCK, "dock.html", x, (lh - h) // 2, w, h, False)
+        if hwnd:
+            self.hwnd_dock = hwnd
+            self._preparar(TITULO_DOCK, atravessar=False)
+            self.dock.evaluate_js(f"iniciar({json.dumps({'lado': 'esquerda' if esquerda else 'direita'})})")
+            self._halo_dock = _HaloIlha(hwnd)
+            self._recortar_dock(w, h, k)
+            threading.Thread(target=self._dock_na_borda, args=(self.dock, hwnd), daemon=True, name="dock").start()
+
+    def _recortar_dock(self, w, h, k):
+        r = round(2 * DOCK_RAIO * k)
+        u32.SetWindowRgn(self.hwnd_dock, gdi.CreateRoundRectRgn(0, 0, w + 1, h + 1, r, r), True)
+        self._halo_dock.desenhar(0, 0, (COR_DOCK, r, (0, 0, w, h), BORDA_VIDRO, None))  # borda lisa
+
+    def dock_rotulos(self, sim):
+        """Abre/recolhe os nomes do dock: ele cresce para dentro da tela, a beirada da borda fica no lugar."""
+        if not self.dock or not getattr(self, "hwnd_dock", None):
+            return
+        dpi, z = _fator_tela()
+        k = dpi * z
+        r = wt.RECT()
+        u32.GetWindowRect(self.hwnd_dock, ctypes.byref(r))
+        w, h = round(DOCK_W[bool(sim)] * k), r.bottom - r.top
+        x = r.left if self.cfg_vivo.get("ilha_dock_lado") == "esquerda" else r.right - w
+        u32.SetWindowPos(self.hwnd_dock, 0, x, r.top, w, h, 0x14)  # NOZORDER | NOACTIVATE
+        self._recortar_dock(w, h, k)
+        self.dock.evaluate_js(f"largo({'true' if sim else 'false'})")
+
+    def _dock_ativos(self):
+        """Quais janelas do Jarvis estão abertas agora (o dock marca o item)."""
+        return [n for n, v in (("esfera", self.visivel), ("ilha", self._ilha_aberta), ("apps", self.launchpad),
+                                ("whatsapp", self._wa_visivel), ("ajustes", self.ajustes)) if v]
+
+    def _dock_na_borda(self, dock, hwnd):
+        """O dock não fica por cima dos apps: some sozinho e volta quando o mouse encosta na borda da tela, na altura
+        dele (como um dock com ocultar automático). Em jogo ele não aparece."""
+        from modo_jogo import tela_cheia
+        visto = time.time() + 3  # acabou de ser aberto: fica à vista um pouco antes de se esconder
+        visivel, p, r, marcados, n = True, wt.POINT(), wt.RECT(), None, 0
+        while self.dock is dock:
+            time.sleep(0.08)
+            n += 1
+            if visivel and n % 6 == 0:
+                agora = self._dock_ativos()
+                if agora != marcados:
+                    marcados = agora
+                    try:
+                        dock.evaluate_js(f"ativos({json.dumps(agora)})")
+                    except Exception:
+                        pass
+            u32.GetCursorPos(ctypes.byref(p))
+            if visivel:
+                u32.GetWindowRect(hwnd, ctypes.byref(r))
+                if r.left - 24 <= p.x <= r.right + 24 and r.top - 24 <= p.y <= r.bottom + 24:
+                    visto = max(visto, time.time() + 0.7)
+                elif time.time() > visto:
+                    u32.ShowWindow(hwnd, 0)  # SW_HIDE
+                    visivel = False
+            else:
+                lw = u32.GetSystemMetrics(0)
+                na_borda = p.x <= 1 if self.cfg_vivo.get("ilha_dock_lado") == "esquerda" else lw - 2 <= p.x < lw
+                if na_borda and r.top <= p.y <= r.bottom and not self._no_jogo and not tela_cheia():
+                    u32.ShowWindow(hwnd, 4)  # SW_SHOWNOACTIVATE: aparece sem roubar o foco
+                    visivel, visto = True, time.time() + 0.7
 
     def _medidas_wa(self):
         """(x, y, largura, altura) do WhatsApp: colado embaixo da pílula esticada, com a mesma largura."""
@@ -792,7 +1336,7 @@ class HUD(hud.HUD):
                 pagina = "interface.html" if self.cfg_vivo.get("interface_nova", True) else "holodesk.html"
                 self.falas.clear()  # frases ditas com ela fechada não aparecem como resposta nova
                 self._holo = webview.create_window(TITULO_HOLO, url=(PASTA / pagina).as_uri(), x=0, y=0,
-                                                   fullscreen=True, frameless=True, easy_drag=False, background_color="#02060a",
+                                                   fullscreen=True, frameless=True, easy_drag=False, background_color=FUNDO,
                                                    js_api=_ApiHolo(self))
                 self._holo.events.closed += lambda: setattr(self, "_holo", None)  # Alt+F4
                 self._holo.events.shown += lambda: (_por_icone(TITULO_HOLO), _trazer_para_frente(TITULO_HOLO))
@@ -857,7 +1401,7 @@ class HUD(hud.HUD):
             titulo = TITULO_CENTRO.format(n)
             pronto = threading.Event()
             j = webview.create_window(titulo, url=(PASTA / "centro.html").as_uri(), x=l, y=t, width=r - l, height=b - t,
-                                      frameless=True, easy_drag=False, focus=False, shadow=False, background_color="#02060a", hidden=True)
+                                      frameless=True, easy_drag=False, focus=False, shadow=False, background_color=FUNDO, hidden=True)
             j.events.loaded += pronto.set
             pronto.wait(15)
             j.show()  # e depois prepara: ao aparecer o WinForms religa o botão na barra de tarefas
@@ -875,7 +1419,7 @@ class HUD(hud.HUD):
         api = type("ApiApres", (), {"fechar": lambda _s: self._fechar_apres()})()
         pagina = "apresentacao_esfera.html" if self.cfg_vivo.get("interface_nova", True) else "apresentacao.html"
         self._apres = webview.create_window("Jarvis - Apresentação", url=(PASTA / pagina).as_uri(),
-                                            fullscreen=True, on_top=True, frameless=True, background_color="#02060a",
+                                            fullscreen=True, on_top=True, frameless=True, background_color=FUNDO,
                                             js_api=api)
         self._apres.events.closed += self._fechar_apres  # Esc, duplo clique, Alt+F4 ou fim
         self._apres.events.shown += self._prender_mouse
@@ -951,15 +1495,28 @@ class HUD(hud.HUD):
         k = self.kp
         de, para = self._pilula or PILULA[aberto], PILULA[aberto]
         self._pilula = para
+        halo = getattr(self, "_halo_ilha", None)
+        if halo:
+            halo.esconder()
         cx = NOTCH_W * k / 2
+        topo = {PILULA["ilha"]: MARGEM_ILHA}
         for i in range(1, 7):
             t = 1 - (1 - i / 6) ** 3
             w, h = (de[0] + (para[0] - de[0]) * t) * k, (de[1] + (para[1] - de[1]) * t) * k
-            rgn = gdi.CreateRoundRectRgn(round(cx - w / 2), round(-h), round(cx + w / 2), round(h), round(h), round(h))
-            u32.SetWindowRgn(self.hwnd_notch, rgn, True)
+            y = (topo.get(de, 0) + (topo.get(para, 0) - topo.get(de, 0)) * t) * k
+            if y > 0:  # Ilha aberta (ou indo/voltando): solta do topo, 4 cantos redondos
+                r = round(min(h, 2 * RAIO_ILHA * k))
+                caixa = (cx - w / 2, y, cx + w / 2, y + h)
+            else:  # pílula colada no topo: só os cantos de baixo aparecem
+                r = round(min(h, 56 * k))
+                caixa = (cx - w / 2, -h, cx + w / 2, h)
+            u32.SetWindowRgn(self.hwnd_notch, gdi.CreateRoundRectRgn(*map(round, caixa), r, r), True)
             time.sleep(0.016)
         if aberto == "wa":
             u32.SetWindowRgn(self.hwnd_notch, gdi.CreateRectRgn(round(cx - w / 2), 0, round(cx + w / 2), round(h)), True)
+        elif halo:  # borda suave por cima dos degraus do recorte (na Ilha, a tinta; o vidro troca em ~1 s)
+            ilha = aberto == "ilha"
+            halo.desenhar(0, 0, (self.tinta_ilha[0] if ilha else COR_PILULA, r, caixa, self._borda_ilha() if ilha else BORDA_VIDRO, None))
 
     def _mouse_na_roda(self):
         p, r = wt.POINT(), wt.RECT()
@@ -991,12 +1548,12 @@ class HUD(hud.HUD):
         dpi, self.zn = _fator_tela()
         self.kn = dpi * self.zn  # overlay de FPS: escala do Windows × tamanho do monitor
         self.kp = _fator_pilula(self.cfg_vivo.get("hud_pilula", 1.0))
-        nw, nh = round(NOTCH_W * self.kp), round(NOTCH_H * self.kp)
+        nw, nh = round(NOTCH_W * self.kp), round(self.notch_h * self.kp)
         nx = lw // 2 - nw // 2  # mesma conta de _notch_fora_do_lugar
-        self.notch = webview.create_window(TITULO_NOTCH, url=(PASTA / "hud_notch.html").as_uri(), x=nx, y=0,
+        self.notch = webview.create_window(TITULO_NOTCH, url=(PASTA / self.pagina_notch).as_uri(), x=nx, y=0,
                                            width=nw, height=nh, frameless=True, on_top=True, easy_drag=False,
                                            focus=False, shadow=False, background_color="#000000", hidden=True,
-                                           js_api=_Api(self), min_size=(50, 20))  # padrão 200x100 esticava a pílula
+                                           js_api=_ApiIlha(self), min_size=(50, 20))  # padrão 200x100 esticava a pílula
         ok, ok3 = threading.Event(), threading.Event()
         self.janela.events.loaded += ok.set
         self.notch.events.loaded += ok3.set
@@ -1011,6 +1568,11 @@ class HUD(hud.HUD):
             u32.SetWindowPos(self.hwnd, 0, x, y, largura, altura, 0x0010 | 0x0004)  # NOACTIVATE | NOZORDER
         if self.hwnd_notch:
             u32.SetWindowPos(self.hwnd_notch, 0, nx, 0, nw, nh, 0x0010 | 0x0004)
+        if self.hwnd_notch and self.ilha:
+            try:
+                self._halo_ilha = _HaloIlha(self.hwnd_notch)
+            except Exception as e:
+                print("   HUD: borda suave da Ilha indisponível:", e)
         if self.hwnd:
             try:
                 self._halo = _Halo(self.hwnd)
@@ -1055,7 +1617,9 @@ class HUD(hud.HUD):
                     if self.overlay:
                         self.overlay.hide()
             # app ocupando a tela ou passando por baixo da pílula: ela só aparece por cima quando ele é chamado
-            chamado = self.estado in ATIVOS or time.time() < self._ativo_ate or self._wa_visivel
+            if no_jogo and self._ilha_aberta:
+                self.ilha_expandir(False)
+            chamado = self.estado in ATIVOS or time.time() < self._ativo_ate or self._wa_visivel or self._ilha_aberta
             esconder = not chamado and (no_jogo or tela_cheia() or self._ocupa_tela() or self._sob_a_pilula())
             if self.usar_notch and notch_visivel == esconder:
                 notch_visivel = not esconder
@@ -1071,9 +1635,10 @@ class HUD(hud.HUD):
                     elif time.time() - self._wa_mouse > 1 and self.whatsapp:
                         self._wa_visivel = False
                         self.whatsapp.hide()
-                aberto = "wa" if self._wa_visivel else self.estado in ATIVOS or self._mouse_notch
+                aberto = ("wa" if self._wa_visivel else "ilha" if self._ilha_aberta
+                          else self.estado in ATIVOS or self._mouse_notch)
                 self._notch(aberto)
-                self._js(self.notch, {"estado": self.estado, "aberto": aberto})
+                self._js(self.notch, {"estado": self.estado, "aberto": aberto, **(self._dados_ilha() if self.ilha else {})})
             if self.estado in ATIVOS:
                 self._ativo_ate = time.time() + 3
             # com a pílula, quem mostra que ele está ouvindo/falando é ela; o HUD grande só abre quando pedido
@@ -1165,7 +1730,7 @@ class HUD(hud.HUD):
             except Exception:
                 pass
         k = self.kp
-        nw, nh = round(NOTCH_W * k), round(NOTCH_H * k)
+        nw, nh = round(NOTCH_W * k), round(self.notch_h * k)
         nx = u32.GetSystemMetrics(0) // 2 - nw // 2
         r = wt.RECT()
         u32.GetWindowRect(self.hwnd_notch, ctypes.byref(r))

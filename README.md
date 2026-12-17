@@ -48,6 +48,44 @@ frase a frase, enquanto ainda está pensando, e você pode interromper a qualque
 </tr>
 </table>
 
+### 🏝️ Novo na v1.8.0: a Ilha do Jarvis
+
+Uma pílula preta no topo da tela, que mostra o que o Jarvis está fazendo (ouvindo, pensando, falando) e, com um clique,
+se abre num painel de vidro fosco com seis abas:
+
+- **Jarvis:** a última conversa, campo para digitar, **Ouvir agora**, e o *Sim/Não* das confirmações na tela.
+- **Mídia:** a música que estiver tocando em qualquer app (capa, tempo, anterior/pausar/próxima) e o volume do Windows.
+- **Central:** volume, mudo, Wi-Fi, Bluetooth, bateria e energia (dormir, bloquear, reiniciar, sair, desligar, sempre com
+  confirmação e com contagem para cancelar).
+- **Sistema:** relógio, CPU, memória, placa de vídeo, disco, rede e temperaturas.
+- **Ferramentas:** OCR de um recorte da tela, captura, seletor de cor (aponte e aperte Ctrl), Pomodoro, nota rápida,
+  conversor de arquivos e o resumo do texto copiado.
+- **Aparência:** seis temas, opacidade do vidro, lado do dock e vidro ligado/desligado, tudo salvo.
+
+E mais:
+
+- **Launchpad:** os apps do menu Iniciar com os ícones do Windows, em categorias, com busca e apps fixados.
+- **Dock lateral:** atalhos para as janelas do Jarvis; fica escondido na borda da tela e aparece quando o mouse encosta.
+- **Preto vidro em tudo:** pílula, dock, menu circular, Holodesk, Centro de Comando e apresentação no mesmo visual, com
+  bordas suaves (sem serrilhado) e leitura garantida sobre qualquer papel de parede.
+
+Para ligar: `"interface_modo": "ilha"` no `config.json` e reinicie o Jarvis. `"esfera"` volta à pílula clássica.
+
+<table>
+<tr>
+<td width="50%"><img src="imagens/ilha-jarvis.jpg" alt="A Ilha aberta na aba Jarvis"><br><sub>A Ilha aberta: conversa, campo de texto e ações</sub></td>
+<td width="50%"><img src="imagens/ilha-midia.jpg" alt="A aba Mídia"><br><sub>Mídia: o que está tocando em qualquer app</sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="imagens/ilha-ferramentas.jpg" alt="A aba Ferramentas"><br><sub>Ferramentas rápidas, todas no PC</sub></td>
+<td width="50%"><img src="imagens/ilha-aparencia.jpg" alt="A aba Aparência"><br><sub>Aparência: temas e vidro, salvos</sub></td>
+</tr>
+<tr>
+<td width="50%" align="center"><img src="imagens/ilha-pilula.jpg" alt="A pílula recolhida no topo da tela"><br><sub>Recolhida: só a pílula no topo</sub></td>
+<td width="50%" align="center"><img src="imagens/dock.jpg" alt="O dock lateral" height="320"><br><sub>O dock lateral, que se esconde sozinho</sub></td>
+</tr>
+</table>
+
 ## 🚀 O que ele faz
 
 | | Recurso | Exemplo |
@@ -64,6 +102,7 @@ frase a frase, enquanto ainda está pensando, e você pode interromper a qualque
 | 📄 | **Word, Excel e PowerPoint** | *"Cria uma planilha de gastos do mês"*, *"faz uma apresentação de 5 slides sobre energia solar"*: criados do zero, sem precisar do Office |
 | 📊 | **Saúde do PC** | *"Como está o PC?"*, temperaturas, HUD na tela e FPS nos jogos |
 | 🔮 | **Interface de esfera** | *"Ativa o Holodesk"*: conversa por texto, painéis do PC e uma esfera de partículas que reage à voz; *"apresente-se"* abre a apresentação |
+| 🏝️ | **Ilha do Jarvis** | Uma pílula no topo da tela que se abre em abas de vidro: conversa, mídia tocando, volume e rede, saúde do PC, ferramentas rápidas (OCR de um recorte, captura, seletor de cor, Pomodoro, nota rápida, conversor), temas e um **Launchpad** com os apps do menu Iniciar. Ligue com `"interface_modo": "ilha"` no `config.json`; `"esfera"` volta à pílula clássica (fotos em **Imagens reais**, acima) |
 | ⚡ | **Energia** | *"Desliga / reinicia / suspende / hiberna o PC"* (sempre pede confirmação) |
 | 🔁 | **Rotinas** | *"Cria a rotina estudo: abrir Notion e tocar lofi"*, depois *"modo estudo"* |
 | ☀️ | **Bom dia** | Na primeira conversa da manhã: lembretes, clima e notícias |

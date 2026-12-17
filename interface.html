@@ -8,8 +8,8 @@
   /* Interface nova (Fase A: protótipo). Esfera de partículas no centro, conversa na lateral, ações rápidas e campo de fala.
      Contrato com o Python (hud_web.py): atualizar({estado, cerebro, d, nivel, falas, voce, gestos, midia}); pywebview.api.enviar(texto, modo),
      ouvir(), parar(), fechar(), comando(nome). Sem pywebview (navegador) os estados são simulados pelo painel TESTE. */
-  :root { --fundo:#02050a; --tx:#e8f4ff; --tx2:#8ea6b8; --tx3:#5d7385; --linha:rgba(120,190,255,.14);
-          --vidro:rgba(10,20,32,.55); --azul:#3d8bff; --ciano:#22d3ee; --verde:#3cf7a8; --ouro:#ffd76a; --erro:#ff5a4a;
+  :root { --fundo:#06080c; --tx:#e8f4ff; --tx2:#9aa7b2; --tx3:#66717b; --linha:rgba(255,255,255,.09);
+          --vidro:rgba(16,18,22,.6); --azul:#3d8bff; --ciano:#22d3ee; --verde:#3cf7a8; --ouro:#ffd76a; --erro:#ff5a4a;
           --cor:var(--ciano); --lat:clamp(260px, 19vw, 340px); }
   * { box-sizing:border-box; margin:0; padding:0; }
   html, body { height:100%; background:var(--fundo); color:var(--tx); overflow:hidden;
@@ -32,7 +32,7 @@
 
   /* ---------- lateral: conversa ---------- */
   #lateral { display:flex; flex-direction:column; gap:14px; padding:22px 18px; border-right:1px solid var(--linha);
-             background:linear-gradient(180deg, rgba(6,12,20,.82), rgba(4,8,14,.7)); backdrop-filter:blur(14px); min-height:0; }
+             background:linear-gradient(180deg, rgba(10,12,16,.82), rgba(8,9,12,.7)); backdrop-filter:blur(14px); min-height:0; }
   #lateral h2 { font-family:Bahnschrift,"Segoe UI",sans-serif; font-weight:600; font-size:13px; letter-spacing:.32em; color:var(--tx2);
                 display:flex; align-items:center; gap:10px; }
   #lateral h2 .ic { font-size:15px; color:var(--cor); }
@@ -63,7 +63,7 @@
   #status .dir { margin-left:auto; display:flex; gap:clamp(12px, 2vw, 28px); }
   .mini { background:none; border:1px solid var(--linha); border-radius:8px; padding:4px 9px; cursor:pointer;
           font-size:11px; letter-spacing:.14em; color:var(--tx2); }
-  .mini:hover { color:var(--tx); border-color:rgba(120,200,255,.4); }
+  .mini:hover { color:var(--tx); border-color:rgba(255,255,255,.22); }
   #gestos[aria-pressed="true"] { color:var(--verde); border-color:var(--verde); }
   #gestos.pinca { color:var(--ouro); border-color:var(--ouro); }
   #gestos.erro { color:var(--erro); border-color:var(--erro); }
@@ -85,8 +85,8 @@
           background:var(--vidro); border:1px solid var(--linha); backdrop-filter:blur(10px); font-size:14px;
           transition:transform .18s, border-color .2s, background .2s; }
   .acao .ic { font-size:19px; width:34px; height:34px; display:grid; place-items:center; border-radius:10px; flex:none;
-              background:linear-gradient(135deg, rgba(61,139,255,.22), rgba(60,247,168,.14)); color:#bfe6ff; }
-  .acao:hover { transform:translateY(-2px); border-color:rgba(120,200,255,.4); background:rgba(14,28,44,.7); }
+              background:rgba(255,255,255,.06); color:#e8f4ff; }
+  .acao:hover { transform:translateY(-2px); border-color:rgba(255,255,255,.22); background:rgba(26,28,32,.7); }
   .acao[aria-pressed="true"] { border-color:var(--cor); box-shadow:0 0 0 1px var(--cor) inset; }
   .acao[aria-disabled="true"] { cursor:default; opacity:.5; transform:none; }
   .acao[aria-disabled="true"] .ic { filter:grayscale(1); }
@@ -98,7 +98,7 @@
   #modo.on { display:flex; }
   #modo button { background:none; border:0; cursor:pointer; color:var(--tx2); padding:2px 6px; border-radius:10px; }
   .barra { display:flex; align-items:center; gap:10px; padding:8px 8px 8px 14px; border-radius:18px;
-           background:rgba(8,16,26,.78); border:1px solid color-mix(in srgb, var(--cor) 45%, transparent);
+           background:rgba(12,14,18,.78); border:1px solid color-mix(in srgb, var(--cor) 45%, transparent);
            box-shadow:0 0 30px color-mix(in srgb, var(--cor) 12%, transparent); transition:border-color .6s, box-shadow .6s; backdrop-filter:blur(14px); }
   #indicador { display:flex; align-items:center; gap:8px; font-size:11px; letter-spacing:.2em; color:var(--cor); min-width:104px;
                font-family:Bahnschrift,"Segoe UI",sans-serif; transition:color .6s; }
@@ -131,10 +131,10 @@
 
   /* ---------- painéis (os do Holodesk antigo): arrastáveis e minimizáveis ---------- */
   .jan { position:fixed; z-index:3; width:clamp(270px, 17vw, 390px); border-radius:16px; overflow:hidden; touch-action:none;
-         background:rgba(8,16,26,.72); border:1px solid var(--linha); backdrop-filter:blur(14px); box-shadow:0 14px 40px rgba(0,0,0,.5);
+         background:rgba(12,14,18,.72); border:1px solid var(--linha); backdrop-filter:blur(14px); box-shadow:0 14px 40px rgba(0,0,0,.5);
          transition:border-color .2s, box-shadow .2s; }
   .jan::before { content:""; position:absolute; inset:0 0 auto 0; height:2px; background:linear-gradient(90deg, var(--azul), var(--ciano), var(--verde), var(--ouro)); opacity:.7; }
-  .jan.foco { border-color:rgba(120,200,255,.42); box-shadow:0 14px 50px rgba(0,0,0,.6), 0 0 30px rgba(34,211,238,.08); }
+  .jan.foco { border-color:rgba(255,255,255,.24); box-shadow:0 14px 50px rgba(0,0,0,.6), 0 0 30px rgba(34,211,238,.08); }
   .jan.min { display:none; }
   .jan header { display:flex; align-items:center; gap:10px; padding:12px 14px 10px; cursor:grab; font-family:Bahnschrift,"Segoe UI",sans-serif;
                 font-size:11.5px; letter-spacing:.3em; color:var(--tx2); }
@@ -156,12 +156,12 @@
   .botoes { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
   .botoes button { padding:10px 8px; border-radius:10px; border:1px solid var(--linha); background:rgba(255,255,255,.035); cursor:pointer;
                    font-size:11.5px; letter-spacing:.16em; transition:background .2s, border-color .2s; }
-  .botoes button:hover { background:rgba(61,139,255,.14); border-color:rgba(120,200,255,.4); }
+  .botoes button:hover { background:rgba(61,139,255,.14); border-color:rgba(255,255,255,.22); }
   ul.lembretes { list-style:none; display:grid; gap:8px; max-height:240px; overflow:auto; }
   ul.lembretes li { display:flex; gap:12px; } ul.lembretes b { color:var(--ouro); font-weight:400; min-width:84px; font-variant-numeric:tabular-nums; }
   ul.lembretes .apagado { color:var(--tx3); }
   #doca { position:fixed; z-index:6; left:50%; top:46px; transform:translateX(-50%); display:flex; gap:8px; }
-  #doca button { padding:6px 14px; border-radius:20px; border:1px solid var(--linha); background:rgba(8,16,26,.85); cursor:pointer;
+  #doca button { padding:6px 14px; border-radius:20px; border:1px solid var(--linha); background:rgba(12,14,18,.85); cursor:pointer;
                  font-size:11px; letter-spacing:.2em; color:var(--tx2); }
   #doca button:hover { color:var(--tx); }
 

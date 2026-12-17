@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<style>
+  /* Dock do Jarvis: atalhos para as janelas do Jarvis. Some sozinho na borda (o Python mostra quando o mouse encosta),
+     não pega o foco e não mexe na barra de tarefas. Preto vidro sólido (como a pílula): os ícones ficam legíveis sobre qualquer papel de parede. */
+  * { box-sizing:border-box; margin:0; padding:0; }
+  html, body { width:100%; height:100%; overflow:hidden; user-select:none; background:#06080c; color:#e6f4ff; font-family:"Bahnschrift","Segoe UI",sans-serif; }
+  body { display:flex; flex-direction:column; padding:14px 12px; gap:4px; background-image:linear-gradient(180deg, rgba(255,255,255,.035), transparent 40%); }
+  .ic { font-family:"Segoe Fluent Icons","Segoe MDL2 Assets"; font-style:normal; }
+  button { font:inherit; color:#a9c1d1; background:none; border:0; cursor:pointer; height:46px; border-radius:12px; width:100%;
+           display:flex; align-items:center; gap:14px; padding:0 15px; position:relative; transition:background .12s, color .12s; }
+  button .ic { font-size:20px; width:22px; text-align:center; flex:none; }
+  button span { font-size:14px; white-space:nowrap; display:none; }
+  body.largo button span { display:inline; }
+  button:hover { color:#fff; background:rgba(120,200,255,.10); }
+  button:focus-visible { outline:2px solid #22d3ee; outline-offset:-2px; }
+  /* item ativo: traço na beirada de dentro e ícone na cor de destaque */
+  button.ativo { color:#22d3ee; background:rgba(34,211,238,.08); }
+  button.ativo::after { content:""; position:absolute; left:-12px; top:12px; bottom:12px; width:3px; border-radius:0 3px 3px 0; background:#22d3ee; }
+  body.esq button.ativo::after { left:auto; right:-12px; border-radius:3px 0 0 3px; }
+  .sep { height:1px; background:rgba(120,200,255,.14); margin:6px 4px; flex:none; }
+  .mola { flex:1; }
+  .ponto { width:8px; height:8px; border-radius:50%; background:#22d3ee; box-shadow:0 0 6px #22d3ee; margin:2px 0 10px 22px; flex:none; }
+</style>
+</head>
+<body>
+  <span class="ponto" title="Jarvis"></span>
+  <button title="Esfera" data-cmd="abrir" data-id="esfera"><i class="ic">&#xE740;</i><span>Esfera</span></button>
+  <button title="Ilha" id="b-ilha" data-id="ilha"><i class="ic">&#xE8A1;</i><span>Ilha</span></button>
+  <button title="Apps" id="b-apps" data-id="apps"><i class="ic">&#xE71D;</i><span>Apps</span></button>
+  <button title="WhatsApp" data-cmd="whatsapp" data-id="whatsapp"><i class="ic">&#xE8BD;</i><span>WhatsApp</span></button>
+  <div class="sep"></div>
+  <button title="Holodesk" data-cmd="holodesk" data-id="holodesk"><i class="ic">&#xE7F4;</i><span>Holodesk</span></button>
+  <button title="Sensores" data-cmd="sensores" data-id="sensores"><i class="ic">&#xE950;</i><span>Sensores</span></button>
+  <button title="Ajustes" data-cmd="ajustes" data-id="ajustes"><i class="ic">&#xE713;</i><span>Ajustes</span></button>
+  <div class="mola"></div>
+  <div class="sep"></div>
+  <button id="b-rotulos" title="Mostrar os nomes"><i class="ic" id="ic-rotulos"></i><span>Recolher</span></button>
+  <button title="Fechar o dock" id="b-ocultar"><i class="ic">&#xE711;</i><span>Fechar o dock</span></button>
+<script>
+const api = () => window.pywebview && pywebview.api;
+const $ = id => document.getElementById(id);
+let lado = "direita";
+// a seta aponta para onde o dock vai: para dentro da tela abre os nomes, para a borda recolhe
+function seta() {
+  const largo = document.body.classList.contains("largo"), dentro = lado === "direita" ? "&#xE76B;" : "&#xE76C;", fora = lado === "direita" ? "&#xE76C;" : "&#xE76B;";
+  $("ic-rotulos").innerHTML = largo ? fora : dentro; $("b-rotulos").title = largo ? "Recolher os nomes" : "Mostrar os nomes";
+}
+function iniciar(p) { lado = p.lado === "esquerda" ? "esquerda" : "direita"; document.body.classList.toggle("esq", lado === "esquerda"); seta(); }
+function largo(sim) { document.body.classList.toggle("largo", sim); seta(); }
+function ativos(lista) { document.querySelectorAll("[data-id]").forEach(b => b.classList.toggle("ativo", lista.includes(b.dataset.id))); }
+document.querySelectorAll("[data-cmd]").forEach(b => b.onclick = () => api() && pywebview.api.comando(b.dataset.cmd));
+$("b-ilha").onclick = () => api() && pywebview.api.expandir(true);
+$("b-apps").onclick = () => api() && pywebview.api.launchpad(true);
+$("b-ocultar").onclick = () => api() && pywebview.api.dock();
+$("b-rotulos").onclick = () => api() && pywebview.api.dock_rotulos(!document.body.classList.contains("largo"));
+seta();
+</script>
+</body>
+</html>

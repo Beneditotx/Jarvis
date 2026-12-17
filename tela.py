@@ -77,6 +77,55 @@ def ler_tela(onde="janela", limite=1500):
     return f"Texto na {'janela ' + repr(titulo) if caixa else 'tela inteira'}: {texto}"
 
 
+
+# ---------- ferramentas rápidas da Ilha ----------
+def recorte(espera=30):
+    """Abre o recorte do Windows (Win+Shift+S) e espera a imagem chegar na área de transferência. Imagem PIL ou None."""
+    from PIL import ImageGrab
+    marca = user32.GetClipboardSequenceNumber()
+    os.startfile("ms-screenclip:")
+    fim = time.time() + espera
+    while time.time() < fim:
+        time.sleep(0.3)
+        if user32.GetClipboardSequenceNumber() != marca:
+            img = ImageGrab.grabclipboard()
+            if hasattr(img, "size"):
+                return img
+            marca = user32.GetClipboardSequenceNumber()
+    return None
+
+
+def ocr_imagem(img):
+    """Texto de uma imagem PIL pelo OCR do Windows, linha por linha."""
+    lado = max(img.size)
+    if lado > 4000:
+        img = img.resize((img.width * 4000 // lado, img.height * 4000 // lado))
+    fd, caminho = tempfile.mkstemp(suffix=".png", prefix="jarvis_ocr_")
+    os.close(fd)
+    try:
+        img.save(caminho)
+        linhas = asyncio.run(_ocr(caminho))
+    finally:
+        os.remove(caminho)
+    return "\n".join(l for l in linhas if l.strip())
+
+
+def cor_no_cursor(espera=15):
+    """Espera o usuário apertar Ctrl (tecla que não faz nada sozinha) e devolve a cor sob o mouse em "#rrggbb"."""
+    fim = time.time() + espera
+    while user32.GetAsyncKeyState(0x11) & 0x8000 and time.time() < fim:  # Ctrl ainda apertado de antes
+        time.sleep(0.03)
+    while time.time() < fim:
+        if user32.GetAsyncKeyState(0x11) & 0x8000:
+            p = w.POINT()
+            user32.GetCursorPos(ctypes.byref(p))
+            dc = user32.GetDC(0)
+            c = ctypes.windll.gdi32.GetPixel(dc, p.x, p.y)
+            user32.ReleaseDC(0, dc)
+            return None if c == 0xFFFFFFFF else f"#{c & 0xFF:02x}{c >> 8 & 0xFF:02x}{c >> 16 & 0xFF:02x}"
+        time.sleep(0.03)
+    return None
+
 # ---------- digitar ----------
 class _TECLADO(ctypes.Structure):
     _fields_ = [("wVk", w.WORD), ("wScan", w.WORD), ("dwFlags", w.DWORD), ("time", w.DWORD),

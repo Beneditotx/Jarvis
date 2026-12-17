@@ -122,3 +122,63 @@ enviar e espera a caixa esvaziar e o relógio sumir. Sem login (QR code na tela)
 O login fica salvo porque o `webview.start` usa `private_mode=False` com `storage_path=dados_webview/` (gitignored:
 tem a sessão do WhatsApp). Nenhuma página do Jarvis usa localStorage, então guardar dados não muda as outras janelas.
 A confirmação antes de enviar (PERIGOSAS) continua.
+
+## Ilha do Jarvis (Fase A, protótipo)
+Modo novo por cima do que existe, sem apagar a esfera, o Holodesk e o Centro: `interface_modo` = "esfera" (padrão,
+a pílula de antes), "ilha" ou "hibrido" (os dois carregam `ilha.html`). Voltar atrás = "esfera" no config.
+A Ilha usa a MESMA janela da pílula (já resolve foco, clique que atravessa, tela cheia e posição): no modo Ilha a
+janela nasce com 470 de altura e o recorte (SetWindowRgn) mostra só o estado atual: mini 150x30, barra 372x38 (mouse
+por cima), Ilha aberta 780x450 com cantos de 28. Só aberta por clique ela tira o NOACTIVATE e pega o foco (campo de
+texto, Esc); recolher (Esc, clique fora, modo jogo) devolve o NOACTIVATE. Launchpad (tela cheia) e Dock (lateral,
+sem foco) são janelas próprias criadas só quando abertas e destruídas ao fechar (cada janela é um processo do
+WebView2). Ponte JS→Python: `_ApiIlha` = `_Api` + expandir, launchpad, dock, metricas (só leitura) e
+voltar_para_esfera; nada de eval. Vidro simulado (sem desfoque do Windows: o Mica pinta o retângulo todo e ignora o
+recorte). Fase A: estados, abas, temas, apps e botões de energia são de exemplo e rotulados; métricas são reais.
+Fase B (Jarvis de verdade na Ilha): o laço do HUD manda, só no modo Ilha, modo, cérebro, voz, 1ª frase, último
+pedido e última resposta (`ao_falar`), a pergunta pendente (`fer.pergunta`, enquanto `fer.pendente` vale) e o
+ditado. O Sim/Não da Ilha NÃO executa nada sozinho: vira "sim"/"não" na mesma fila do texto digitado, e quem decide
+é o `resolver_pendente`, como na voz; sem confirmação pendente o clique é ignorado. Texto, ouvir e parar usam os
+mesmos caminhos da interface nova (comandos, pedido_ouvir, pedido_parar). Nova conversa limpa o histórico do cérebro.
+No ditado os atalhos da Ilha ficam desligados (só Parar, Dispensar e Encerrar ditado). Todo texto entra por textContent.
+Vidro da Ilha: o acrílico do Windows (SetWindowCompositionAttribute) e o Mica pintam o retângulo todo da janela e
+ignoram o recorte (testado). Então, só com a Ilha aberta, uma thread fotografa a área atrás dela 1 vez por segundo
+(a janela sai da captura por WDA_EXCLUDEFROMCAPTURE só durante a foto), reduz a 1/6, desfoca e satura com o Pillow e
+manda como fundo (data URL); a tinta do tema vai por cima (opacidade nos Ajustes da Ilha). Nada é salvo em disco.
+Mini pílula e barra continuam pretas (ficam sempre na tela: uma foto parada ficaria velha). Custo medido: ~1,2% de CPU.
+Fase C (Mídia e Central, `central.py`): o que está tocando vem do Windows (winrt-Windows.Media.Control, instalado
+com o "sim" do usuário; sem ele a aba diz "leitor não instalado"); a capa só é relida quando a música muda e só entra
+como data URL png/jpeg conferida. Controles pelas teclas de mídia (valem para o app ativo do Windows). Volume e mudo
+pelo Core Audio por ctypes (IAudioEndpointVolume), sem pycaw. Wi-Fi (netsh, no máximo a cada 10 s), cabo e Bluetooth
+(serviço bthserv) só leitura. Energia pela Ilha: o botão só cria a pergunta (`fer.executar("energia")`, ou a
+pendência de bloquear_tela, que pela Ilha também pede "sim"); quem executa é o "sim" pelo resolver_pendente.
+Depois do sim, `fer.energia_agendada` faz a pílula contar ("⏻ 29 s") e a aba Jarvis mostrar Cancelar
+(cancelar_desligamento, que agora também cancela o atraso de suspender e de "sair"). "sair" (encerrar sessão) entrou
+na ferramenta energia com 15 s de espera.
+Borda da Ilha: o pywebview não faz janela transparente de verdade (testados transparent=True e
+DwmExtendFrameIntoClientArea: fundo cinza/preto). Solução, a mesma da roda: `_HaloIlha` (subclasse do `_Halo`)
+desenha por cima do recorte um anel suavizado (UpdateLayeredWindow, cliques passam): preto na pílula/barra; na Ilha
+aberta, com os mesmos pixels do vidro (a foto desfocada com a tinta do tema, refeita junto com o vidro 1×/s), então
+não aparece contorno. Um aro escuro sólido foi testado e o usuário recusou ("fundo preto").
+A tela do usuário está em 100% (96 DPI): a Ilha já desenha em resolução nativa; o "pixelado" era o recorte.
+Fase D: Launchpad com os apps do Get-StartApps (sem desinstaladores, manuais e links), categorias por palavras do
+nome, ícones do Windows (IShellItemImageFactory) com cache em `icones/` (gitignored); a página só recebe o número de
+cada app, e o Python abre pelo AppID (explorer shell:AppsFolder). Botão direito fixa (launchpad_apps_fixados no
+config). Ferramentas rápidas: OCR e captura pelo recorte do Windows (ms-screenclip, espera a imagem na área de
+transferência), seletor de cor com Ctrl (não clica em nada), Pomodoro = lembrete de 25 min, nota rápida em
+"Notas rápidas.txt" (escrever_nota pelo _rodar, que registra e respeita bloqueios), conversor com o diálogo nascendo
+da Ilha, e "texto copiado" vira pedido para a IA usar area_transferencia (marca "leu de fora").
+Fase E: a aba Aparência salva no config.json (`ilha_aparencia`: tema, opacidade, movimento, vidro; e `ilha_dock_lado`),
+tudo conferido no Python. "Vidro fosco: Não" para a foto do fundo (gasta menos). Os "efeitos ambientes" animados ficaram
+de fora (custo de CPU/GPU sobre a esfera, e ninguém pediu).
+Dock: não fica por cima dos apps. Some sozinho e volta quando o mouse encosta na borda da tela, na altura dele
+(ocultar automático, thread `_dock_na_borda`; não aparece em jogo nem com app em tela cheia). Preto vidro sólido,
+borda lisa pelo `_HaloIlha`, marca no item aberto e um botão que abre os nomes para dentro da tela.
+Revisão visual da Fase A (prompt do usuário): a Ilha aberta flutua 12 px abaixo do topo com os 4 cantos de 24 px e
+sombra suave (desenhada pelo anel, que também faz a borda fina); pílula e dock em preto vidro #06080c com a linha clara fina na borda (o azul foi recusado); tinta do vidro nunca
+abaixo de 0,68 e véu da tinta atrás de texto e botões (≈0,9 efetivo; contraste medido ≥4,5:1 em fundo escuro, claro e
+colorido); uma linha de status só (sem a grade MODO/CÉREBRO/VOZ; latência só em Sistema); escala 12/14/16/20;
+microfone com anel fino e cor por estado, onda só ouvindo/falando; "Ouvir agora" primária, "Parar fala" só com fala
+ativa, Enviar desabilitado com o campo vazio; barra VISUAL só no "Modo protótipo" (Aparência, `ilha_aparencia.dev`);
+bateria abaixo de 25% fora da tomada desliga o vidro (fica quase sólida).
+Menu circular (roda) e painel do monitor também em preto vidro: fundo #06080c (FUNDO e a cor do anel suave), tons neutros no lugar do azul e borda branca fina; as cores de estado e o gradiente que gira continuam.
+Launchpad, apresentação (apresentacao_esfera.html) e Centro de Comando (interface.html e centro.html) também em preto vidro: fundo #06080c (também o padrão da esfera.js e o fundo das janelas, FUNDO), superfícies e bordas neutras; o Launchpad usa a tela de trás reduzida e desfocada (só em memória) sob um véu escuro. Os destaques coloridos ficaram para estado, botão principal e efeitos da esfera.

@@ -10,8 +10,8 @@
      "Assumo/Pesquiso/..." um feixe leva a esfera até cada módulo · "Basta dizer..." os módulos orbitam a esfera.
      Mesmo contrato da apresentacao.html (hud_web.py): falando(frase|null), nivel(0..1), pywebview.api.fechar();
      Esc/duplo clique fecham. Sem a voz (aberta no navegador) segue sozinha pelo relógio. */
-  :root { --fundo:#02050a; --tx:#e8f4ff; --tx2:#8ea6b8; --tx3:#5d7385; --azul:#3d8bff; --ciano:#22d3ee; --verde:#3cf7a8;
-          --ouro:#ffd76a; --linha:rgba(120,190,255,.16); --vidro:rgba(7,15,26,.88); --grad:linear-gradient(90deg, var(--azul), var(--ciano), var(--verde), var(--ouro)); }
+  :root { --fundo:#06080c; --tx:#e8f4ff; --tx2:#9aa7b2; --tx3:#66717b; --azul:#3d8bff; --ciano:#22d3ee; --verde:#3cf7a8;
+          --ouro:#ffd76a; --linha:rgba(255,255,255,.09); --vidro:rgba(12,14,18,.88); --grad:linear-gradient(90deg, var(--azul), var(--ciano), var(--verde), var(--ouro)); }
   * { box-sizing:border-box; margin:0; padding:0; cursor:none !important; }
   html, body { width:100%; height:100%; background:var(--fundo); color:var(--tx); overflow:hidden; user-select:none;
                font-family:"Segoe UI Variable Text","Segoe UI",sans-serif; }
@@ -31,7 +31,7 @@
   #chao { position:absolute; left:-50%; right:-50%; bottom:-6vh; height:46vh; opacity:0; transition:opacity 2.5s; overflow:hidden;
           transform:perspective(60vh) rotateX(72deg); transform-origin:50% 100%; -webkit-mask-image:linear-gradient(transparent, #000 60%); }
   #chao::before { content:""; position:absolute; left:0; right:0; top:-7vh; bottom:0;
-          background:linear-gradient(rgba(34,211,238,.22) 1px, transparent 1px) 0 0 / 7vh 7vh,
+          background:linear-gradient(rgba(255,255,255,.12) 1px, transparent 1px) 0 0 / 7vh 7vh,
                      linear-gradient(90deg, rgba(61,139,255,.22) 1px, transparent 1px) 0 0 / 7vh 7vh; will-change:transform; }
   body.online #chao::before { animation:chao 3s linear infinite; }
   @keyframes chao { to { transform:translateY(7vh); } }
@@ -140,7 +140,7 @@
           border:1px solid rgba(255,255,255,.05); opacity:0; transform:translateY(1.6vmin) scale(.96); transition:opacity .5s, transform .6s cubic-bezier(.2,.8,.2,1); }
   .mod.ativo .item { opacity:1; transform:none; }
   .item .ic { width:4.4vmin; height:4.4vmin; flex:none; display:grid; place-items:center; border-radius:1.1vmin; font-size:2.1vmin; color:#cfeeff;
-              background:linear-gradient(135deg, rgba(61,139,255,.28), rgba(60,247,168,.16)); }
+              background:rgba(255,255,255,.06); border:1px solid rgba(255,255,255,.08); }
   .item div { font-size:1.75vmin; } .item span { display:block; font-size:1.35vmin; color:var(--tx3); margin-top:.3vmin; }
 
   #linha { position:fixed; left:50%; bottom:4vmin; transform:translateX(-50%); display:flex; gap:1vmin; opacity:0; transition:opacity .8s; }
@@ -158,8 +158,8 @@
   #orbita { left:var(--sx); top:var(--sy); width:0; height:0; opacity:0; transition:opacity 1.2s; mix-blend-mode:normal; }
   body.fim #orbita { opacity:1; }
   #orbita .o { position:absolute; left:0; top:0; width:7vmin; height:7vmin; margin:-3.5vmin; display:grid; place-items:center;
-               border-radius:50%; border:1px solid var(--linha); background:rgba(8,18,30,.9);
-               box-shadow:0 0 2.4vmin rgba(34,211,238,.18); }
+               border-radius:50%; border:1px solid var(--linha); background:rgba(12,14,18,.9);
+               box-shadow:0 0 2.4vmin rgba(0,0,0,.4); }
   #orbita .o i { font-size:2.6vmin; color:#d6f3ff; }
   #fim { position:fixed; left:50%; top:min(calc(var(--sy) + var(--er) * 1.95), calc(100% - 16vmin)); transform:translateX(-50%); text-align:center; opacity:0;
          transition:opacity 1.2s .8s; white-space:nowrap; }

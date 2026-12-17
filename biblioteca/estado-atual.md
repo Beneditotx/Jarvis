@@ -53,6 +53,12 @@ Atualizado em 14/12/2026.
   de 6 pedidos com ferramentas no teste; o Qwen 3 4B acertou 6 e continua o padrão.
 
 ## Pendente com o usuário
+- **Ilha do Jarvis, Fases A a E** (`ilha.html`, `launchpad.html`, `dock.html`, `central.py`; B = estados, confirmação,
+  texto, ouvir/parar, nova conversa e ditado; C = mídia do Windows, volume/mudo, rede só leitura e energia com
+  confirmação e Cancelar; vidro fosco e bordas suaves; D = Launchpad com os apps reais e Ferramentas rápidas;
+  E = Aparência salva): testar no
+  Jarvis real. Ligar com
+  `"interface_modo": "ilha"` no config.json e reiniciar; "esfera" volta à pílula de antes. Fases todas feitas.
 - Ler o QR code do WhatsApp Web (botão da pílula) e testar um envio de verdade pelo Jarvis.
 - Testar no uso real o Kokoro (voz offline) e o William no Modo Local.
 - Publicar as releases v1.6.0 e v1.6.1 pelos links.

@@ -105,7 +105,7 @@ class Ferramentas:
                     return erro
                 frase = f"enviar para {contato} no WhatsApp: {args.get('mensagem', '')}"
             elif nome == "energia":
-                frase = f"{alvo} o computador"
+                frase = "encerrar a sessão do Windows" if alvo == "sair" else f"{alvo} o computador"
             elif nome == "trocar_modo":
                 frase = f"mudar para o Modo {'Local' if args.get('modo') == 'local' else 'Híbrido'} e reiniciar"
             else:
@@ -113,7 +113,8 @@ class Ferramentas:
                 frase = f"{nome.replace('_', ' ')}" + (f" ({detalhe})" if detalhe else "")
             self.pendente = (nome, args, time.time() + 40)
             aviso = "Isso veio de um conteúdo de fora. " if externo else ""
-            return f"CONFIRMAR: {aviso}Confirma que devo {frase}?"
+            self.pergunta = f"{aviso}Confirma que devo {frase}?"  # a Ilha mostra com os botões Sim/Não
+            return f"CONFIRMAR: {self.pergunta}"
         r = self._rodar(nome, args)
         if nome in LEEM_DE_FORA:
             self._desde_fora = 0
@@ -790,17 +791,31 @@ class Ferramentas:
                 fazer = lambda: ctypes.windll.user32.PostMessageW(0xFFFF, 0x0112, 0xF170, 2)  # SC_MONITORPOWER: desligar
             else:
                 fazer = lambda: ctypes.windll.powrprof.SetSuspendState(acao == "hibernar", False, False)
-            threading.Timer(6, fazer).start()  # dá tempo de ele responder antes
+            self._timer_energia = threading.Timer(6, fazer)  # dá tempo de ele responder antes (e de cancelar)
+            self._timer_energia.start()
+            self.energia_agendada = (acao, time.time() + 6)
             return f"Vou {acao} o computador em alguns segundos."
+        if acao == "sair":  # o shutdown /l não aceita espera: o atraso (cancelável) fica aqui
+            import threading
+            self._timer_energia = threading.Timer(15, lambda: subprocess.run(["shutdown", "/l"], creationflags=SEM_JANELA))
+            self._timer_energia.start()
+            self.energia_agendada = (acao, time.time() + 15)
+            return "Vou encerrar a sessão do Windows em 15 segundos. Para desistir, diga: cancele o desligamento."
         flag = {"desligar": "/s", "reiniciar": "/r"}.get(acao)
         if not flag:
             return "ERRO: ação inválida."
         subprocess.run(["shutdown", flag, "/t", "30"], check=True, creationflags=SEM_JANELA)
+        self.energia_agendada = (acao, time.time() + 30)  # a Ilha mostra a contagem com o botão Cancelar
         return f"Vou {acao} em 30 segundos. Para desistir, diga: cancele o desligamento."
 
     def cancelar_desligamento(self):
+        timer, self._timer_energia = getattr(self, "_timer_energia", None), None
+        havia = bool(timer and timer.is_alive())
+        if timer:
+            timer.cancel()
+        self.energia_agendada = None
         r = subprocess.run(["shutdown", "/a"], capture_output=True, creationflags=SEM_JANELA)
-        return "Desligamento cancelado." if r.returncode == 0 else "Não havia desligamento agendado."
+        return "Desligamento cancelado." if r.returncode == 0 or havia else "Não havia desligamento agendado."
 
     # ---------- lembretes e memória ----------
     def criar_lembrete(self, **k):
@@ -957,8 +972,8 @@ ESQUEMAS = [
                         "Use quando pedirem para você se apresentar, dizer quem é ou o que sabe fazer. "
                         "Chame sem dizer nada antes: o texto da apresentação é falado automaticamente"),
     _f("bloquear_tela", "Bloqueia a tela do Windows"),
-    _f("energia", "Desliga, reinicia, suspende (modo de espera) ou hiberna o computador", ["acao"],
-       acao={"type": "string", "enum": ["desligar", "reiniciar", "suspender", "hibernar"]}),
+    _f("energia", "Desliga, reinicia, suspende (modo de espera), hiberna o computador ou encerra a sessão (sair)", ["acao"],
+       acao={"type": "string", "enum": ["desligar", "reiniciar", "suspender", "hibernar", "sair"]}),
     _f("cancelar_desligamento", "Cancela um desligamento agendado"),
     _f("criar_lembrete", "Cria lembrete, alarme ou timer. Use em_minutos OU data_hora", ["texto"],
        texto="o que lembrar", em_minutos={"type": "number", "description": "daqui a quantos minutos"},

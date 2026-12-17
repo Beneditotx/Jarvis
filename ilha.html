@@ -1,0 +1,688 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<style>
+  /* Ilha do Jarvis (Fase A: protótipo visual). Mesma janela da pílula; o Python recorta a forma de cada estado:
+     mini (150x30), barra (372x38, mouse por cima), ilha (780x450, abas). Medidas em pixels do desenho. */
+  :root { --destaque:#22d3ee; --destaque2:#3d8bff; --fundo:#03070d; --vidro:rgba(10,18,30,.92); --borda:rgba(120,200,255,.14);
+          --texto:#e6f4ff; --sub:#8aa6b8; --cor:#22d3ee; --pulso:3s; }
+  body.t-aurora { --destaque:#a78bfa; --destaque2:#3cf7a8; }
+  body.t-esmeralda { --destaque:#3cf7a8; --destaque2:#16a37a; }
+  body.t-ambar { --destaque:#ffb020; --destaque2:#ff7a1a; }
+  body.t-oceano { --destaque:#38bdf8; --destaque2:#0e5fae; }
+  body.t-claro { --fundo:#dfe8f1; --vidro:rgba(240,246,252,.94); --borda:rgba(20,60,100,.16); --texto:#0b1724; --sub:#4a6074; --destaque:#0a84c6; --destaque2:#3d8bff; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  html, body { background:#06080c; overflow:hidden; user-select:none; width:100%; height:100%;
+               font-family:"Bahnschrift","Segoe UI",sans-serif; color:var(--texto); }
+  .ic { font-family:"Segoe Fluent Icons","Segoe MDL2 Assets"; font-style:normal; }
+  small { font-size:12px; }
+  button { font:inherit; color:inherit; background:none; border:0; cursor:pointer; }
+  button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline:2px solid var(--destaque); outline-offset:2px; border-radius:8px; }
+
+  /* ---------- mini pílula e barra (topo, centradas) ---------- */
+  #topo { position:absolute; top:0; left:50%; transform:translateX(-50%); width:372px; height:38px; display:flex;
+          align-items:center; justify-content:center; gap:10px; padding-bottom:2px; cursor:pointer; }
+  body.mini #topo { width:150px; height:30px; }
+  .ponto { width:8px; height:8px; border-radius:50%; background:var(--cor); box-shadow:0 0 6px var(--cor);
+           animation:pulsar var(--pulso) ease-in-out infinite; flex:none; }
+  body.e-repouso .ponto, body.e-jogo .ponto { animation:none; }  /* parado quando nada acontece */
+  @keyframes pulsar { 50% { transform:scale(.6); opacity:.6; } }
+  .anel { width:12px; height:12px; border-radius:50%; border:2px solid transparent; border-top-color:var(--cor); border-right-color:var(--cor);
+          animation:girar .7s linear infinite; flex:none; display:none; }
+  @keyframes girar { to { transform:rotate(360deg); } }
+  body.e-pensando .anel { display:block; } body.e-pensando #topo .ponto { display:none; }
+  #rotulo { font-size:12px; letter-spacing:2px; color:var(--cor); white-space:nowrap; }
+  body.mini.e-repouso #rotulo { color:var(--sub); font-variant-numeric:tabular-nums; letter-spacing:1px; }
+  .onda { display:none; align-items:center; gap:2px; height:14px; }
+  .onda i { width:3px; height:100%; border-radius:2px; background:var(--cor); transform:scaleY(.3); animation:onda .9s ease-in-out infinite; }
+  .onda i:nth-child(2) { animation-delay:-.7s } .onda i:nth-child(3) { animation-delay:-.4s } .onda i:nth-child(4) { animation-delay:-.2s } .onda i:nth-child(5) { animation-delay:-.55s }
+  @keyframes onda { 50% { transform:scaleY(1); } }
+  body.e-ouvindo .onda, body.e-falando .onda { display:flex; }
+  #ic-estado { display:none; font-size:14px; color:var(--cor); }
+  body.e-energia #ic-estado, body.e-ferramenta #ic-estado, body.e-confirmacao #ic-estado, body.e-erro #ic-estado, body.e-ditado #ic-estado, body.e-ouvindo #ic-estado { display:inline; }
+  body.e-energia #topo .ponto, body.e-ferramenta #topo .ponto, body.e-confirmacao #topo .ponto, body.e-erro #topo .ponto, body.e-ditado #topo .ponto, body.e-ouvindo #topo .ponto { display:none; }
+  .extra { display:none; align-items:center; gap:8px; font-size:12px; }
+  body.barra .extra { display:flex; }
+  #hora { color:var(--sub); font-variant-numeric:tabular-nums; }
+  .bt { font-size:14px; color:var(--sub); padding:4px 5px; border-radius:6px; }
+  .bt:hover { color:var(--destaque); background:rgba(34,211,238,.12); }
+  body.ilha #topo { display:none; }
+
+  /* ---------- Ilha aberta ---------- */
+  #ilha:focus { outline:none; }
+  /* flutua 12 px abaixo do topo, 4 cantos de 24 px (MARGEM_ILHA e RAIO_ILHA no Python, que recorta igual) */
+  #ilha { position:absolute; top:12px; left:50%; width:780px; height:450px; transform:translateX(-50%) translateY(-10px) scale(.97);
+          opacity:0; pointer-events:none; transition:opacity .18s ease, transform .22s cubic-bezier(.2,.8,.2,1);
+          background:rgba(var(--tinta-cor),.97); border-radius:24px; overflow:hidden;
+          box-shadow:inset 0 1px 0 rgba(255,255,255,.10); display:flex; flex-direction:column; }
+  /* vidro fosco: o Python manda o que está atrás já desfocado (--atras); a tinta por cima dá a cor do tema */
+  /* o Python repete esta conta no anel suave da borda (tinta() avisa a cor e a opacidade) */
+  :root { --tinta:.81; --tinta-cor:10,18,30; }
+  body.t-claro { --tinta-cor:240,246,252; }
+  body #ilha.vidro { background:linear-gradient(180deg, rgba(var(--tinta-cor),calc(var(--tinta) + .08)), rgba(var(--tinta-cor),var(--tinta))), var(--atras) center / 100% 100%; }
+  /* superfícies de leitura: um véu da tinta por cima do vidro (≈0,9 de opacidade efetiva atrás de texto e botões) */
+  .cartao, .acao, #campo input, .seg, .tema, #f-saida textarea { background:rgba(var(--tinta-cor),.5); }
+  body.t-claro .cartao, body.t-claro .acao, body.t-claro .tema { background:rgba(255,255,255,.6); }
+  body.ilha #ilha { opacity:1; transform:translateX(-50%); pointer-events:auto; }
+  #cab { height:46px; display:flex; align-items:center; gap:10px; padding:0 14px 0 20px; font-size:14px; border-bottom:1px solid var(--borda); flex:none; }
+  #cab .ponto { margin-right:2px; }
+  #cab-estado { color:var(--cor); font-size:12px; letter-spacing:1.5px; }
+  #cab-info { color:var(--sub); flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #cab .hora { color:var(--sub); font-variant-numeric:tabular-nums; margin-right:4px; }
+  #abas { display:flex; gap:4px; padding:8px 14px 0; flex:none; }
+  .aba { padding:8px 14px; border-radius:10px 10px 0 0; font-size:14px; color:var(--sub); }
+  .aba:hover { color:var(--texto); }
+  .aba[aria-selected="true"] { color:var(--texto); background:rgba(120,200,255,.07); box-shadow:inset 0 -2px 0 var(--destaque); }
+  #paineis { flex:1; padding:14px 20px 12px; overflow:hidden; }
+  .painel { display:none; height:100%; }
+  .painel.ativo { display:block; animation:entrar .2s ease; }
+  @keyframes entrar { from { opacity:0; transform:translateY(4px); } }
+  #rodape { display:none; height:30px; align-items:center; gap:6px; padding:0 18px; font-size:12px; color:var(--sub); border-top:1px solid var(--borda); flex:none; }
+  body.dev #rodape { display:flex; }   /* barra de estados: só no modo protótipo (Aparência) */
+  #rodape b { color:#ffb020; font-weight:normal; letter-spacing:1.5px; margin-right:6px; }
+  #rodape button { padding:2px 8px; border-radius:6px; border:1px solid var(--borda); color:var(--sub); }
+  #rodape button[aria-pressed="true"] { color:var(--fundo); background:var(--destaque); border-color:transparent; }
+
+  .grade { display:grid; gap:10px; }
+  .cartao { border:1px solid var(--borda); border-radius:14px; padding:12px 14px; }
+  .cartao h4 { font-size:12px; letter-spacing:.3px; color:var(--sub); font-weight:normal; margin-bottom:10px; }
+  .rot { display:inline-block; font-size:12px; letter-spacing:1px; color:#ffb020; border:1px solid rgba(255,176,32,.4); border-radius:5px; padding:0 5px; margin-left:6px; vertical-align:middle; }
+  .botoes { display:flex; flex-wrap:wrap; gap:8px; }
+  .acao { display:flex; align-items:center; gap:7px; height:36px; padding:0 14px; border-radius:10px; border:1px solid var(--borda); font-size:14px; }
+  .acao:hover:not(:disabled) { border-color:rgba(255,255,255,.28); }
+  body.t-claro .acao:hover:not(:disabled) { border-color:rgba(20,60,100,.35); }
+  .acao:disabled { opacity:.4; cursor:not-allowed; }
+  .acao.forte { background:var(--destaque); color:#031018; border:0; font-weight:600; }
+  body.t-claro .acao.forte { color:#fff; }
+  .acao.forte:hover:not(:disabled) { filter:brightness(1.08); }
+  .acao.leve { background:none; border-color:transparent; color:#a9c1d1; height:32px; padding:0 10px; }
+  body.t-claro .acao.leve { color:var(--sub); }
+  .acao.leve:hover:not(:disabled) { color:var(--texto); border-color:var(--borda); }
+
+  /* Jarvis */
+  #p-jarvis .grade { grid-template-columns:170px 1fr; height:100%; gap:16px; }
+  #orbe { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; }
+  #orbe .circ { width:84px; height:84px; border-radius:50%; border:1.5px solid var(--cor); box-shadow:0 0 10px color-mix(in srgb, var(--cor) 35%, transparent);
+                display:flex; align-items:center; justify-content:center; font-size:26px; color:var(--cor); transition:border-color .3s, color .3s; }
+  body.e-pensando #orbe .circ { border-color:transparent; border-top-color:var(--cor); border-left-color:var(--cor); animation:girar 1s linear infinite; }
+  #orbe .nome { font-size:14px; color:var(--texto); text-align:center; }
+  .onda-orbe { display:none; align-items:center; gap:3px; height:18px; }
+  .onda-orbe i { width:3px; height:100%; border-radius:2px; background:var(--cor); transform:scaleY(.3); animation:onda .9s ease-in-out infinite; }
+  .onda-orbe i:nth-child(2n) { animation-delay:-.45s } .onda-orbe i:nth-child(3n) { animation-delay:-.7s }
+  body.e-ouvindo .onda-orbe, body.e-falando .onda-orbe { display:flex; }   /* onda só ouvindo/falando */
+  .col { display:flex; flex-direction:column; min-width:0; }
+  #ultima { flex:1; font-size:14px; color:var(--texto); line-height:1.5; overflow:hidden; margin-bottom:12px; padding:12px 14px; border-radius:14px; border:1px solid var(--borda); }
+  #u-voce { color:var(--sub); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-bottom:4px; }
+  #u-jarvis { display:-webkit-box; -webkit-line-clamp:6; -webkit-box-orient:vertical; overflow:hidden; }
+  #campo { display:flex; gap:8px; margin-bottom:12px; }
+  #campo input { flex:1; height:40px; border:1px solid var(--borda); border-radius:10px; padding:0 12px; color:var(--texto); font:inherit; font-size:14px; }
+  #campo input::placeholder { color:var(--sub); }
+  body.t-claro #campo input { background:#fff; }
+  #campo .acao { height:40px; padding:0 18px; }
+  .botoes.leves { margin-top:6px; gap:2px; }
+  #aviso { display:none; margin-bottom:12px; border-radius:12px; padding:10px 12px; font-size:14px; align-items:center; gap:10px; }
+  #aviso.on { display:flex; }
+  #aviso.ambar { background:color-mix(in srgb, rgb(var(--tinta-cor)) 78%, #ffb020); border:1px solid rgba(255,176,32,.5); }
+  #aviso.vermelho { background:color-mix(in srgb, rgb(var(--tinta-cor)) 78%, #ff4d5e); border:1px solid rgba(255,77,94,.5); animation:alerta .6s ease 2; }
+  #aviso.azul { background:color-mix(in srgb, rgb(var(--tinta-cor)) 80%, #3d8bff); border:1px solid rgba(61,139,255,.5); }
+  @keyframes alerta { 50% { box-shadow:0 0 18px rgba(255,77,94,.6); } }
+  #aviso .txt { flex:1; }
+  #aviso .acao { padding:0 18px; }
+
+  /* Mídia */
+  #p-midia .grade { grid-template-columns:150px 1fr; align-items:center; }
+  .capa { background-size:cover !important; background-position:center !important; }
+  .capa.com-capa { font-size:0; box-shadow:0 10px 30px rgba(0,0,0,.4); }
+  #p-midia.parado .ondas-midia i { opacity:.18; }
+  .tile.clica { cursor:pointer; text-align:left; align-items:flex-start; font:inherit; color:inherit; }
+  #md-titulo { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; } .tile.clica:hover { border-color:var(--destaque); }
+  .tile.ligado .ic { color:#ffb020; }
+  .capa { width:150px; height:150px; border-radius:16px; background:linear-gradient(135deg, var(--destaque2), var(--destaque)); display:flex; align-items:center; justify-content:center; font-size:46px; color:rgba(3,16,24,.7); }
+  .titulo { font-size:20px; margin-bottom:4px; } .artista { color:var(--sub); font-size:14px; margin-bottom:14px; }
+  .prog { height:5px; border-radius:3px; background:rgba(120,200,255,.15); margin:6px 0; overflow:hidden; }
+  .prog i { display:block; height:100%; width:38%; background:linear-gradient(90deg, var(--destaque2), var(--destaque)); }
+  .tempos { display:flex; justify-content:space-between; font-size:12px; color:var(--sub); font-variant-numeric:tabular-nums; }
+  .controles { display:flex; align-items:center; gap:14px; margin:12px 0; }
+  .controles button { font-size:18px; padding:6px; border-radius:50%; color:var(--texto); }
+  .controles .play { width:44px; height:44px; background:var(--destaque); color:#031018; }
+  .ondas-midia { display:flex; align-items:flex-end; gap:3px; height:34px; margin-top:6px; }
+  .ondas-midia i { flex:1; background:linear-gradient(0deg, var(--destaque2), var(--destaque)); border-radius:2px; opacity:.55; }
+  input[type=range] { width:100%; accent-color:var(--destaque); }
+
+  /* Central e Sistema */
+  #p-central .grade { grid-template-columns:repeat(4, 1fr); }
+  .tile { display:flex; flex-direction:column; gap:6px; }
+  .tile .ic { font-size:18px; color:var(--destaque); }
+  .tile .v { font-size:16px; } .tile .s { font-size:12px; color:var(--sub); }
+  .energia { grid-column:1 / -1; }
+  .energia .acao { flex:1; justify-content:center; }
+  #p-sistema .grade { grid-template-columns:220px 1fr 1fr; }
+  .relogio { font-size:44px; font-variant-numeric:tabular-nums; letter-spacing:1px; }
+  .data { color:var(--sub); font-size:14px; margin-top:2px; text-transform:capitalize; }
+  .med { margin-bottom:10px; } .med .l { display:flex; justify-content:space-between; font-size:12px; margin-bottom:4px; }
+  .med .l span:last-child { color:var(--sub); font-variant-numeric:tabular-nums; }
+  .barra-m { height:6px; border-radius:3px; background:rgba(120,200,255,.13); overflow:hidden; }
+  .barra-m i { display:block; height:100%; width:0; background:linear-gradient(90deg, var(--destaque2), var(--destaque)); transition:width .4s ease; }
+  .lista-j div { display:flex; justify-content:space-between; font-size:12px; padding:4px 0; border-bottom:1px solid var(--borda); }
+  .lista-j span:last-child { color:var(--sub); }
+
+  /* Ferramentas e Aparência */
+  #p-ferramentas .grade { grid-template-columns:repeat(4, 1fr); }
+  .ferr { display:flex; flex-direction:column; align-items:flex-start; gap:6px; text-align:left; min-height:78px; padding:10px 14px; }
+  #f-saida { margin-top:10px; padding:10px 14px; font-size:12px; max-height:112px; overflow:auto; user-select:text; }
+  #f-saida .linha-s { display:flex; align-items:center; gap:10px; margin-bottom:6px; }
+  #f-saida textarea { width:100%; height:52px; resize:none; background:rgba(0,0,0,.25); border:1px solid var(--borda); border-radius:8px; color:var(--texto); font:inherit; padding:6px 8px; }
+  #f-saida pre { white-space:pre-wrap; font:inherit; color:var(--texto); }
+  .amostra { width:34px; height:34px; border-radius:8px; border:1px solid var(--borda); }
+  #f-saida .acao { padding:5px 10px; }
+  .ferr .ic { font-size:22px; color:var(--destaque); } .ferr b { font-weight:normal; font-size:14px; } .ferr small { color:var(--sub); font-size:12px; }
+  #p-aparencia .grade { grid-template-columns:1fr 1fr; }
+  .temas { display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; }
+  .tema { padding:10px; border-radius:10px; border:1px solid var(--borda); font-size:12px; text-align:left; }
+  .tema i { display:block; height:18px; border-radius:6px; margin-bottom:6px; }
+  .tema[aria-pressed="true"] { border-color:var(--destaque); box-shadow:0 0 0 1px var(--destaque); }
+  .linha { display:flex; align-items:center; justify-content:space-between; gap:10px; font-size:12px; margin-bottom:10px; }
+  .seg { display:flex; border:1px solid var(--borda); border-radius:8px; overflow:hidden; }
+  .seg button { padding:5px 10px; font-size:12px; color:var(--sub); }
+  .seg button[aria-pressed="true"] { background:var(--destaque); color:#031018; }
+  #toast { position:absolute; left:50%; bottom:20px; transform:translateX(-50%); background:rgba(3,7,13,.92); border:1px solid var(--borda);
+           border-radius:10px; padding:7px 14px; font-size:12px; color:var(--texto); opacity:0; transition:opacity .2s; pointer-events:none; }
+  #toast.on { opacity:1; }
+
+  body.parado *, body.parado *::before { animation:none !important; transition:none !important; }
+  @media (prefers-reduced-motion: reduce) { *, *::before { animation:none !important; transition:none !important; } }
+</style>
+</head>
+<body class="mini e-repouso">
+<div id="topo" title="Clique para abrir a Ilha">
+  <span class="ponto"></span><span class="anel"></span><i class="ic" id="ic-estado"></i>
+  <span class="onda"><i></i><i></i><i></i><i></i><i></i></span>
+  <span id="rotulo">--:--</span>
+  <span class="extra">
+    <span id="hora">--:--</span>
+    <button class="bt ic" data-cmd="whatsapp" title="WhatsApp">&#xE8BD;</button>
+    <button class="bt ic" data-cmd="abrir" title="Abrir a esfera">&#xE740;</button>
+    <button class="bt ic" data-cmd="ajustes" title="Ajustes">&#xE713;</button>
+    <button class="bt ic" id="b-expandir" title="Abrir a Ilha">&#xE70D;</button>
+  </span>
+</div>
+
+<section id="ilha" role="dialog" aria-label="Ilha do Jarvis" tabindex="-1">
+  <div id="cab">
+    <span class="ponto"></span><span id="cab-estado">ONLINE</span>
+    <span id="cab-info">Híbrido · Claude Haiku · ElevenLabs</span>
+    <span class="hora" id="cab-hora">--:--</span>
+    <button class="bt ic" id="b-apps" title="Apps (Launchpad)">&#xE71D;</button>
+    <button class="bt ic" id="b-dock" title="Mostrar/ocultar o dock">&#xE8A9;</button>
+    <button class="bt ic" data-cmd="whatsapp" title="WhatsApp">&#xE8BD;</button>
+    <button class="bt ic" id="b-fechar" title="Recolher (Esc)">&#xE70E;</button>
+  </div>
+  <div id="abas" role="tablist">
+    <button class="aba" role="tab" data-p="jarvis" aria-selected="true">Jarvis</button>
+    <button class="aba" role="tab" data-p="midia" aria-selected="false">Mídia</button>
+    <button class="aba" role="tab" data-p="central" aria-selected="false">Central</button>
+    <button class="aba" role="tab" data-p="sistema" aria-selected="false">Sistema</button>
+    <button class="aba" role="tab" data-p="ferramentas" aria-selected="false">Ferramentas</button>
+    <button class="aba" role="tab" data-p="aparencia" aria-selected="false">Aparência</button>
+  </div>
+  <div id="paineis">
+    <!-- 1. Jarvis -->
+    <div class="painel ativo" id="p-jarvis" role="tabpanel">
+      <div class="grade">
+        <div id="orbe"><div class="circ ic" id="orbe-ic">&#xE720;</div>
+          <div class="onda-orbe"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+          <div class="nome" id="orbe-nome">Pronto para ouvir</div></div>
+        <div class="col">
+          <div id="aviso"><i class="ic" id="aviso-ic"></i><span class="txt" id="aviso-txt"></span><span class="botoes" id="aviso-bts"></span></div>
+          <div id="ultima" class="cartao"><div id="u-voce"></div><div id="u-jarvis">Ainda sem conversa nesta sessão.</div></div>
+          <div id="campo"><input id="entrada" placeholder="Fale ou digite para o Jarvis..." maxlength="500" aria-label="Fale ou digite para o Jarvis">
+            <button class="acao forte" id="b-enviar" disabled>Enviar</button></div>
+          <div class="botoes">
+            <button class="acao forte" data-acao="ouvir"><i class="ic">&#xE720;</i>Ouvir agora</button>
+            <button class="acao" data-acao="parar" data-sempre id="b-parar"><i class="ic">&#xE71A;</i>Parar fala</button>
+            <button class="acao" data-cmd="abrir"><i class="ic">&#xE740;</i>Abrir esfera</button>
+          </div>
+          <div class="botoes leves">
+            <button class="acao leve" data-acao="nova"><i class="ic">&#xE710;</i>Nova conversa</button>
+            <button class="acao leve" data-acao="ditado"><i class="ic">&#xE765;</i>Ditado</button>
+            <button class="acao leve" data-acao="dispensar" data-sempre><i class="ic">&#xE711;</i>Dispensar</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <!-- 2. Mídia -->
+    <div class="painel" id="p-midia" role="tabpanel">
+      <div class="grade">
+        <div class="capa ic" id="md-capa">&#xE8D6;</div>
+        <div>
+          <div class="titulo" id="md-titulo">Nada tocando</div>
+          <div class="artista" id="md-artista">Toque algo em qualquer app (navegador, Spotify...) e aparece aqui.</div>
+          <div class="prog"><i id="md-prog" style="width:0"></i></div><div class="tempos"><span id="md-pos">--:--</span><span id="md-fim">--:--</span></div>
+          <div class="controles">
+            <button class="ic" data-midia="anterior" title="Anterior">&#xE892;</button>
+            <button class="ic play" data-midia="tocar_pausar" title="Tocar/pausar" id="md-play">&#xE768;</button>
+            <button class="ic" data-midia="proxima" title="Próxima">&#xE893;</button>
+            <button class="ic" id="md-mudo" title="Mudo" style="margin-left:18px;font-size:15px;color:var(--sub)">&#xE767;</button>
+            <input type="range" min="0" max="100" value="0" style="width:160px" class="vol" aria-label="Volume do Windows">
+          </div>
+          <div class="ondas-midia" id="ondas-midia"></div>
+        </div>
+      </div>
+    </div>
+    <!-- 3. Central -->
+    <div class="painel" id="p-central" role="tabpanel">
+      <div class="grade">
+        <div class="cartao tile"><i class="ic">&#xE767;</i><div class="v" id="c-vol">Volume</div><input type="range" min="0" max="100" value="0" class="vol" aria-label="Volume do Windows"><div class="s">Alto-falante padrão</div></div>
+        <button class="cartao tile clica" id="c-mudo"><i class="ic">&#xE74F;</i><div class="v">Mudo</div><div class="s" id="c-mudo-s">--</div></button>
+        <div class="cartao tile"><i class="ic">&#xE83F;</i><div class="v" id="c-bat">--</div><div class="s" id="c-bat-s">Bateria (real)</div></div>
+        <div class="cartao tile"><i class="ic">&#xE7FC;</i><div class="v">Modo jogo</div><div class="s">Entra sozinho com o jogo</div></div>
+        <div class="cartao tile"><i class="ic">&#xE701;</i><div class="v" id="c-wifi">Wi-Fi</div><div class="s" id="c-wifi-s">--</div></div>
+        <div class="cartao tile"><i class="ic">&#xE702;</i><div class="v">Bluetooth</div><div class="s" id="c-bt">--</div></div>
+        <div class="cartao tile"><i class="ic">&#xE720;</i><div class="v">Microfone</div><div class="s">Em uso pelo Jarvis</div></div>
+        <div class="cartao tile"><i class="ic">&#xE714;</i><div class="v">Câmera</div><div class="s">Gestos desligados</div></div>
+        <div class="cartao energia"><h4>Energia · sempre pede confirmação</h4>
+          <div class="botoes">
+            <button class="acao" data-energia="suspender"><i class="ic">&#xE708;</i>Dormir</button>
+            <button class="acao" data-energia="bloquear"><i class="ic">&#xE72E;</i>Bloquear</button>
+            <button class="acao" data-energia="reiniciar"><i class="ic">&#xE72C;</i>Reiniciar</button>
+            <button class="acao" data-energia="sair"><i class="ic">&#xE748;</i>Sair</button>
+            <button class="acao" data-energia="desligar"><i class="ic">&#xE7E8;</i>Desligar</button>
+          </div></div>
+      </div>
+    </div>
+    <!-- 4. Sistema -->
+    <div class="painel" id="p-sistema" role="tabpanel">
+      <div class="grade">
+        <div class="cartao"><div class="relogio" id="s-hora">--:--</div><div class="data" id="s-data"></div>
+          <h4 style="margin-top:18px">Rede</h4><div class="lista-j"><div><span>Download</span><span id="s-rd">--</span></div><div><span>Upload</span><span id="s-ru">--</span></div></div></div>
+        <div class="cartao"><h4>Hardware</h4>
+          <div class="med"><div class="l"><span>CPU</span><span id="m-cpu">--</span></div><div class="barra-m"><i id="b-cpu"></i></div></div>
+          <div class="med"><div class="l"><span>Memória</span><span id="m-ram">--</span></div><div class="barra-m"><i id="b-ram"></i></div></div>
+          <div class="med"><div class="l"><span>GPU</span><span id="m-gpu">--</span></div><div class="barra-m"><i id="b-gpu"></i></div></div>
+          <div class="med"><div class="l"><span>VRAM</span><span id="m-vram">--</span></div><div class="barra-m"><i id="b-vram"></i></div></div>
+          <div class="med"><div class="l"><span>Disco</span><span id="m-disco">--</span></div><div class="barra-m"><i id="b-disco"></i></div></div>
+        </div>
+        <div class="cartao"><h4>Jarvis</h4>
+          <div class="lista-j">
+            <div><span>Modo</span><span id="s-modo">--</span></div>
+            <div><span>Cérebro</span><span id="s-cerebro">--</span></div>
+            <div><span>Voz</span><span id="s-voz">--</span></div>
+            <div><span>Latência da 1ª frase</span><span id="s-lat">indisponível</span></div>
+            <div><span>Temperaturas</span><span id="m-temp">--</span></div>
+            <div><span>Bateria</span><span id="m-bat">--</span></div>
+          </div></div>
+      </div>
+    </div>
+    <!-- 5. Ferramentas -->
+    <div class="painel" id="p-ferramentas" role="tabpanel">
+      <div class="grade">
+        <button class="cartao ferr" id="f-conv"><i class="ic">&#xE8AB;</i><b>Conversor</b><small>Converter arquivos</small></button>
+        <button class="cartao ferr" data-ferr="ocr" data-espera="RECORTE"><i class="ic">&#xE8D2;</i><b>OCR da tela</b><small>Recorte vira texto copiado</small></button>
+        <button class="cartao ferr" data-ferr="captura" data-espera="RECORTE"><i class="ic">&#xE722;</i><b>Captura</b><small>Recorte para colar</small></button>
+        <button class="cartao ferr" data-ferr="cor" data-espera="CTRL = COR"><i class="ic">&#xE790;</i><b>Seletor de cor</b><small>Aponte e aperte Ctrl</small></button>
+        <button class="cartao ferr" data-ferr="pomodoro"><i class="ic">&#xE916;</i><b>Pomodoro</b><small>Lembrete em 25 min</small></button>
+        <button class="cartao ferr" id="f-nota"><i class="ic">&#xE70B;</i><b>Nota rápida</b><small>Salva em Documentos\Jarvis</small></button>
+        <button class="cartao ferr" data-ferr="texto_copiado"><i class="ic">&#xE77F;</i><b>Texto copiado</b><small>O Jarvis lê e resume</small></button>
+        <button class="cartao ferr" id="f-apps"><i class="ic">&#xE71D;</i><b>Apps</b><small>Abrir o Launchpad</small></button>
+      </div>
+      <div class="cartao" id="f-saida" hidden></div>
+    </div>
+    <!-- 6. Aparência -->
+    <div class="painel" id="p-aparencia" role="tabpanel">
+      <div class="grade">
+        <div class="cartao"><h4>Tema</h4>
+          <div class="temas" id="temas"></div></div>
+        <div class="cartao">
+          <div class="linha"><span>Opacidade do vidro</span><input type="range" id="opac" min="40" max="100" value="68" style="width:150px" aria-label="Opacidade do vidro"></div>
+          <div class="linha"><span>Lado do dock</span><div class="seg" id="seg-dock"><button aria-pressed="false" data-v="esquerda">Esquerda</button><button aria-pressed="true" data-v="direita">Direita</button></div></div>
+          <div class="linha"><span>Reduzir movimento</span><div class="seg" id="seg-mov"><button aria-pressed="true" data-v="0">Não</button><button aria-pressed="false" data-v="1">Sim</button></div></div>
+          <div class="linha"><span>Vidro fosco <small style="color:var(--sub)">(desligado gasta menos)</small></span><div class="seg" id="seg-vidro"><button aria-pressed="true" data-v="1">Sim</button><button aria-pressed="false" data-v="0">Não</button></div></div>
+          <div class="linha"><span>Modo protótipo <small style="color:var(--sub)">(barra de estados)</small></span><div class="seg" id="seg-dev"><button aria-pressed="false" data-v="1">Sim</button><button aria-pressed="true" data-v="0">Não</button></div></div>
+          <div class="linha" style="margin-top:16px"><span>Voltar para a pílula de antes</span><button class="acao" id="b-voltar">Voltar para a esfera</button></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div id="rodape"><b>VISUAL</b>Ver estado (só na tela):</div>
+  <div id="toast"></div>
+</section>
+
+<script>
+const api = () => window.pywebview && pywebview.api;
+const $ = id => document.getElementById(id);
+// estado visual: [rótulo curto (seguro), cor, pulso, ícone da mini pílula]
+const VISUAL = {
+  repouso:["ONLINE","#22d3ee",3,""], ouvindo:["OUVINDO","#3cf7a8",.6,"&#xE720;"], pensando:["PENSANDO","#8b7bff",1,""],
+  falando:["FALANDO","#ffb020",.45,""], ferramenta:["FERRAMENTA: CLIMA","#3d8bff",1.2,"&#xE90F;"],
+  confirmacao:["CONFIRMAÇÃO PENDENTE","#ffb020",1,"&#xE7BA;"], erro:["ERRO","#ff4d5e",.8,"&#xE783;"],
+  ditado:["DITADO","#22d3ee",2,"&#xE765;"], aguardando:["","#3cf7a8",1,"&#xE790;"], energia:["ENERGIA","#ff4d5e",.8,"&#xE7E8;"], jogo:["MODO JOGO","#5a707c",4,""], carregando:["INICIALIZANDO","#ffb020",1.2,""],
+};
+const DO_PYTHON = { pronto:"repouso", iniciando:"carregando" };
+const NOMES = { repouso:"Pronto para ouvir", ouvindo:"Ouvindo", pensando:"Pensando", falando:"Falando", ferramenta:"Usando uma ferramenta",
+                confirmacao:"Esperando sua resposta", erro:"Algo deu errado", ditado:"Ditado ligado", jogo:"Modo jogo", carregando:"Inicializando", aguardando:"Aguardando" };  // nomes do laço do HUD -> estado visual
+let segurar = false, aguardando = null;   // diálogo do conversor ou ferramenta em andamento: não recolhe no blur
+let real = "repouso", teste = null, aberto = false, metricasT = null, ferrT = null, dados = {}, chaveAviso = null;
+
+function toast(t) { const e = $("toast"); e.textContent = t; e.classList.add("on"); clearTimeout(e._t); e._t = setTimeout(() => e.classList.remove("on"), 1800); }
+function hora() { return new Date().toLocaleTimeString("pt-BR", { hour:"2-digit", minute:"2-digit" }); }
+
+function desenhar() {
+  const e = teste || (aguardando ? "aguardando" : dados.energia ? "energia" : dados.pergunta ? "confirmacao" : dados.ditando ? "ditado" : real), v = VISUAL[e] || [String(e).toUpperCase(), "#22d3ee", 3, ""];
+  const raiz = document.documentElement.style;
+  raiz.setProperty("--cor", v[1]); raiz.setProperty("--pulso", `${v[2]}s`);
+  document.body.className = document.body.className.replace(/\be-\S+/g, "").trim() + ` e-${e}`;
+  const h = hora();
+  if (e === "energia" && !teste) { const n = { suspender:"DORMINDO", sair:"SAINDO", desligar:"DESLIGANDO", reiniciar:"REINICIANDO", hibernar:"HIBERNANDO" };
+    v[0] = `${n[dados.energia[0]] || "ENERGIA"} EM ${dados.energia[1]} s`; }
+  $("rotulo").textContent = e === "repouso" ? (aberto === true ? "JARVIS" : h)
+    : e === "energia" && !teste ? `${dados.energia[1]} s` : e === "aguardando" ? aguardando : v[0].replace("FERRAMENTA: ", "");
+  $("ic-estado").innerHTML = v[3];
+  $("hora").textContent = h; $("cab-hora").textContent = h;
+  $("cab-estado").textContent = v[0];
+  $("orbe-nome").textContent = NOMES[e] || v[0][0] + v[0].slice(1).toLowerCase();
+  $("orbe-ic").innerHTML = v[3] || "&#xE720;";
+  const chave = e + "|" + (teste ? "" : dados.pergunta || (dados.energia || [""])[0]);
+  if (e === "energia" && !teste && chave === chaveAviso) $("aviso-txt").textContent = `${v[0][0] + v[0].slice(1).toLowerCase()}. Ainda dá para cancelar.`;
+  if (chave !== chaveAviso) { chaveAviso = chave; aviso(e); }
+  document.querySelectorAll("#p-jarvis [data-acao]:not([data-sempre]), #b-enviar, #entrada").forEach(b => b.disabled = e === "ditado");
+  $("b-parar").disabled = !["falando", "ouvindo", "pensando"].includes(e);   // só com fala ativa
+  if (e !== "ditado") $("b-enviar").disabled = !$("entrada").value.trim();
+}
+
+// cartão do estado no painel Jarvis: só texto curto e seguro; os botões são de protótipo
+function aviso(e) {
+  const a = $("aviso"), bts = $("aviso-bts");
+  clearInterval(ferrT); bts.innerHTML = ""; a.className = "";
+  const botao = (txt, forte, acao) => { const b = document.createElement("button"); b.className = "acao" + (forte ? " forte" : "");
+    b.textContent = txt; b.onclick = typeof acao === "function" ? acao : () => toast(acao); bts.appendChild(b); return b; };
+  if (e === "confirmacao" && !teste) {   // confirmação de verdade: o Sim vira a mesma resposta falada (resolver_pendente)
+    a.className = "on ambar"; $("aviso-ic").innerHTML = "&#xE7BA;";
+    $("aviso-txt").textContent = dados.pergunta;
+    const responder = sim => { bts.querySelectorAll("button").forEach(x => x.disabled = true); api() && pywebview.api.responder_confirmacao(sim); };
+    botao("Sim", true, () => responder(true)); botao("Não", false, () => responder(false));
+  } else if (e === "energia") {
+    a.className = "on vermelho"; $("aviso-ic").innerHTML = "&#xE7E8;";
+    $("aviso-txt").textContent = "Energia agendada. Ainda dá para cancelar.";
+    botao("Cancelar", true, async () => toast(await pywebview.api.cancelar_energia()));
+  } else if (e === "confirmacao") {
+    a.className = "on ambar"; $("aviso-ic").innerHTML = "&#xE7BA;";
+    $("aviso-txt").textContent = "Enviar mensagem no WhatsApp para Mãe? (exemplo)";
+    botao("Sim", true, "Exemplo: a confirmação real aparece aqui"); botao("Não", false, "Exemplo");
+  } else if (e === "ferramenta") {
+    a.className = "on azul"; $("aviso-ic").innerHTML = "&#xE90F;"; const t0 = Date.now();
+    const tick = () => $("aviso-txt").textContent = `Ferramenta: clima · ${Math.round((Date.now() - t0) / 1000)} s`;
+    tick(); ferrT = setInterval(tick, 1000); botao("Cancelar", false, "Exemplo: o nome da ferramenta real entra depois");
+  } else if (e === "erro") {
+    a.className = "on vermelho"; $("aviso-ic").innerHTML = "&#xE783;";
+    $("aviso-txt").textContent = "Não consegui falar com a IA (exemplo).";
+    botao("Detalhes", false, "Exemplo");
+  } else if (e === "ditado") {
+    a.className = "on azul"; $("aviso-ic").innerHTML = "&#xE765;";
+    $("aviso-txt").textContent = "Ditado: o que você falar vira texto, sem executar comandos.";
+    if (!teste) botao("Encerrar ditado", true, () => api() && pywebview.api.ditado(false));
+  }
+}
+
+// chamado pelo Python a cada mudança: {estado, aberto: false | true | "ilha" | "wa"}
+function atualizar(p) {
+  real = DO_PYTHON[p.estado] || p.estado || "repouso";
+  if ("modo" in p) mostrarDados(p);
+  const antes = aberto; aberto = p.aberto;
+  document.body.classList.toggle("mini", !aberto);
+  document.body.classList.toggle("barra", aberto === true || aberto === "wa");
+  document.body.classList.toggle("ilha", aberto === "ilha");
+  if (aberto === "ilha" && antes !== "ilha") { setTimeout(() => $("ilha").focus(), 60); medir(); }
+  if (aberto !== "ilha") pararMedir();
+  desenhar();
+}
+
+function mostrarDados(p) {   // tudo como texto: resposta e pedido podem ter qualquer coisa
+  dados = p;
+  const lat = p.latencia ? `${String(p.latencia).replace(".", ",")} s` : "indisponível";
+  for (const [id, v] of [["s-modo", p.modo], ["s-cerebro", p.cerebro || "--"], ["s-voz", p.voz], ["s-lat", lat]]) $(id).textContent = v;
+  $("cab-info").textContent = [p.modo, p.cerebro, p.voz].filter(Boolean).join(" · ");
+  $("u-voce").textContent = p.voce ? `Você: ${p.voce}` : "";
+  $("u-jarvis").textContent = p.resposta ? `Jarvis: ${p.resposta}` : "Ainda sem conversa nesta sessão.";
+}
+// ---------- Ferramentas rápidas ----------
+function saida(...nos) { const s = $("f-saida"); s.replaceChildren(...nos); s.hidden = !nos.length; }
+function el(tag, props = {}, ...filhos) { const e = Object.assign(document.createElement(tag), props); e.append(...filhos); return e; }
+function copiavel(texto) { return el("button", { className:"acao", textContent:"Copiar", onclick:() => { navigator.clipboard.writeText(texto); toast("Copiado"); } }); }
+document.querySelectorAll("[data-ferr]").forEach(b => b.onclick = async () => {
+  if (!api()) return;
+  const nome = b.dataset.ferr, espera = b.dataset.espera;
+  if (espera) { aguardando = espera; segurar = true; await pywebview.api.expandir(false); desenhar(); }
+  let r;
+  try { r = await pywebview.api.ferramenta(nome); } finally { aguardando = null; segurar = false; }
+  if (espera) { await pywebview.api.expandir(true); abrirAba("ferramentas"); }
+  if (r.erro) { saida(); toast(r.erro); }
+  else if (r.texto) saida(el("div", { className:"linha-s" }, el("b", { textContent:"Texto do recorte (já copiado)" }), copiavel(r.texto)), el("pre", { textContent:r.texto }));
+  else if (r.cor) { const a = el("i", { className:"amostra" }); a.style.background = /^#[0-9a-f]{6}$/i.test(r.cor) ? r.cor : "";
+    saida(el("div", { className:"linha-s" }, a, el("b", { textContent:`${r.cor} (já copiada)` }), copiavel(r.cor))); }
+  else { saida(); toast(r.ok); }
+});
+$("f-nota").onclick = () => {
+  const ta = el("textarea", { maxLength:4000, placeholder:"Escreva a nota..." });
+  const salvar = el("button", { className:"acao forte", textContent:"Salvar", onclick:async () => { if (api()) { toast(await pywebview.api.nota(ta.value)); saida(); } } });
+  saida(el("div", { className:"linha-s" }, el("b", { textContent:"Nota rápida" }), salvar), ta); ta.focus();
+};
+$("f-conv").onclick = async () => {
+  if (!api()) return;
+  segurar = true;
+  let lista;
+  try { lista = await pywebview.api.escolher_arquivos(); } finally { segurar = false; }
+  if (!lista || !lista.length) return;
+  saida(...lista.map(([cam, nome, fmts]) => {
+    const st = el("span", { textContent: fmts.length ? "" : "formato não suportado" });
+    const bts = fmts.slice(0, 6).map(f => el("button", { className:"acao", textContent:f, onclick:async () => {
+      st.textContent = `convertendo para ${f}...`; const r = await pywebview.api.converter(cam, f); st.textContent = r.msg; } }));
+    return el("div", { className:"linha-s" }, el("b", { textContent:nome }), ...bts, st);
+  }));
+};
+
+function enviar() {
+  const t = $("entrada").value.trim();
+  if (!t || !api()) return;
+  pywebview.api.enviar(t); $("entrada").value = ""; $("b-enviar").disabled = true; toast("Enviado ao Jarvis");
+}
+$("b-enviar").onclick = enviar;
+$("entrada").addEventListener("keydown", e => { if (e.key === "Enter") enviar(); });
+$("entrada").addEventListener("input", () => $("b-enviar").disabled = !$("entrada").value.trim());
+const ACOES = { ouvir: () => pywebview.api.ouvir(), parar: () => pywebview.api.parar(), nova: () => { pywebview.api.nova_conversa(); toast("Conversa nova"); },
+                ditado: () => pywebview.api.ditado(true), dispensar: () => { pywebview.api.parar(); pywebview.api.expandir(false); } };
+document.querySelectorAll("[data-acao]").forEach(b => b.onclick = () => api() && ACOES[b.dataset.acao]());
+
+// ---------- métricas reais (só com Sistema ou Central à vista; padrão 1,5 s) ----------
+const fmt = (v, d = 0, u = "") => v === null || v === undefined ? "indisponível" : `${v.toFixed(d)}${u}`;
+const taxa = b => b === null || b === undefined ? "--" : b > 1048576 ? `${(b / 1048576).toFixed(1)} MB/s` : `${(b / 1024).toFixed(0)} KB/s`;
+function barra(id, pct) { $(id).style.width = pct === null || isNaN(pct) ? "0" : `${Math.min(100, pct)}%`; }
+const mmss = s => s > 0 ? `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}` : "--:--";
+let md = null, mdT = 0, volMexendo = 0;
+function mostrarVolume(v) {
+  if (!v || Date.now() - volMexendo < 1500) return;   // não briga com o dedo no controle
+  document.querySelectorAll(".vol").forEach(s => s.value = v.nivel);
+  $("c-vol").textContent = `Volume ${v.nivel}%`; $("c-mudo-s").textContent = v.mudo ? "Ligado (sem som)" : "Desligado";
+  $("c-mudo").classList.toggle("ligado", v.mudo); $("c-mudo").dataset.mudo = v.mudo ? "1" : "";
+  $("md-mudo").innerHTML = v.mudo ? "&#xE74F;" : "&#xE767;";
+}
+function mostrarMidia(m) {
+  const capa = $("md-capa");
+  if (!m || m.erro) {
+    md = null; $("md-titulo").textContent = "Nada tocando"; $("p-midia").classList.add("parado");
+    $("md-artista").textContent = m && m.erro ? "Leitor de mídia não instalado (rode o instalar.bat)." : "Toque algo em qualquer app (navegador, Spotify...) e aparece aqui.";
+    capa.style.background = ""; capa.classList.remove("com-capa"); $("md-prog").style.width = "0"; $("md-pos").textContent = $("md-fim").textContent = "--:--";
+    return;
+  }
+  if (!md || md.pos !== m.pos || md.tocando !== m.tocando) mdT = Date.now();   // apps só mandam a posição quando muda
+  md = m;
+  $("md-titulo").textContent = m.titulo || "Sem título";
+  $("md-artista").textContent = [m.artista, m.app].filter(Boolean).join(" · ");
+  if (m.capa && /^data:image\/(png|jpeg);base64,[A-Za-z0-9+\/=]+$/.test(m.capa)) { capa.style.background = `url(${m.capa})`; capa.classList.add("com-capa"); }
+  else { capa.style.background = ""; capa.classList.remove("com-capa"); }
+  $("md-play").innerHTML = m.tocando ? "&#xE769;" : "&#xE768;";
+  $("p-midia").classList.toggle("parado", !m.tocando);
+  andarMidia();
+}
+function andarMidia() {
+  if (!md) return;
+  const pos = Math.min(md.fim || 0, md.pos + (md.tocando ? (Date.now() - mdT) / 1000 : 0));
+  $("md-pos").textContent = mmss(pos); $("md-fim").textContent = mmss(md.fim);
+  $("md-prog").style.width = md.fim > 0 ? `${100 * pos / md.fim}%` : "0";
+}
+setInterval(() => { if (document.body.classList.contains("ilha")) andarMidia(); }, 1000);
+document.querySelectorAll("[data-midia]").forEach(b => b.onclick = () => { if (api()) { pywebview.api.midia_comando(b.dataset.midia); setTimeout(medir, 400); } });
+let volT = null;
+document.querySelectorAll(".vol").forEach(s => s.oninput = () => {
+  volMexendo = Date.now(); document.querySelectorAll(".vol").forEach(x => x.value = s.value);
+  clearTimeout(volT); volT = setTimeout(async () => { if (api()) { volMexendo = 0; mostrarVolume(await pywebview.api.volume(Number(s.value))); } }, 120);
+});
+$("c-mudo").onclick = $("md-mudo").onclick = async () => api() && mostrarVolume(await pywebview.api.volume(null, !$("c-mudo").dataset.mudo));
+document.querySelectorAll("[data-energia]").forEach(b => b.onclick = async () => {
+  if (!api()) return;
+  const r = await pywebview.api.energia(b.dataset.energia);
+  if (r) toast(r); else abrirAba("jarvis");   // a pergunta (Sim/Não) aparece na aba Jarvis
+});
+
+async function medir() {
+  pararMedir();
+  const aba = document.querySelector('.aba[aria-selected="true"]').dataset.p;
+  if (!["sistema", "central", "midia"].includes(aba) || !api()) return;
+  if (aba === "midia") {
+    try { const [m, c] = await Promise.all([pywebview.api.midia(), pywebview.api.central()]); mostrarMidia(m); mostrarVolume(c.volume); } catch (e) {}
+    metricasT = setTimeout(medir, 1500); return;
+  }
+  if (aba === "central") pywebview.api.central().then(c => {
+    mostrarVolume(c.volume);
+    const r = c.rede || {}, w = r.wifi;
+    $("c-wifi").textContent = w && w.rede ? w.rede : "Wi-Fi";
+    $("c-wifi-s").textContent = !w ? (r.cabo ? "Sem Wi-Fi · cabo conectado" : "Sem placa Wi-Fi") : w.rede ? `Sinal ${w.sinal ?? "--"}%` : r.cabo ? "Desconectado · cabo conectado" : "Desconectado";
+    $("c-bt").textContent = r.bluetooth === null || r.bluetooth === undefined ? "Indisponível" : r.bluetooth ? "Serviço ativo" : "Desligado";
+  }).catch(() => {});
+  try {
+    const m = await pywebview.api.metricas();
+    $("m-cpu").textContent = fmt(m.cpu, 0, "%"); barra("b-cpu", m.cpu);
+    $("m-ram").textContent = m.ram === null ? "indisponível" : `${m.ram.toFixed(1)} / ${m.ram_total.toFixed(0)} GB`; barra("b-ram", 100 * m.ram / m.ram_total);
+    $("m-gpu").textContent = m.gpu === null ? "placa desligada" : `${m.gpu.toFixed(0)}%`; barra("b-gpu", m.gpu);
+    $("m-vram").textContent = m.vram === null ? "placa desligada" : `${m.vram.toFixed(1)} / ${m.vram_total.toFixed(0)} GB`; barra("b-vram", m.vram === null ? null : 100 * m.vram / m.vram_total);
+    $("m-disco").textContent = m.disco === null ? "indisponível" : `${m.disco.toFixed(0)} / ${m.disco_total.toFixed(0)} GB`; barra("b-disco", m.disco === null ? null : 100 * m.disco / m.disco_total);
+    const temps = [m.cpu_temp !== null ? `CPU ${m.cpu_temp.toFixed(0)}°` : null, m.gpu_temp !== null ? `GPU ${m.gpu_temp.toFixed(0)}°` : null].filter(Boolean);
+    $("m-temp").textContent = temps.length ? temps.join(" · ") : "indisponível";
+    const bat = m.bateria ? `${m.bateria[0].toFixed(0)}%${m.bateria[1] ? " · na tomada" : ""}` : "indisponível";
+    $("m-bat").textContent = bat; $("c-bat").textContent = m.bateria ? `${m.bateria[0].toFixed(0)}%` : "--";
+    $("c-bat-s").textContent = m.bateria ? (m.bateria[1] ? "Na tomada" : "Na bateria") : "Bateria indisponível";
+    $("s-rd").textContent = taxa(m.rede_d); $("s-ru").textContent = taxa(m.rede_u);
+  } catch (e) { /* sem a API (teste no navegador): mantém "--" */ }
+  metricasT = setTimeout(medir, window.METRICAS_MS || 1500);
+}
+function pararMedir() { clearTimeout(metricasT); metricasT = null; }
+function relogio() {
+  const d = new Date(); $("s-hora").textContent = hora();
+  $("s-data").textContent = d.toLocaleDateString("pt-BR", { weekday:"long", day:"numeric", month:"long" });
+  if (!document.body.classList.contains("ilha")) desenhar();
+}
+
+// ---------- abas, botões e teclado ----------
+function abrirAba(nome) {
+  document.querySelectorAll(".aba").forEach(a => a.setAttribute("aria-selected", a.dataset.p === nome));
+  document.querySelectorAll(".painel").forEach(p => p.classList.toggle("ativo", p.id === `p-${nome}`));
+  medir();
+}
+document.querySelectorAll(".aba").forEach(a => a.onclick = () => abrirAba(a.dataset.p));
+$("abas").addEventListener("keydown", e => {
+  const abas = [...document.querySelectorAll(".aba")], i = abas.indexOf(document.activeElement);
+  if (i < 0 || !["ArrowLeft", "ArrowRight"].includes(e.key)) return;
+  const n = abas[(i + (e.key === "ArrowRight" ? 1 : abas.length - 1)) % abas.length]; n.focus(); abrirAba(n.dataset.p);
+});
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-cmd],[data-proto]");
+  if (b && b.dataset.cmd) { if (api()) pywebview.api.comando(b.dataset.cmd); return; }   // janelas do Jarvis (lista do Python)
+  if (b && b.dataset.proto) { toast(b.dataset.proto); return; }
+  if (e.target.closest("#topo") && !e.target.closest("button") && api()) pywebview.api.expandir(true);
+});
+$("b-expandir").onclick = () => api() && pywebview.api.expandir(true);
+$("b-fechar").onclick = () => api() && pywebview.api.expandir(false);
+$("b-apps").onclick = $("f-apps").onclick = () => api() && pywebview.api.launchpad(true);
+$("b-dock").onclick = () => api() && pywebview.api.dock();
+$("b-voltar").onclick = async () => {
+  const b = $("b-voltar");
+  if (!b.dataset.ok) { b.dataset.ok = 1; b.textContent = "Clique de novo para confirmar"; setTimeout(() => { delete b.dataset.ok; b.textContent = "Voltar para a esfera"; }, 4000); return; }
+  if (api()) toast(await pywebview.api.voltar_para_esfera());
+};
+document.addEventListener("keydown", e => { if (e.key === "Escape" && aberto === "ilha" && api()) pywebview.api.expandir(false); });
+window.addEventListener("blur", () => { if (aberto === "ilha" && !segurar && api()) pywebview.api.expandir(false); });  // clique fora recolhe
+document.addEventListener("mouseenter", () => api() && pywebview.api.passou(true));
+document.addEventListener("mouseleave", () => api() && pywebview.api.passou(false));
+
+// rodapé do protótipo: troca o estado só na tela (o Jarvis real não muda)
+["repouso", "ouvindo", "pensando", "falando", "ferramenta", "confirmacao", "erro", "ditado"].forEach(n => {
+  const b = document.createElement("button"); b.textContent = n === "confirmacao" ? "confirmação" : n;
+  b.setAttribute("aria-pressed", "false");
+  b.onclick = () => { teste = teste === n ? null : n;
+    document.querySelectorAll("#rodape button").forEach(x => x.setAttribute("aria-pressed", x === b && teste !== null));
+    desenhar(); };
+  $("rodape").appendChild(b);
+});
+
+// Aparência: salva no config.json pelo Python (que confere cada valor)
+const TEMAS = [["meia-noite", "Meia-noite", "#3d8bff,#22d3ee"], ["aurora", "Aurora", "#a78bfa,#3cf7a8"], ["esmeralda", "Esmeralda", "#16a37a,#3cf7a8"],
+               ["claro", "Vidro Claro", "#dfe8f1,#0a84c6"], ["ambar", "Âmbar", "#ff7a1a,#ffb020"], ["oceano", "Oceano", "#0e5fae,#38bdf8"]];
+TEMAS.forEach(([id, nome, cores]) => {
+  const b = document.createElement("button"); b.className = "tema"; b.setAttribute("aria-pressed", id === "meia-noite");
+  b.innerHTML = `<i style="background:linear-gradient(90deg,${cores})"></i>`; b.append(nome);
+  b.dataset.tema = id;
+  b.onclick = () => { aplicarTema(id); salvarAparencia(); };
+  $("temas").appendChild(b);
+});
+function aplicarTema(id) {
+  document.body.className = document.body.className.replace(/\bt-\S+/g, "").trim() + (id === "meia-noite" ? "" : ` t-${id}`);
+  document.querySelectorAll(".tema").forEach(x => x.setAttribute("aria-pressed", x.dataset.tema === id));
+  avisarTinta();
+}
+function aplicarOpacidade(v) { $("opac").value = v;
+  document.documentElement.style.setProperty("--vidro", `rgba(10,18,30,${v / 100})`);
+  document.documentElement.style.setProperty("--tinta", .5 + v * .0045); avisarTinta(); }   // nunca abaixo de 0,68: o texto segue legível
+$("opac").oninput = e => aplicarOpacidade(e.target.value);
+$("opac").onchange = () => salvarAparencia();
+const marcado = id => $(id).querySelector('[aria-pressed="true"]').dataset.v;
+function marcar(id, v) { $(id).querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x.dataset.v === v)); }
+function salvarAparencia() {
+  if (!api()) return;
+  pywebview.api.aparencia({ tema: document.querySelector('.tema[aria-pressed="true"]').dataset.tema, opacidade: Number($("opac").value),
+    dock: marcado("seg-dock"), movimento: marcado("seg-mov") === "0", vidro: marcado("seg-vidro") === "1", dev: marcado("seg-dev") === "1" });
+}
+function semVidro(sem) { if (sem) { $("ilha").classList.remove("vidro"); $("ilha").style.removeProperty("--atras"); } }
+function avisarTinta() {
+  const s = getComputedStyle(document.body), c = s.getPropertyValue("--tinta-cor").split(",").map(Number);
+  if (api() && c.length === 3) pywebview.api.tinta("#" + c.map(v => v.toString(16).padStart(2, "0")).join(""), Number(s.getPropertyValue("--tinta")));
+}
+function vidro(url) {   // fundo desfocado vindo do Python (só com a Ilha aberta e o vidro ligado)
+  if (marcado("seg-vidro") === "0") return;
+  $("ilha").style.setProperty("--atras", `url(${url})`); $("ilha").classList.add("vidro"); }
+function segmento(id, fn) { $(id).querySelectorAll("button").forEach(b => b.onclick = () => {
+  $(id).querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x === b)); fn(b.dataset.v); }); }
+segmento("seg-mov", v => { document.body.classList.toggle("parado", v === "1"); salvarAparencia(); });
+segmento("seg-dock", () => salvarAparencia());
+segmento("seg-vidro", v => { semVidro(v === "0"); salvarAparencia(); });
+function modoDev(sim) { document.body.classList.toggle("dev", sim);
+  if (!sim && teste) { teste = null; document.querySelectorAll("#rodape button").forEach(x => x.setAttribute("aria-pressed", false)); desenhar(); } }
+segmento("seg-dev", v => { modoDev(v === "1"); salvarAparencia(); });
+async function carregarAparencia() {
+  if (!api()) return setTimeout(carregarAparencia, 150);
+  const ap = await pywebview.api.aparencia_salva();
+  aplicarTema(TEMAS.some(t => t[0] === ap.tema) ? ap.tema : "meia-noite");
+  aplicarOpacidade(Number.isFinite(ap.opacidade) ? ap.opacidade : 68);
+  marcar("seg-dock", ap.dock === "esquerda" ? "esquerda" : "direita");
+  marcar("seg-mov", ap.movimento === false ? "1" : "0"); document.body.classList.toggle("parado", ap.movimento === false);
+  marcar("seg-vidro", ap.vidro === false ? "0" : "1"); semVidro(ap.vidro === false);
+  marcar("seg-dev", ap.dev === true ? "1" : "0"); modoDev(ap.dev === true);
+}
+carregarAparencia();
+
+// ondas decorativas da Mídia (estáticas: nada de laço de animação)
+for (let i = 0; i < 48; i++) { const b = document.createElement("i"); b.style.height = `${18 + 80 * Math.abs(Math.sin(i * .55) * Math.cos(i * .21))}%`; $("ondas-midia").appendChild(b); }
+relogio(); setInterval(relogio, 15000);
+desenhar();
+</script>
+</body>
+</html>

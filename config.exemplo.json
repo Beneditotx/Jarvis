@@ -40,5 +40,9 @@
   "hud_notch": true,
   "overlay_fps": true,
   "interface_nova": true,
+  "interface_modo": "esfera",
+  "ilha_dock_lado": "direita",
+  "ilha_aparencia": {"tema": "meia-noite", "opacidade": 68, "movimento": true, "vidro": true},
+  "launchpad_apps_fixados": [],
   "rotinas": []
 }
