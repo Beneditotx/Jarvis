@@ -35,30 +35,33 @@ tudo sozinho, como antes.
    sudo ufw enable
    ```
    (troque `192.168.0.0/24` pela faixa da sua rede). Nunca abra essa porta no roteador. Fora de casa: Tailscale.
-9. **Testar à mão:**
+9. **Testar à mão** (a 1ª vez baixa os modelos, alguns GB):
    ```
    cd ~/jarvis
-   export LD_LIBRARY_PATH=$(venv/bin/python -c 'import os, nvidia.cublas.lib, nvidia.cudnn.lib as c; print(os.path.dirname(nvidia.cublas.lib.__file__) + ":" + os.path.dirname(c.__file__))')
-   venv/bin/python servidor_jarvis.py
+   LIBS=$(venv/bin/python -c 'import os, nvidia.cublas.lib, nvidia.cudnn.lib; print(os.path.dirname(nvidia.cublas.lib.__file__) + ":" + os.path.dirname(nvidia.cudnn.lib.__file__))')
+   LD_LIBRARY_PATH=$LIBS venv/bin/python servidor_jarvis.py
    ```
-   Deve aparecer "Whisper pronto.", "Voz clonada pronta" e "Ouvindo na porta 8765.". A 1ª vez baixa os modelos
-   (alguns GB).
-10. **Ligar sozinho com o servidor** (`sudo nano /etc/systemd/system/jarvis.service`, trocando `USUARIO`):
+   Deve aparecer "Whisper pronto.", "Voz clonada pronta" e "Ouvindo na porta 8765.". Ctrl+C para parar.
+10. **Ligar sozinho com o servidor** (no mesmo terminal do passo 9, que já tem o `LIBS`):
     ```
+    sudo tee /etc/systemd/system/jarvis.service > /dev/null <<EOF
     [Unit]
     Description=Servico do Jarvis
     After=network-online.target ollama.service
 
     [Service]
-    User=USUARIO
-    WorkingDirectory=/home/USUARIO/jarvis
-    ExecStart=/bin/bash -c 'export LD_LIBRARY_PATH=$(venv/bin/python -c "import os, nvidia.cublas.lib, nvidia.cudnn.lib as c; print(os.path.dirname(nvidia.cublas.lib.__file__) + \":\" + os.path.dirname(c.__file__))"); exec venv/bin/python servidor_jarvis.py'
+    User=$USER
+    WorkingDirectory=$HOME/jarvis
+    Environment=LD_LIBRARY_PATH=$LIBS
+    ExecStart=$HOME/jarvis/venv/bin/python servidor_jarvis.py
     Restart=on-failure
 
     [Install]
     WantedBy=multi-user.target
+    EOF
+    sudo systemctl daemon-reload && sudo systemctl enable --now jarvis
     ```
-    Depois: `sudo systemctl enable --now jarvis` (registro: `journalctl -u jarvis -f`).
+    Registro: `journalctl -u jarvis -f`.
 
 ## 2. No notebook
 
