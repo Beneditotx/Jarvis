@@ -206,3 +206,6 @@ Modo jogo só sai sozinho quando entrou por um jogo da lista `jogos`. Por tela c
 
 Overlay de FPS em preto vidro (#06080c, medidores neutros, cor só no FPS e nas temperaturas), cantos de 16 px com a
 borda lisa do halo, como o dock. Mesmos dados e mesmo contrato atualizar().
+
+Botão "OVERLAY FPS" da roda: fora de jogo mostra/esconde o overlay na hora (overlay_fora); no jogo continua ligando e
+desligando a preferência overlay_fps. Antes, fora de jogo ele só mudava a preferência e nada aparecia.

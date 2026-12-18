@@ -1745,6 +1745,9 @@ class HUD(hud.HUD):
     def _atender_pedidos(self):
         while not self.pedidos.empty():
             p = self.pedidos.get()
+            if p == "overlay" and not self._no_jogo:  # fora de jogo o botão mostra/esconde o overlay na hora
+                self.overlay_fora = not self.overlay_fora
+                continue
             if p == "overlay" or (p is None and self._no_jogo):  # no jogo o atalho do HUD liga/desliga o overlay
                 self.cfg_overlay = not self.cfg_overlay
                 try:  # guarda a escolha (a chave dos Ajustes acompanha)
