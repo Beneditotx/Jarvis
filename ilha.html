@@ -26,7 +26,7 @@
   body.mini #topo { width:150px; height:30px; }
   .ponto { width:8px; height:8px; border-radius:50%; background:var(--cor); box-shadow:0 0 6px var(--cor);
            animation:pulsar var(--pulso) ease-in-out infinite; flex:none; }
-  body.e-repouso .ponto, body.e-jogo .ponto { animation:none; }  /* parado quando nada acontece */
+  body.e-jogo .ponto { animation:none; }  /* parado no jogo: não distrai */
   @keyframes pulsar { 50% { transform:scale(.6); opacity:.6; } }
   .anel { width:12px; height:12px; border-radius:50%; border:2px solid transparent; border-top-color:var(--cor); border-right-color:var(--cor);
           animation:girar .7s linear infinite; flex:none; display:none; }

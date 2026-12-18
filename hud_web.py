@@ -1697,7 +1697,7 @@ class HUD(hud.HUD):
         pronto = threading.Event()
         self.overlay = webview.create_window(TITULO_FPS, url=(PASTA / "hud_overlay.html").as_uri(), x=12, y=12,
                                              width=ow, height=oh, frameless=True, on_top=True, easy_drag=False,
-                                             focus=False, shadow=False, background_color="#04080d", hidden=True,
+                                             focus=False, shadow=False, background_color=FUNDO, hidden=True,
                                              min_size=(50, 20))
         self.overlay.events.loaded += pronto.set
         pronto.wait(15)
@@ -1705,7 +1705,10 @@ class HUD(hud.HUD):
         self.hwnd_fps = self._preparar(TITULO_FPS, atravessar=True)
         if self.hwnd_fps:  # tamanho exato e cantos arredondados (o recorte acompanha o raio do CSS)
             u32.SetWindowPos(self.hwnd_fps, 0, 12, 12, ow, oh, 0x0010 | 0x0004)
-            u32.SetWindowRgn(self.hwnd_fps, gdi.CreateRoundRectRgn(0, 0, ow + 1, oh + 1, round(28 * k), round(28 * k)), True)
+            r = round(32 * k)
+            u32.SetWindowRgn(self.hwnd_fps, gdi.CreateRoundRectRgn(0, 0, ow + 1, oh + 1, r, r), True)
+            self._halo_fps = _HaloIlha(self.hwnd_fps)  # borda lisa, como a do dock
+            self._halo_fps.desenhar(0, 0, (COR_PILULA, r, (0, 0, ow, oh), BORDA_VIDRO, None))
 
     @staticmethod
     def _js(janela, pacote):

@@ -194,3 +194,15 @@ notebook, o que não vale para uma placa de 12 GB só para isso. Modelo: Qwen3-T
 clona com poucos segundos), o 0.6B com `--modelo-voz` para o Modo Local com modelo grande. Escolha final por teste de
 ouvido (Qwen3-TTS 1.7B, VoxCPM2 e Chatterbox PT-BR) quando o servidor existir. A voz do servidor é a 1ª da fila,
 antes da ElevenLabs; frase a frase como as outras (streaming dentro da frase fica para depois do teste).
+
+O ponto da pílula volta a pulsar no repouso (o usuário sentiu falta); só fica parado no modo jogo e com "Reduzir movimento".
+
+Tela cheia de navegador ou player de vídeo (modo_jogo.VIDEO) não liga o modo jogo: cada vídeo do Firefox em tela cheia
+fazia o Jarvis dormir e acordar 1 min depois. Dock e pílula continuam se escondendo na tela cheia. Jogo pelo navegador
+(nuvem) não entra sozinho: "modo jogo" por voz.
+
+Modo jogo só sai sozinho quando entrou por um jogo da lista `jogos`. Por tela cheia, uso alto ou pouca RAM ele espera o
+"hey Jarvis" (o que ele mesmo avisa ao entrar): esses sinais oscilam e ele saía no meio de vídeos e jogos sem bordas.
+
+Overlay de FPS em preto vidro (#06080c, medidores neutros, cor só no FPS e nas temperaturas), cantos de 16 px com a
+borda lisa do halo, como o dock. Mesmos dados e mesmo contrato atualizar().

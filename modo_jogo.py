@@ -2,9 +2,9 @@
 
 Gatilhos automáticos (todos ajustáveis no config.json):
   - um jogo da lista "jogos" está aberto;
-  - algum programa está em tela cheia (jogos, e também vídeos em tela cheia);
+  - algum programa está em tela cheia (menos navegadores e players de vídeo, em VIDEO);
   - sobrou menos que "ram_livre_minima_gb" de memória disponível.
-Para sair sozinho, nenhum gatilho pode estar ativo por 1 minuto (no modo jogo, processador ou placa de vídeo acima
+Só sai sozinho quando entrou por um jogo da lista; nos outros casos espera o "hey Jarvis". Para sair sozinho, nenhum gatilho pode estar ativo por 1 minuto (no modo jogo, processador ou placa de vídeo acima
 de "alto_uso_pct" também conta: a tela cheia de jogos sem bordas some por minutos e ele acordava no meio da partida) e precisa haver RAM
 suficiente para recarregar tudo sem sufocar o PC.
 """
@@ -15,6 +15,10 @@ GB = 1024 ** 3
 USO_DO_JARVIS_GB = 5.0   # IA (~3,2 GB) + reconhecimento turbo (~1,5 GB) + resto, medido neste PC
 USO_ONLINE_GB = 1.5      # com o Claude a IA não ocupa RAM: só o reconhecimento (~0,6 GB na placa, ~1 GB na CPU)
 ENTRAR_APOS, SAIR_APOS = 10, 60  # segundos com o gatilho ligado/desligado antes de mudar
+# vídeo em tela cheia não é jogo: o Jarvis dormia a cada vídeo do YouTube e acordava 1 min depois de sair dele
+VIDEO = {"firefox.exe", "chrome.exe", "msedge.exe", "brave.exe", "opera.exe", "vivaldi.exe", "vlc.exe", "mpv.exe",
+         "mpc-hc64.exe", "mpc-be64.exe", "potplayermini64.exe", "wmplayer.exe", "video.ui.exe",
+         "microsoft.media.player.exe", "netflix.exe", "spotify.exe"}
 
 
 def tela_cheia():
@@ -30,6 +34,16 @@ def tela_cheia():
     except Exception:
         return False
     return estado.value in (2, 3, 4)  # BUSY (tela cheia), D3D tela cheia, modo apresentação
+
+
+def frente_e_video():
+    """True se a janela da frente é de um navegador ou player de vídeo."""
+    pid = ctypes.c_ulong(0)
+    ctypes.windll.user32.GetWindowThreadProcessId(ctypes.windll.user32.GetForegroundWindow(), ctypes.byref(pid))
+    try:
+        return psutil.Process(pid.value).name().lower() in VIDEO
+    except psutil.Error:
+        return False
 
 
 def ram_disponivel_gb():
@@ -58,6 +72,7 @@ class Vigilante:
         self.online = bool(cfg.get("cerebro_online"))
         self.uso = USO_ONLINE_GB if self.online else USO_DO_JARVIS_GB
         self.desde, self.ultimo, self.suprimido = None, None, False
+        self.entrou_por = None
         self.alto_pct = cfg.get("alto_uso_pct", 60)
         self.gpu = None  # função que devolve a leitura da NVIDIA ({"uso": %...} ou None); o jarvis.py liga
         self.carga_alta, self._cpu = False, psutil.cpu_times()
@@ -84,7 +99,7 @@ class Vigilante:
             for p in psutil.process_iter(["name"]):
                 if (p.info["name"] or "").lower() in self.jogos:
                     return f"jogo aberto ({p.info['name']})"
-        if self.usar_tela_cheia and tela_cheia():
+        if self.usar_tela_cheia and tela_cheia() and not frente_e_video():
             return "programa em tela cheia"
         if alto:
             return f"PC em alto uso (processador {cpu:.0f}%, placa de vídeo {gpu:.0f}%)"
@@ -113,7 +128,10 @@ class Vigilante:
         espera = time.time() - (self.desde or time.time())
         # falta de RAM precisa durar: carregar um modelo (IA, Whisper) dá picos de segundos que não são jogo
         if ligado and not em_jogo and not self.suprimido and espera >= (60 if m.startswith("pouca RAM") else ENTRAR_APOS):
+            self.entrou_por = m
             return "entrar", m
-        if not ligado and em_jogo and espera >= SAIR_APOS:
+        # só sai sozinho se entrou por um jogo da lista (o processo some quando ele fecha). Tela cheia, uso alto e RAM
+        # oscilam (vídeo, alt+tab, a RAM que ele mesmo solta): saía e voltava toda hora. Nesses, só o "hey Jarvis" acorda
+        if not ligado and em_jogo and espera >= SAIR_APOS and (self.entrou_por or "").startswith("jogo aberto"):
             return "sair", None
         return None, None
