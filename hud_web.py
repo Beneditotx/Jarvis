@@ -1707,8 +1707,7 @@ class HUD(hud.HUD):
             u32.SetWindowPos(self.hwnd_fps, 0, 12, 12, ow, oh, 0x0010 | 0x0004)
             r = round(32 * k)
             u32.SetWindowRgn(self.hwnd_fps, gdi.CreateRoundRectRgn(0, 0, ow + 1, oh + 1, r, r), True)
-            # opaco como o anel, senão o contorno destoa do resto; sem linha nem sombra: só o canto liso
-            u32.SetLayeredWindowAttributes(self.hwnd_fps, 0, 255, 2)
+            # sem linha nem sombra: só o canto liso
             self._halo_fps = _HaloIlha(self.hwnd_fps)
             self._halo_fps.sombra = False
             self._halo_fps.desenhar(0, 0, (COR_PILULA, r, (0, 0, ow, oh), None, None))
@@ -1748,11 +1747,13 @@ class HUD(hud.HUD):
     def _atender_pedidos(self):
         while not self.pedidos.empty():
             p = self.pedidos.get()
-            if p == "overlay" and not self._no_jogo:  # fora de jogo o botão mostra/esconde o overlay na hora
-                self.overlay_fora = not self.overlay_fora
-                continue
-            if p == "overlay" or (p is None and self._no_jogo):  # no jogo o atalho do HUD liga/desliga o overlay
-                self.cfg_overlay = not self.cfg_overlay
+            # o atalho mexe no overlay com um jogo ou app em tela cheia na frente (mesmo fora do modo jogo); senão, no menu
+            if p == "overlay" or (p is None and (self._no_jogo or self._frente_cheia())):
+                visivel = (self._no_jogo and self.cfg_overlay) or self.overlay_fora
+                if not self._no_jogo:  # fora do modo jogo: mostra/esconde na hora, sem mexer na preferência do jogo
+                    self.overlay_fora = not visivel
+                    continue
+                self.overlay_fora, self.cfg_overlay = False, not visivel
                 try:  # guarda a escolha (a chave dos Ajustes acompanha)
                     arq = PASTA / "config.json"
                     cfg = json.loads(arq.read_text(encoding="utf-8"))
@@ -1833,7 +1834,7 @@ class HUD(hud.HUD):
     @staticmethod
     def _preparar(titulo, atravessar):
         """Tira a janela da barra de tarefas/Alt+Tab e não deixa ela roubar o foco.
-        atravessar=True (overlay do jogo): cliques passam e fica 90% opaca."""
+        atravessar=True (overlay do jogo): cliques passam."""
         hwnd = u32.FindWindowW(None, titulo)
         if not hwnd:
             print(f"   HUD: não achei a janela '{titulo}'.")
@@ -1846,10 +1847,18 @@ class HUD(hud.HUD):
         u32.ShowWindow(hwnd, 0)  # esconde para o Windows reler o estilo
         u32.SetWindowLongW(hwnd, -20, est)
         if atravessar:
-            u32.SetLayeredWindowAttributes(hwnd, 0, 230, 2)  # LWA_ALPHA
+            u32.SetLayeredWindowAttributes(hwnd, 0, 255, 2)  # LWA_ALPHA opaco: o anel liso do canto é opaco
         if visivel:
             u32.ShowWindow(hwnd, 4)  # SW_SHOWNOACTIVATE
         return hwnd
+
+    def _frente_cheia(self):
+        """Jogo ou app em tela cheia na frente, sem marcar o pid como jogo (o _jogo_na_frente guarda o último)."""
+        antes = self._pid_jogo
+        try:
+            return self._jogo_na_frente() is not None
+        finally:
+            self._pid_jogo = antes
 
     def _jogo_na_frente(self):
         """PID do programa em primeiro plano se for um jogo da lista ou estiver em tela cheia; senão None."""

@@ -212,3 +212,7 @@ desligando a preferência overlay_fps. Antes, fora de jogo ele só mudava a pref
 
 Overlay de FPS clean: sem a linha da borda, sem a sombra do halo e sem o brilho no alto (o usuário não gostou dos
 detalhes nas bordas). Fica 100% opaco (era 90%): com o anel opaco, a diferença aparecia como contorno.
+
+Overlay opaco no _preparar (era 230): o _mostrar repreparava a janela a cada vez e devolvia os 90%, e o anel opaco virava
+contorno grosso. Atalho do HUD: com jogo ou app em tela cheia na frente mexe só no overlay (mesmo fora do modo jogo);
+o menu circular só abre sem nada em tela cheia.
