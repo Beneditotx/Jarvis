@@ -209,3 +209,6 @@ borda lisa do halo, como o dock. Mesmos dados e mesmo contrato atualizar().
 
 Botão "OVERLAY FPS" da roda: fora de jogo mostra/esconde o overlay na hora (overlay_fora); no jogo continua ligando e
 desligando a preferência overlay_fps. Antes, fora de jogo ele só mudava a preferência e nada aparecia.
+
+Overlay de FPS clean: sem a linha da borda, sem a sombra do halo e sem o brilho no alto (o usuário não gostou dos
+detalhes nas bordas). Fica 100% opaco (era 90%): com o anel opaco, a diferença aparecia como contorno.

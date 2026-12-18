@@ -814,7 +814,7 @@ class _HaloIlha(_Halo):
     def __init__(self, dono):
         super().__init__(dono)
         self._cache["_"] = None  # cache não vazio: pula o aquecimento do _Halo, que é das formas da roda
-        self.fonte, self._sombras = None, {}
+        self.fonte, self._sombras, self.sombra = None, {}, True
 
     def desenhar_vidro(self, diam, caixa, borda, fonte):
         for k in [k for k in list(self._cache) if k != "_" and k[4][4]]:  # uma imagem por segundo: só a atual fica
@@ -847,7 +847,7 @@ class _HaloIlha(_Halo):
         if borda:  # linha fina da borda (clara no escuro, escura no tema claro)
             base = base * (1 - borda[3]) + np.array(borda[:3], np.float32) * borda[3]
         alfa = a
-        if y0 >= 0:  # flutuante: sombra suave fora da forma (dentro, a própria janela cobre)
+        if y0 >= 0 and self.sombra:  # flutuante: sombra suave fora da forma (dentro, a própria janela cobre)
             chave = (w, h, x0, y0, x1, y1, diam)
             if chave not in self._sombras:
                 s = Image.new("L", (w, h), 0)
@@ -1707,8 +1707,11 @@ class HUD(hud.HUD):
             u32.SetWindowPos(self.hwnd_fps, 0, 12, 12, ow, oh, 0x0010 | 0x0004)
             r = round(32 * k)
             u32.SetWindowRgn(self.hwnd_fps, gdi.CreateRoundRectRgn(0, 0, ow + 1, oh + 1, r, r), True)
-            self._halo_fps = _HaloIlha(self.hwnd_fps)  # borda lisa, como a do dock
-            self._halo_fps.desenhar(0, 0, (COR_PILULA, r, (0, 0, ow, oh), BORDA_VIDRO, None))
+            # opaco como o anel, senão o contorno destoa do resto; sem linha nem sombra: só o canto liso
+            u32.SetLayeredWindowAttributes(self.hwnd_fps, 0, 255, 2)
+            self._halo_fps = _HaloIlha(self.hwnd_fps)
+            self._halo_fps.sombra = False
+            self._halo_fps.desenhar(0, 0, (COR_PILULA, r, (0, 0, ow, oh), None, None))
 
     @staticmethod
     def _js(janela, pacote):
