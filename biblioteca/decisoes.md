@@ -56,6 +56,10 @@ JSON estruturado, para o Ollama também acertar. Fórmulas do Excel em inglês (
 Não precisa do Office: python-docx, python-pptx e openpyxl.
 
 ## Modo Local com VoiceStudio pela API da ElevenLabs (v1.7.7)
+> **Substituída** (nota de 23/12/2026, só histórico). Hoje: no Híbrido a voz é a ElevenLabs, com a voz da Microsoft de
+> reserva; no Modo Local a IA é no PC, mas a voz é a da Microsoft (Edge TTS, online: o texto falado sai do PC). Voz
+> offline, só o Kokoro (sem internet ou com "Só offline" nos Ajustes). Com o servidor ligado, a voz clonada dele vem
+> primeiro. VoiceStudio e Piper saíram do código.
 O VoiceStudio imita a API da ElevenLabs, então a voz local é um pedido HTTP para `127.0.0.1:3900/elevenlabs` (fixo em
 127.0.0.1: no Modo Local a IA e a voz ficam no PC; pesquisas, clima, notícias, Hub de IAs e celular continuam na
 internet quando pedidos), sem chave (uma chave errada é recusada) e em PCM 24 kHz (sem
@@ -71,6 +75,8 @@ Trocar de modo por voz (`trocar_modo`) está em `PERIGOSAS`: reinicia o Jarvis, 
 config por arquivo temporário e `os.replace`, e reinicia pelo mesmo `_sair(reiniciar=True)` dos Ajustes.
 
 ## Modo Local cabendo em 8 GB de placa
+> **Substituída em parte** (23/12/2026): o que fala de VoiceStudio e Piper é histórico, e o Whisper hoje usa float16
+> na placa. O contexto de 8.192 e os 60 s de pouca RAM continuam.
 As 53 ferramentas ocupam ~5.460 tokens: com as instruções, 6.144 de contexto estourava e o Ollama cortava a conversa.
 Contexto de 8.192 (KV de 1,15 GB). Para o Qwen 3 4B caber inteiro (37/37 camadas, ~85 tokens/s; com 6 camadas na CPU
 eram 5 a 17), o Whisper usa int8_float16 no Modo Local (~0,3 GB a menos). Orçamento medido: Qwen 3,6 + Whisper 1,1 +
@@ -82,6 +88,8 @@ irem no Piper: uma voz diferente na saudação parecia defeito. O modo jogo por 
 (jogo e tela cheia seguem com 10 s): o PyTorch do motor subindo derrubava a RAM livre a 0,5 GB por alguns segundos.
 
 ## RAM: OpenBLAS com poucas threads
+> **Substituída em parte** (23/12/2026): os trechos sobre o motor do VoiceStudio e `voz_local_no_hibrido` são
+> histórico. A regra do OpenBLAS continua.
 O numpy e o scipy (puxado pelo openWakeWord) trazem cada um um OpenBLAS que reserva memória por núcleo (16 lógicos):
 ~1 GB só por importar. O jarvis.py põe `OPENBLAS_NUM_THREADS=1` antes de tudo (o Jarvis sem IA e Whisper caiu de
 1,13 para 0,19 GB); o benchmark de CPU libera os núcleos com `threadpoolctl` só durante a multiplicação de matrizes
@@ -98,6 +106,7 @@ O PortAudio só lê o dispositivo padrão ao iniciar. Ler o padrão pelo Core Au
 2 s e reabrir o microfone quando muda custa ~3 ms e não precisa de biblioteca nova.
 
 ## VoiceStudio removido
+> Continua valendo no notebook. A voz clonada com Qwen3-TTS só existe no servidor (ver "Servidor na rede").
 Tirado do Jarvis e do PC a pedido do usuário. No uso real travava: o modelo (OmniVoice) disputava a placa de 8 GB com a
 IA local e o Whisper e a RAM com o resto do PC (4 a 8 s por frase), a referência clonada trazia ruído e eco, e no
 Híbrido o Jarvis ficou preso em "falando" esperando o motor subir. Não voltar a ele (nem ao Qwen3-TTS, que ocupa
@@ -216,3 +225,10 @@ detalhes nas bordas). Fica 100% opaco (era 90%): com o anel opaco, a diferença 
 Overlay opaco no _preparar (era 230): o _mostrar repreparava a janela a cada vez e devolvia os 90%, e o anel opaco virava
 contorno grosso. Atalho do HUD: com jogo ou app em tela cheia na frente mexe só no overlay (mesmo fora do modo jogo);
 o menu circular só abre sem nada em tela cheia.
+
+## Chave do Claude só pelo arquivo (23/12/2026)
+`cerebro_claude.py` lê só o `chave_anthropic.txt`. Sem ele, ou vazio, avisa e usa a IA local: não tenta
+`ANTHROPIC_API_KEY` nem o login do `ant auth login`.
+O cliente da Anthropic ignora o ambiente: destino fixo em `https://api.anthropic.com`, sem proxy (nem o do Windows) e sem
+`ANTHROPIC_CUSTOM_HEADERS` (zera `_custom_headers`, atributo interno do SDK: conferir ao atualizar o `anthropic`). Proxy
+só se o usuário pedir.

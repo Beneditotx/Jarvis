@@ -5,8 +5,8 @@
 
 Arquivos principais do Jarvis:
 - `jarvis.py` — laço principal (voz, modo jogo, comandos).
-- `hud_web.py` / `hud_web.html` — HUD, roda de comandos e painel; `holodesk.html` — Holodesk; `centro.html` — monitores auxiliares do Centro de Comando; `hud_overlay.html` — overlay do jogo.
+- `hud_web.py` e as páginas `.html` — janelas (roda, interface, Ilha, overlay, Ajustes).
 - `sensores.py` — leitura do hardware (psutil, nvidia-smi, LibreHardwareMonitor) e ficha técnica.
 - `fps.py` — FPS pelo RivaTuner ou PresentMon.
-- `voz.py` — reconhecimento e fala (ElevenLabs, voz da Microsoft, Piper).
+- `voz.py` — reconhecimento e fala (ElevenLabs e voz da Microsoft no Híbrido; voz da Microsoft no Local, que é Edge TTS pela internet; só o Kokoro é offline).
 - `ferramentas.py` — ferramentas que a IA chama.
