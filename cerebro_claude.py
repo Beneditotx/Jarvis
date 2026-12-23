@@ -19,13 +19,22 @@ class CerebroClaude(Cerebro):
     def __init__(self, cfg, ferramentas):
         super().__init__(cfg, ferramentas)
         self.modelo = cfg["cerebro_online"]
-        chave = CHAVE.read_text(encoding="utf-8").strip() if CHAVE.exists() else None
-        try:  # sem arquivo de chave: tenta ANTHROPIC_API_KEY ou o login do "ant auth login"
-            self.claude = anthropic.Anthropic(api_key=chave, timeout=20, max_retries=1) if chave \
-                else anthropic.Anthropic(timeout=20, max_retries=1)
-        except Exception as e:
-            print(f"   Claude sem credencial ({e}); usando só a IA local.")
-            self.claude = None
+        # utf-8-sig: o PowerShell grava com BOM, que sozinho passaria por chave
+        chave = CHAVE.read_text(encoding="utf-8-sig").strip() if CHAVE.exists() else ""
+        self.claude = None
+        if not chave:  # a chave só vem do arquivo: sem ele o SDK nem é criado (iria atrás do ambiente)
+            print(f"   Claude sem chave: {CHAVE.name} está faltando ou vazio; usando só a IA local.")
+        else:
+            try:
+                # nada do ambiente muda o pedido: base_url fixo (ANTHROPIC_BASE_URL) e trust_env=False (proxies, só
+                # neste cliente). Com api_key explícita o SDK já ignora o ANTHROPIC_AUTH_TOKEN
+                self.claude = anthropic.Anthropic(api_key=chave, base_url="https://api.anthropic.com",
+                                                  http_client=anthropic.DefaultHttpxClient(trust_env=False),
+                                                  timeout=20, max_retries=1)
+                # o SDK sempre soma ANTHROPIC_CUSTOM_HEADERS e não há opção para desligar
+                self.claude._custom_headers = {}
+            except Exception as e:
+                print(f"   Claude não iniciou ({type(e).__name__}); usando só a IA local.")
         self.hist, self.offline_ate, self.usando_local = [], 0.0, self.claude is None
 
     def aquecer(self):
