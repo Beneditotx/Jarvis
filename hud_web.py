@@ -111,7 +111,7 @@ def _monitores():
 
 def _fator_tela():
     """(escala do Windows, aumento pelo tamanho do monitor principal): 1080p = 1, 1440p = 1,33, 4K a 100% = 2.
-    Sem o segundo, a pílula e os ajustes ficavam minúsculos e serrilhados em monitores grandes (ex.: ultrawide 3440x1440)."""
+    Sem o segundo, a pílula e os ajustes ficavam minúsculos e serrilhados em monitores grandes (ex.: ultrawide)."""
     dpi = u32.GetDpiForSystem() / 96
     return dpi, max(1.0, u32.GetSystemMetrics(1) / dpi / 1080)  # altura física / escala = altura lógica
 
@@ -119,7 +119,7 @@ def _fator_tela():
 def _fator_pilula(ajuste=1.0):
     """Pixels de tela por pixel do desenho da pílula, pelo monitor principal: acompanha a altura em pixels
     (resolução e escala do Windows) e corrige pelo tamanho físico. Tela pequena (notebook, vista de perto) fica
-    um pouco maior para dar para ler; tela grande (ultrawide 34", vista de longe) um pouco menor."""
+    um pouco maior para dar para ler; tela grande (vista de longe) um pouco menor."""
     dc = u32.GetDC(0)
     mm = gdi.GetDeviceCaps(dc, 6)  # VERTSIZE: altura física em mm (vem do EDID do monitor)
     u32.ReleaseDC(0, dc)
@@ -1724,7 +1724,7 @@ class HUD(hud.HUD):
 
     def _notch_fora_do_lugar(self):
         """Recoloca a pílula no topo/centro do monitor principal se ela não estiver lá. True se mexeu.
-        Também refaz o tamanho se o monitor principal mudou de resolução (ex.: ligou/desligou o ultrawide)."""
+        Também refaz o tamanho se o monitor principal mudou de resolução (ex.: ligou/desligou um monitor externo)."""
         dpi, self.zn = _fator_tela()
         self.kn = dpi * self.zn
         kp = _fator_pilula(self.cfg_vivo.get("hud_pilula", 1.0))

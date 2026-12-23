@@ -75,7 +75,7 @@ passo 6. Reinicie o Jarvis. No registro aparece "Reconhecimento de voz no servid
   grande no Ollama. O padrão é o 1.7B (melhor clonagem).
 - `--modelo-fala large-v3-turbo` (padrão) e `--porta 8765` (padrão).
 
-## Placa de 12 GB, mais ou menos
+## Memória de vídeo de cada parte, mais ou menos
 
 Whisper ~2 GB, Qwen3-TTS 1.7B ~4–5 GB, 0.6B ~3 GB, Ollama 4B ~4 GB, 8B ~6 GB. No Híbrido (Claude) sobra placa;
 no Modo Local com um modelo de 8B, use a voz 0.6B.

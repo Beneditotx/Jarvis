@@ -3,7 +3,7 @@
 - **Sem administrador, sem exceção no antivírus.** Testes só por `python -` ou `python -c`, nunca arquivo .py de teste.
 - **Dados locais.** Chaves só em `chave_*.txt` (fora do git). Nunca publicar dados pessoais no repositório público.
 - **Holodesk na frente das janelas**, não como papel de parede animado: mais simples e estável. Não fica por cima de tudo (Alt+Tab funciona).
-- **"EM ESPERA" só quando o Centro de Comando é chamado**, para não ocupar o monitor vertical o tempo todo.
+- **"EM ESPERA" só quando o Centro de Comando é chamado**, para não ocupar o monitor extra o tempo todo.
 - **Estado dos monitores centralizado no Python**: auxiliares desbloqueados = Holodesk aberto. O laço do HUD manda o estado às janelas; fechar o Holodesk (Esc, voz, Alt+F4) trava os auxiliares.
 - **Com um monitor só**, não há janela auxiliar: o Holodesk faz o papel do Centro de Comando.
 - **Gestos (Etapa 3) usam os mesmos Pointer Events** das janelas virtuais: a mão só substitui o mouse.
@@ -31,7 +31,7 @@
 - Imagens do README: tiradas numa janela pywebview de teste com dados reais dos sensores, com o painel Hardware minimizado (mostra os modelos das peças) e os medidores da apresentação escondidos (resolução e núcleos). Salvas em JPG em imagens/.
 - Imagens e vídeos locais, sem API paga (pedido do usuário): modelos SANA da NVIDIA, não DreamShaper XL + Wan 2.1. O Sana Sprint 1.6B (imagem) e o SANA-Video 2B 480p usam o MESMO leitor de texto Gemma 2 (arquivos idênticos): fica uma cópia só, em modelos/sana/imagem/text_encoder (o vídeo foi baixado sem ele). O Wan oficial tinha 29 GB (leitor UMT5 em fp32); o SANA-Video veio em fp32 e foi convertido para bf16 (gerador.preparar_video).
 - O gerador roda em processo separado (`python -c "import gerador; gerador.principal()"`): o jarvis.py nunca importa o torch, o processo sai sozinho após 2 min parado e o modo jogo o mata (Ferramentas.parar_geracao), devolvendo RAM e VRAM na hora. Rodar o gerador.py como script o Kaspersky bloqueia (Acesso negado); importar funciona. O python.exe do venv é um lançador com um filho: encerrar mata a árvore (psutil). O stdin é lido no laço principal: uma thread lendo o stdin travava junto com os imports do torch.
-- Memória do gerador: o leitor de texto (5 GB) roda sozinho e sai antes do desenhista carregar. O vídeo não cabe em 8 GB com os pesos na placa (as contas pedem ~5 GB): os pesos ficam na RAM com group offload por camada (pico de 4,8 GB, ~12 s por passo, 30 passos). set_per_process_memory_fraction(0.93): sem a trava o Windows passava a usar a RAM como VRAM e cada passo levava 288 s. Imagem e vídeo só com a GPU: no processador, uma imagem de 768 px levou 25 min (a de 512 px passou de 15 min, a decodificação final é lenta) e em fp32 nem terminou; o gerador recusa com uma explicação.
+- Memória do gerador: o leitor de texto (5 GB) roda sozinho e sai antes do desenhista carregar. O vídeo não cabe na placa com os pesos nela (as contas pedem ~5 GB): os pesos ficam na RAM com group offload por camada (pico de 4,8 GB, ~12 s por passo, 30 passos). set_per_process_memory_fraction(0.93): sem a trava o Windows passava a usar a RAM como VRAM e cada passo levava 288 s. Imagem e vídeo só com a GPU: no processador, uma imagem de 768 px levou 25 min (a de 512 px passou de 15 min, a decodificação final é lenta) e em fp32 nem terminou; o gerador recusa com uma explicação.
 - Claude Code pelo Jarvis: `claude -p` com a tarefa pelo stdin, saída JSON, acceptEdits e só Read/Edit/Write/Glob/Grep/WebSearch/WebFetch/TodoWrite (sem Bash). ANTHROPIC_API_KEY é tirada do ambiente e `claude auth status` precisa dizer authMethod claude.ai: sempre pelo plano, nunca cobrança por token. Sempre pede "sim" (PERIGOSAS), uma tarefa por vez, 30 min no máximo, nunca em C:\Jarvis nem nas pastas do Windows.
 
 ## Hub de IAs pelos CLIs, não pelas APIs (v1.7)
@@ -74,13 +74,13 @@ leva ~45 s até a 1ª frase e ~1 s por frase depois. Licenças do OmniVoice e do
 Trocar de modo por voz (`trocar_modo`) está em `PERIGOSAS`: reinicia o Jarvis, então sempre pede "sim". Grava o
 config por arquivo temporário e `os.replace`, e reinicia pelo mesmo `_sair(reiniciar=True)` dos Ajustes.
 
-## Modo Local cabendo em 8 GB de placa
+## Modo Local cabendo numa placa com pouca VRAM
 > **Substituída em parte** (23/12/2026): o que fala de VoiceStudio e Piper é histórico, e o Whisper hoje usa float16
 > na placa. O contexto de 8.192 e os 60 s de pouca RAM continuam.
 As 53 ferramentas ocupam ~5.460 tokens: com as instruções, 6.144 de contexto estourava e o Ollama cortava a conversa.
 Contexto de 8.192 (KV de 1,15 GB). Para o Qwen 3 4B caber inteiro (37/37 camadas, ~85 tokens/s; com 6 camadas na CPU
 eram 5 a 17), o Whisper usa int8_float16 no Modo Local (~0,3 GB a menos). Orçamento medido: Qwen 3,6 + Whisper 1,1 +
-VoiceStudio 1,1 + Windows ~0,7 = ~6,8 de 8,1 GB. Demora do VoiceStudio (40 s) manda só aquela frase no Piper; a pausa
+VoiceStudio 1,1 + Windows ~0,7 = ~6,8 GB no total. Demora do VoiceStudio (40 s) manda só aquela frase no Piper; a pausa
 de 1 min fica só para o motor fechado (antes uma demora trocava a voz por 1 min). Whisper continua carregando antes da
 IA ao sair do modo jogo: se o Ollama ocupasse a placa antes, o Whisper cairia para a CPU (~4 s por frase).
 Enquanto o motor sobe (só depois de ligar o PC: ele sobrevive aos reinícios do Jarvis), as frases esperam em vez de
@@ -90,14 +90,14 @@ irem no Piper: uma voz diferente na saudação parecia defeito. O modo jogo por 
 ## RAM: OpenBLAS com poucas threads
 > **Substituída em parte** (23/12/2026): os trechos sobre o motor do VoiceStudio e `voz_local_no_hibrido` são
 > histórico. A regra do OpenBLAS continua.
-O numpy e o scipy (puxado pelo openWakeWord) trazem cada um um OpenBLAS que reserva memória por núcleo (16 lógicos):
+O numpy e o scipy (puxado pelo openWakeWord) trazem cada um um OpenBLAS que reserva memória por núcleo lógico:
 ~1 GB só por importar. O jarvis.py põe `OPENBLAS_NUM_THREADS=1` antes de tudo (o Jarvis sem IA e Whisper caiu de
 1,13 para 0,19 GB); o benchmark de CPU libera os núcleos com `threadpoolctl` só durante a multiplicação de matrizes
 (nota igual, ~500 GFLOPS). O motor do VoiceStudio sobe com 2 threads e sem ditado, MCP e estatísticas.
-`OMNIVOICE_FREE_VRAM_BEFORE_GENERATE=never`: com menos de 6 GB de RAM disponível (sempre, neste PC) o motor apagava o
+`OMNIVOICE_FREE_VRAM_BEFORE_GENERATE=never`: com menos de 6 GB de RAM disponível (comum em PC com pouca RAM) o motor apagava o
 cache da voz clonada antes de cada frase e reprocessava a referência (frase de ~1,5 s virava 4 a 6 s).
 Testado o Qwen3-TTS 0.6B Base (faster-qwen3-tts) com o mesmo trecho: clona bem e tem streaming (1º pedaço em 0,6 s),
-mas ocupa ~3,2 GB da placa e não cabe junto com a IA local em 8 GB. Fica o OmniVoice. Picar a 1ª frase não compensa:
+mas ocupa ~3,2 GB da placa e não cabe na placa junto com a IA local. Fica o OmniVoice. Picar a 1ª frase não compensa:
 "Pois não," (1,5 s de áudio) leva 1,2 s, quase o mesmo de uma frase inteira.
 `voz_local_no_hibrido`: a voz do VoiceStudio também no Híbrido, com a ElevenLabs e a Microsoft de reserva.
 
@@ -107,7 +107,7 @@ O PortAudio só lê o dispositivo padrão ao iniciar. Ler o padrão pelo Core Au
 
 ## VoiceStudio removido
 > Continua valendo no notebook. A voz clonada com Qwen3-TTS só existe no servidor (ver "Servidor na rede").
-Tirado do Jarvis e do PC a pedido do usuário. No uso real travava: o modelo (OmniVoice) disputava a placa de 8 GB com a
+Tirado do Jarvis e do PC a pedido do usuário. No uso real travava: o modelo (OmniVoice) disputava a placa com a
 IA local e o Whisper e a RAM com o resto do PC (4 a 8 s por frase), a referência clonada trazia ruído e eco, e no
 Híbrido o Jarvis ficou preso em "falando" esperando o motor subir. Não voltar a ele (nem ao Qwen3-TTS, que ocupa
 ~3,2 GB de placa). A IA local de reserva sai da placa quando o Claude
@@ -168,7 +168,7 @@ DwmExtendFrameIntoClientArea: fundo cinza/preto). Solução, a mesma da roda: `_
 desenha por cima do recorte um anel suavizado (UpdateLayeredWindow, cliques passam): preto na pílula/barra; na Ilha
 aberta, com os mesmos pixels do vidro (a foto desfocada com a tinta do tema, refeita junto com o vidro 1×/s), então
 não aparece contorno. Um aro escuro sólido foi testado e o usuário recusou ("fundo preto").
-A tela do usuário está em 100% (96 DPI): a Ilha já desenha em resolução nativa; o "pixelado" era o recorte.
+Com a escala em 100% (96 DPI) a Ilha já desenha em resolução nativa; o "pixelado" era o recorte.
 Fase D: Launchpad com os apps do Get-StartApps (sem desinstaladores, manuais e links), categorias por palavras do
 nome, ícones do Windows (IShellItemImageFactory) com cache em `icones/` (gitignored); a página só recebe o número de
 cada app, e o Python abre pelo AppID (explorer shell:AppsFolder). Botão direito fixa (launchpad_apps_fixados no
@@ -199,7 +199,7 @@ com o microfone, o "hey Jarvis", as janelas e os comandos do Windows. Liga com `
 se o servidor estiver sem a voz clonada). O Ollama do servidor fica em 127.0.0.1: ele não tem senha, então o serviço
 repassa `/api/*` só com a chave. Só a biblioteca padrão no serviço (http.server), sem registro dos pedidos.
 A voz clonada volta, agora no servidor: o VoiceStudio e o Qwen3-TTS tinham saído por falta de placa e RAM no
-notebook, o que não vale para uma placa de 12 GB só para isso. Modelo: Qwen3-TTS 1.7B Base (Apache 2.0, português,
+notebook, o que não vale para uma placa dedicada só para isso. Modelo: Qwen3-TTS 1.7B Base (Apache 2.0, português,
 clona com poucos segundos), o 0.6B com `--modelo-voz` para o Modo Local com modelo grande. Escolha final por teste de
 ouvido (Qwen3-TTS 1.7B, VoxCPM2 e Chatterbox PT-BR) quando o servidor existir. A voz do servidor é a 1ª da fila,
 antes da ElevenLabs; frase a frase como as outras (streaming dentro da frase fica para depois do teste).

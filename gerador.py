@@ -99,7 +99,7 @@ class Motor:
 
     def _ler_texto(self, tipo, prompt, disp, cfg):
         """Passa o pedido pelo leitor de texto e o descarta em seguida: ele e o desenhista nunca ocupam a memória
-        juntos (5 GB + 3-4 GB não caberiam em 8 GB de VRAM, nem folgados em 16 GB de RAM)."""
+        juntos (5 GB + 3-4 GB não cabem numa placa com pouca VRAM, nem folgados na RAM)."""
         import inspect
         from transformers import AutoTokenizer, Gemma2Model
         t, classe = self.torch, self._classe(tipo)

@@ -135,7 +135,7 @@ class Gestos:
                 raise RuntimeError(f"não consegui abrir a câmera {self.camera + 1}")
             fx, fy = _UmEuro(), _UmEuro()
             anterior, cur, ponto_c = None, [0.0, 0.0], ctypes.wintypes.POINT()
-            # a velocidade segue a tela principal; o limite é a área de todos os monitores (o retrato fica em x negativo)
+            # a velocidade segue a tela principal; o limite é a área de todos os monitores (monitor à esquerda do principal fica em x negativo)
             largura, altura = u32.GetSystemMetrics(0), u32.GetSystemMetrics(1)
             vx, vy, vw, vh = (u32.GetSystemMetrics(i) for i in (76, 77, 78, 79))
             aberta_desde, ultimo_esc, falhas, t0, ms = None, -math.inf, 0, time.monotonic(), -1

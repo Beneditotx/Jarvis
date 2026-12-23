@@ -103,7 +103,7 @@ void main() {
     pausar(sim) { this._pausa = !!sim; }
     montar(x, vel = 1.4) { this.montAlvo = Math.max(0, Math.min(1, x)); this.montVel = vel; }
 
-    _medir() {  // densidade limitada: a 3440×1440 cada pixel a mais custa no vídeo integrado
+    _medir() {  // densidade limitada: em tela grande cada pixel a mais custa no vídeo integrado
       // clientWidth ignora o zoom do CSS (menu circular): sem ele o canvas sai esticado e pixelado
       this.zoom = this.cv.currentCSSZoom || 1;
       this.dpr = (this._red ? 1 : Math.min(devicePixelRatio || 1, 1.5)) * this.zoom;

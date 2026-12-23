@@ -51,8 +51,8 @@ Ajustes (config.json)
   Corta sua fala: aumente silencio_para_terminar para 1.2
   Erra palavras: modelo_fala já está em "large-v3-turbo" (o mais preciso).
     Mais rápido e menos preciso: "small".
-  usar_gpu_na_fala "auto": usa a RTX quando ela está ligada e o processador quando está desligada.
-  Reconhecimento lento no processador: threads_da_fala (8 hoje; até 10 ajuda um pouco)
+  usar_gpu_na_fala "auto": usa a placa NVIDIA quando ela está ligada e o processador quando está desligada.
+  Reconhecimento lento no processador: threads_da_fala (um pouco mais pode ajudar)
   Jogando ou com pouca memória de vídeo: troque usar_gpu_na_fala para false
 
 Voz
