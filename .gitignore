@@ -22,3 +22,5 @@ dados_webview/
 icones/
 # instruções locais do Claude Code
 /CLAUDE.md
+# dados do PC do usuário
+biblioteca/pc-do-usuario.local.md

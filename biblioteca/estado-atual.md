@@ -33,12 +33,10 @@ Atualizado em 23/12/2026.
 
 ## Próximo
 - Reestruturar a Ilha com a nova versão do Opus.
-- Revisar os dados de hardware deste arquivo público.
 
 ## Adiado
 - Mandar de volta pelo Telegram as imagens e vídeos pedidos por lá.
 - Etapa 5 (impressão 3D) e Etapa 6 (telefonia, caminho B, sem conta criada).
 
 ## PC do usuário
-- Notebook com GPU híbrida (NVIDIA liga e desliga), webcam FHD, monitor principal ultrawide e um monitor vertical.
-- LibreHardwareMonitor e RivaTuner abertos; sem administrador.
+Os detalhes do PC ficam fora do repositório público.
