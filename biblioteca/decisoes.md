@@ -233,8 +233,9 @@ O cliente da Anthropic ignora o ambiente: destino fixo em `https://api.anthropic
 `ANTHROPIC_CUSTOM_HEADERS` (zera `_custom_headers`, atributo interno do SDK: conferir ao atualizar o `anthropic`). Proxy
 só se o usuário pedir.
 
-Bateria no overlay de FPS: linha própria embaixo (escolha do usuário; a outra opção era um ícone no topo). Verde na
-tomada, amarelo até 40%, vermelho até 20%. A janela tem 190 px de altura, ou 156 num PC sem bateria.
+Bateria no overlay de FPS: ícone e porcentagem no topo, ao lado do 1% LOW (escolha do usuário; a linha própria embaixo da
+v1.9.4 foi descartada). Verde na tomada, amarelo até 40%, vermelho até 20%; some num PC sem bateria. A janela segue em
+256x156. Sem leitura de FPS, o recado (ex.: "aguardando o jogo no RivaTuner") fica no lugar do gráfico.
 
 Jarvis.exe na raiz (pedido do usuário): iniciador em C# (`iniciador.cs`) compilado no PC pelo `instalar.bat` com o csc.exe
 do Windows. Só dá a partida no `venv\Jarvis\Jarvis.exe`, a cópia assinada do Python, que continua sendo o motor. Sem

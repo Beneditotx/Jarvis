@@ -59,7 +59,7 @@ FRASES = {  # botões da roda que viram um pedido para a IA, como se fossem fala
     "noticias": "Quais são as principais notícias de hoje?", "lembretes": "Quais são os meus lembretes?",
     "jogo": "Ative o modo jogo."}
 FUNDO = "#06080c"  # preto vidro (roda, pílula e dock)
-OVERLAY_W, OVERLAY_H = 256, {True: 190, False: 156}  # hud_overlay.html (overlay do jogo): com e sem bateria
+OVERLAY_W, OVERLAY_H = 256, 156  # hud_overlay.html (overlay do jogo)
 u32, gdi = ctypes.windll.user32, ctypes.windll.gdi32
 u32.MonitorFromWindow.restype = u32.MonitorFromPoint.restype = ctypes.c_void_p  # HMONITOR (64 bits)
 u32.MonitorFromWindow.argtypes = [wt.HWND, wt.DWORD]
@@ -1693,8 +1693,7 @@ class HUD(hud.HUD):
     def _criar_overlay(self):
         """Overlay de FPS do jogo. Só nasce no primeiro jogo: escondido ele ocupava ~50 MB e um processo à toa."""
         k = self.kn  # escala do Windows × tamanho do monitor
-        import psutil
-        ow, oh = round(OVERLAY_W * k), round(OVERLAY_H[psutil.sensors_battery() is not None] * k)
+        ow, oh = round(OVERLAY_W * k), round(OVERLAY_H * k)
         pronto = threading.Event()
         self.overlay = webview.create_window(TITULO_FPS, url=(PASTA / "hud_overlay.html").as_uri(), x=12, y=12,
                                              width=ow, height=oh, frameless=True, on_top=True, easy_drag=False,

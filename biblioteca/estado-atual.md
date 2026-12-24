@@ -3,6 +3,7 @@
 Atualizado em 24/12/2026.
 
 ## Publicado
+- **v1.9.5** (24/12/2026): bateria no topo do overlay (ícone e porcentagem) e aviso de bloqueio do `Jarvis.exe` no README.
 - **v1.9.4** (24/12/2026): bateria no overlay de FPS, `Jarvis.exe` na raiz e chave do Claude só de `chave_anthropic.txt`,
   sem usar a variável de ambiente.
 - **v1.9.x:** servidor na rede, overlay de FPS novo, modo jogo mais estável.
