@@ -138,8 +138,14 @@ Para ligar: `"interface_modo": "ilha"` no `config.json` e reinicie o Jarvis. `"e
    e baixa os modelos de voz e a IA local (cerca de 15 GB, só na primeira vez).
 4. **Abra `Jarvis.exe`** (o instalador cria na pasta) e diga: ***"Hey Jarvis, que horas são?"***
 
-> 🛡️ O `Jarvis.exe` é criado no seu PC a partir do `iniciador.cs` e não tem assinatura digital, então o antivírus pode
-> bloqueá-lo. Nesse caso, abra o `iniciar.bat`, que faz a mesma coisa.
+> 🛡️ **O Windows ou o antivírus bloqueou o `Jarvis.exe`?** Ele é criado no seu PC a partir do `iniciador.cs` e não tem
+> assinatura digital, por isso pode ser barrado (às vezes só aparece "Acesso negado").
+> - **Antivírus (ex.: Kaspersky):** se você confia no arquivo, permita só o `Jarvis.exe` no aviso do antivírus. Não
+>   precisa desativar a proteção.
+> - **Controle Inteligente de Aplicativos (Smart App Control) do Windows 11:** ele não permite liberar um programa
+>   específico. Não o desligue por causa disso: use o `iniciar.bat`.
+>
+> O `iniciar.bat` abre o mesmo Jarvis, usando o Python, que é assinado.
 
 > 🧪 O microfone deu problema? Use `iniciar-texto.bat` para conversar digitando.
 
