@@ -11,6 +11,7 @@ janelas.json
 *.log
 
 # gerados, baixados ou grandes
+/Jarvis.exe
 venv/
 __pycache__/
 presentmon/

@@ -235,3 +235,8 @@ só se o usuário pedir.
 
 Bateria no overlay de FPS: linha própria embaixo (escolha do usuário; a outra opção era um ícone no topo). Verde na
 tomada, amarelo até 40%, vermelho até 20%. A janela tem 190 px de altura, ou 156 num PC sem bateria.
+
+Jarvis.exe na raiz (pedido do usuário): iniciador em C# (`iniciador.cs`) compilado no PC pelo `instalar.bat` com o csc.exe
+do Windows. Só dá a partida no `venv\Jarvis\Jarvis.exe`, a cópia assinada do Python, que continua sendo o motor. Sem
+assinatura: o Kaspersky barrou ("Acesso negado") até o usuário liberar, e um recompilado pode ser barrado de novo; por isso
+o instalador não refaz o que já existe e o .exe fica fora do git e do release. O `iniciar.bat` segue como reserva.

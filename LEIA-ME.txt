@@ -2,7 +2,7 @@ JARVIS - como usar
 
 1. Extraia a pasta em um lugar simples, como C:\Jarvis.
 2. Abra instalar.bat uma vez. Baixa cerca de 8 GB; deixe terminar.
-3. Abra iniciar.bat e diga "hey Jarvis" + o pedido.
+3. Abra Jarvis.exe (ou iniciar.bat, se o antivírus bloquear) e diga "hey Jarvis" + o pedido.
    Se o microfone der problema, use iniciar-texto.bat para testar digitando.
 
 Exemplos

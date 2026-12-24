@@ -1,19 +1,18 @@
 # Estado atual do Jarvis
 
-Atualizado em 23/12/2026.
+Atualizado em 24/12/2026.
 
 ## Publicado
-- **v1.9.3** é a última release (18/12/2026).
+- **v1.9.4** (24/12/2026): bateria no overlay de FPS, `Jarvis.exe` na raiz e chave do Claude só de `chave_anthropic.txt`,
+  sem usar a variável de ambiente.
 - **v1.9.x:** servidor na rede, overlay de FPS novo, modo jogo mais estável.
 - **v1.8.0:** Ilha do Jarvis (`"interface_modo": "ilha"`; "esfera" volta à pílula), Launchpad, dock e preto vidro.
 - **v1.7.x:** imagem e vídeo no PC, hub de IAs, sensores e benchmark, documentos do Office, Modo Híbrido/Local (no Local a voz da Microsoft é online),
   Kokoro offline, WhatsApp na pílula.
 - **v1.6.x:** interface de esfera e apresentação nova.
 
-## Pronto, ainda sem release
-- A chave do Claude vem só de `chave_anthropic.txt`, sem usar a variável de ambiente.
-
 ## Testado
+- `Jarvis.exe`: aberto com dois cliques pelo usuário (24/12/2026), depois de liberado no Kaspersky.
 - Confirmado pelo usuário no uso real (23/12/2026): Ilha, gestos com câmera, som da apresentação, interface nova e
   overlay da v1.9.3.
 - Parcialmente: Kokoro e William (pouco uso).

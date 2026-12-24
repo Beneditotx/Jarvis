@@ -35,8 +35,10 @@ timeout /t 5 /nobreak >nul
 if errorlevel 1 goto erro
 rem modelo maior, trocado pelo botao IA LOCAL do HUD; se falhar o Jarvis segue com o de cima
 "%OL%" pull qwen3.5:9b || echo Nao deu para baixar o qwen3.5:9b agora. Depois rode: ollama pull qwen3.5:9b
+rem Jarvis.exe: so da a partida (iniciador.cs), criado aqui com o compilador do Windows; se falhar, fica o iniciar.bat
+if not exist Jarvis.exe "%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /codepage:65001 /target:winexe /platform:x64 /optimize /win32icon:jarvis.ico /r:System.Windows.Forms.dll /out:Jarvis.exe iniciador.cs
 echo.
-echo PRONTO! Agora abra o iniciar.bat
+if exist Jarvis.exe (echo PRONTO! Agora abra o Jarvis.exe. Se o antivirus bloquear, use o iniciar.bat) else (echo PRONTO! Agora abra o iniciar.bat)
 pause
 exit /b 0
 :erro

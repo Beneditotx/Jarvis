@@ -136,7 +136,10 @@ Para ligar: `"interface_modo": "ilha"` no `config.json` e reinicie o Jarvis. `"e
 2. **Extraia** numa pasta simples, por exemplo `C:\Apps\Jarvis`.
 3. **Abra `instalar.bat`** e espere terminar. Ele instala o Python 3.12, o Ollama, as bibliotecas
    e baixa os modelos de voz e a IA local (cerca de 15 GB, só na primeira vez).
-4. **Abra `iniciar.bat`** e diga: ***"Hey Jarvis, que horas são?"***
+4. **Abra `Jarvis.exe`** (o instalador cria na pasta) e diga: ***"Hey Jarvis, que horas são?"***
+
+> 🛡️ O `Jarvis.exe` é criado no seu PC a partir do `iniciador.cs` e não tem assinatura digital, então o antivírus pode
+> bloqueá-lo. Nesse caso, abra o `iniciar.bat`, que faz a mesma coisa.
 
 > 🧪 O microfone deu problema? Use `iniciar-texto.bat` para conversar digitando.
 
