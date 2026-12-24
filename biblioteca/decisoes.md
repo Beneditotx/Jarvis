@@ -232,3 +232,6 @@ o menu circular só abre sem nada em tela cheia.
 O cliente da Anthropic ignora o ambiente: destino fixo em `https://api.anthropic.com`, sem proxy (nem o do Windows) e sem
 `ANTHROPIC_CUSTOM_HEADERS` (zera `_custom_headers`, atributo interno do SDK: conferir ao atualizar o `anthropic`). Proxy
 só se o usuário pedir.
+
+Bateria no overlay de FPS: linha própria embaixo (escolha do usuário; a outra opção era um ícone no topo). Verde na
+tomada, amarelo até 40%, vermelho até 20%. A janela tem 190 px de altura, ou 156 num PC sem bateria.

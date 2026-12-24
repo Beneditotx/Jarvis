@@ -1,9 +1,9 @@
 <!DOCTYPE html>
 <html><head><meta charset="utf-8">
 <style>
-  /* Overlay do jogo: FPS em destaque, estabilidade (1% low e gráfico do frametime) e 4 medidores compactos.
-     Contrato com o Python (hud_web.py): atualizar({d, fps:{fps, ms, media, low1, fonte} | null, erro}). Janela 256x156, cantos 16px.
-     Preto vidro como a pílula e o dock: cor só para estado (FPS e temperatura). */
+  /* Overlay do jogo: FPS em destaque, estabilidade (1% low e gráfico do frametime) 4 medidores compactos e a bateria.
+     Contrato com o Python (hud_web.py): atualizar({d, fps:{fps, ms, media, low1, fonte} | null, erro}). Janela 256x190 (156 sem bateria), cantos 16px.
+     Preto vidro como a pílula e o dock: cor só para estado (FPS, temperatura e bateria). */
   :root { --ok:#3cf7a8; --medio:#ffc34d; --ruim:#ff5d5d; --apagado:#56606a; --tx:#e6f4ff; --tx2:#9aa7b2; --tx3:#6c7782; }
   html, body { margin:0; width:100%; height:100%; overflow:hidden; background:#06080c; color:var(--tx);
     font:600 12px "Segoe UI Variable Display", "Segoe UI", sans-serif; font-variant-numeric:tabular-nums; }
@@ -25,6 +25,8 @@
   .m::before, .m::after { content:""; position:absolute; left:0; bottom:0; height:3px; border-radius:2px; }
   .m::before { right:0; background:rgba(255,255,255,.07); }
   .m::after { width:var(--p, 0%); background:var(--b, rgba(230,244,255,.75)); transition:width .45s ease, background .45s; }
+  #bat { margin-top:8px; }
+  #bat .x { color:var(--b, var(--tx2)); }
   .off { color:var(--apagado) !important; }
   /* clock e consumo embaixo de cada medidor */
   .s { margin-top:-3px; font-size:9px; color:var(--tx3); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
@@ -44,6 +46,7 @@
     <div class="m" id="vram"><span class="n">VRAM</span><span class="v"></span><span class="x mono"></span></div>
     <div class="s mono" id="ram-s"></div><div class="s mono" id="vram-s"></div>
   </div>
+  <div class="m" id="bat" style="display:none"><span class="n">BAT</span><span class="v"></span><span class="x mono"></span></div>
 </div>
 <script>
 const $ = id => document.getElementById(id), hist = [];  // frametime (ms) das últimas 60 leituras (~30 s)
@@ -99,5 +102,9 @@ function atualizar(p) {
   $("ram-s").innerHTML = d.ram_mhz ? `<b>${f(d.ram_mhz)}</b> MT/s` : "&nbsp;";
   $("vram-s").innerHTML = g && g.mem_mhz ? `<b>${f(g.mem_mhz)}</b> MHz` : "&nbsp;";
   medidor("ram", d.ram_pct, `${f(d.ram_pct)}%`, `${f(d.ram, 1)} GB`, d.ram_pct >= 90 ? COR.ruim : "");
+  const b = d.bateria;  // [porcentagem, na tomada] ou null (PC sem bateria)
+  $("bat").style.display = b ? "" : "none";
+  if (b) medidor("bat", b[0], `${f(b[0])}%`, b[1] ? "na tomada" : "na bateria",
+                 b[1] ? COR.ok : b[0] <= 20 ? COR.ruim : b[0] <= 40 ? COR.medio : "");
 }
 </script></body></html>
