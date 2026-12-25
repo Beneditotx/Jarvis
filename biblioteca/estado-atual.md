@@ -3,6 +3,8 @@
 Atualizado em 24/12/2026.
 
 ## Publicado
+- **v1.9.6** (24/12/2026): menu circular volta ao lugar ao trocar de monitor (troca real confirmada pelo usuário) e mostra as
+  opções no modo jogo.
 - **v1.9.5** (24/12/2026): bateria no topo do overlay (ícone e porcentagem) e aviso de bloqueio do `Jarvis.exe` no README.
 - **v1.9.4** (24/12/2026): bateria no overlay de FPS, `Jarvis.exe` na raiz e chave do Claude só de `chave_anthropic.txt`,
   sem usar a variável de ambiente.
@@ -11,9 +13,6 @@ Atualizado em 24/12/2026.
 - **v1.7.x:** imagem e vídeo no PC, hub de IAs, sensores e benchmark, documentos do Office, Modo Híbrido/Local (no Local a voz da Microsoft é online),
   Kokoro offline, WhatsApp na pílula.
 - **v1.6.x:** interface de esfera e apresentação nova.
-
-## Pronto, ainda sem release
-- Menu circular volta ao lugar ao trocar de monitor (troca real confirmada pelo usuário) e mostra as opções no modo jogo.
 
 ## Testado
 - `Jarvis.exe`: aberto com dois cliques pelo usuário (24/12/2026), depois de liberado no Kaspersky.
