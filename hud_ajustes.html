@@ -125,7 +125,9 @@ const ABAS = [
     ["avisos_temperatura", "Avisos de temperatura", "CPU ou GPU quentes demais. Longe do PC, o aviso vai para o Telegram.", "chave"],
     ["limite_temp_cpu", "Limite da CPU (°C)", "A CPU só é lida com o LibreHardwareMonitor aberto.", "faixa", [70, 100, 1]],
     ["limite_temp_gpu", "Limite da GPU (°C)", "Só com a placa NVIDIA ligada.", "faixa", [65, 95, 1]],
-    ["rotinas", "Rotinas", "Uma por linha. Ex.: estudo: app Notion; site classroom.google.com; musica lofi; fechar Discord", "linhas"]]],
+    ["rotinas", "Rotinas", "Uma por linha. Ex.: estudo: app Notion; esperar 3; janela esquerda Notion; volume 30 Spotify. A frase exata do nome já dispara. Resposta pronta: quem manda aqui: dizer O senhor. Atalho: mutar microfone: tecla ctrl+shift+m. Outros passos: site, musica, arquivo, fechar, clima, noticias, tarefas, ligar, desligar, automacao.", "linhas"]]],
+  ["Contatos", "&#xE77B;", [
+    ["contatos", "Contatos do WhatsApp", "Um por linha. Ex.: Maria: +55 11 91234-5678. Ficam criptografados neste PC.", "linhas"]]],
   ["Voz", "", [
     ["voz_elevenlabs", "Voz da ElevenLabs", "Modo Híbrido. ID da voz (vazio = usa a voz da Microsoft).", "texto"],
     ["voz_online", "Voz da Microsoft", "Híbrido: usada se a ElevenLabs falhar. Local: a voz principal. Sem internet, fala o Kokoro.", "lista",
@@ -137,8 +139,9 @@ const ABAS = [
     ["sensibilidade_hey_jarvis", "Exigência do \"hey Jarvis\"", "Mais alto = menos alarmes falsos, mas precisa falar mais claro.", "faixa", [0.2, 0.9, 0.05]],
     ["interromper_falando", "Interromper falando por cima", "Fale enquanto ele fala e ele para para te ouvir.", "chave"],
     ["sensibilidade_interromper", "Exigência para interromper", "Mais alto = ele corta menos a própria fala por engano.", "faixa", [0.1, 0.9, 0.05]],
-    ["silencio_para_terminar", "Silêncio para terminar (s)", "Quanto tempo calado até ele entender que você acabou.", "faixa", [0.4, 2, 0.1]],
+    ["silencio_para_terminar", "Silêncio para terminar (s)", "Quanto tempo calado até ele entender que você acabou. Frase pela metade: ele espera um pouco mais.", "faixa", [0.6, 2, 0.1]],
     ["segundos_de_conversa_aberta", "Conversa aberta (s)", "Tempo para continuar sem dizer \"hey Jarvis\" de novo.", "faixa", [0, 15, 1]],
+    ["abaixar_musica", "Abaixar a música", "A música e o navegador baixam enquanto ele ouve ou fala, e voltam depois.", "chave"],
     ["usar_gpu_na_fala", "Reconhecimento de voz", "Automático usa a placa de vídeo quando ela está ligada.", "lista", [["auto","Automático"],[false,"Sempre no processador"]]]]],
   ["HUD", "", [
     ["interface_nova", "Interface nova (esfera de partículas)", "Usada pelo Holodesk, pelo Centro de Comando e pela apresentação. Desligado: volta para as telas antigas.", "chave"],
@@ -162,9 +165,13 @@ const ABAS = [
       mão aberta parada 1 s = Esc, só nas janelas do Jarvis (fecha o Holodesk) · punho = pausa, para reposicionar a mão.</div>`],
   ["Segurança", "", [
     ["acoes_confirmar", "Sempre pedir confirmação", "O Jarvis pergunta antes e só faz se você disser \"sim\". Desligar o PC e mandar WhatsApp já pedem sempre; e qualquer ação depois de ele ler um site, a tela ou uma notificação também.", "marcas", "acoes"],
+    ["falas_no_log", "Guardar as falas no log", "Desligado: o arquivo de log não registra o que você e o Jarvis dizem. Ligue só para investigar um problema.", "chave"],
+    ["cofre_hello", "Trancar as chaves com o Windows Hello", "Ao abrir, o Jarvis pede seu rosto, digital ou PIN. Sem isso, um vírus não consegue abrir os arquivos de chave.", "chave"],
     ["acoes_bloqueadas", "Ações bloqueadas", "O Jarvis nunca faz estas, nem por voz, nem pelo celular, nem em rotinas.", "marcas", "acoes"]],
-    () => `<div class="campo"><div><div class="rot">Histórico de ações</div><div class="dica">Tudo o que o Jarvis fez, com data e hora (fica só neste PC).</div></div>
-      <button class="botao" onclick="pywebview.api.abrir_historico().then(m => document.getElementById('msg').textContent = m)">Abrir</button></div>
+    () => `<div class="campo"><div><div class="rot">Arquivos do Jarvis</div><div class="dica" id="arqs">Ele avisa ao abrir se algum mudou. Depois de uma atualização sua, clique em Confiar.</div></div>
+      <button class="botao" onclick="arquivos_jarvis(false)">Conferir</button><button class="botao" onclick="arquivos_jarvis(true)">Confiar</button></div>
+      <div class="campo"><div><div class="rot">Histórico de ações</div><div class="dica">Tudo o que o Jarvis fez, com data e hora (criptografado, só neste PC).</div></div>
+      <button class="botao" onclick="historico()">Mostrar</button></div><pre id="hist" style="display:none;max-height:320px;overflow:auto;white-space:pre-wrap;font-size:12px;user-select:text"></pre>
       <div class="dica" style="margin-top:14px">Proteções fixas: ele nunca digita em terminais nem na caixa Executar, não abre programas executáveis
       por arquivo, não fecha processos do sistema e só atende o celular pareado. Bloquear e confirmar valem na hora, sem reiniciar.</div>`],
   ["Conversor", "", [], conversor] ];
@@ -220,6 +227,12 @@ async function previa() {
   m.textContent = r.erro || `Câmera ${cfg.camera_gestos + 1}. Se for a certa, salve.`;
   img.style.display = r.img ? "block" : "none";
   if (r.img) img.src = r.img;
+}
+async function arquivos_jarvis(confiar) { document.getElementById("arqs").textContent = await pywebview.api.conferir_arquivos(confiar); }
+async function historico() {
+  const p = document.getElementById("hist");
+  p.textContent = await pywebview.api.abrir_historico() || "Ainda não há ações registradas.";  // textContent: o histórico traz texto de fora
+  p.style.display = "block";
 }
 async function salvar(reiniciar) {
   coletar();

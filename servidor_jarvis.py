@@ -46,7 +46,8 @@ class Motores:
     def transcrever(self, audio, vad, dicas):
         with self.trava_fala:
             seg, _ = self.fala.transcribe(audio.astype(np.float32) / 32768, language="pt", beam_size=5,
-                                          vad_filter=vad, condition_on_previous_text=False, hotwords=dicas or None)
+                                          vad_filter=vad, condition_on_previous_text=False, hotwords=dicas or None,
+                                          temperature=(0.0, 0.2))  # igual ao voz.TEMPERATURAS
             # o notebook aplica o mesmo filtro de alucinação que usa no Whisper dele (voz.filtrar)
             return [{"text": s.text, "no_speech_prob": s.no_speech_prob, "avg_logprob": s.avg_logprob,
                      "compression_ratio": s.compression_ratio} for s in seg]

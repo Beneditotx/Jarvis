@@ -6,7 +6,7 @@ então os cliques vão direto para o que estiver atrás. O visual fica em hud_we
 O pywebview exige a thread principal: o jarvis.py roda a voz numa thread e chama rodar_janelas().
 Mesma interface do hud.HUD (estado, cerebro, sens, mostrar/esconder/alternar, atalho global).
 """
-import collections, ctypes, ctypes.wintypes as wt, json, math, os, queue, threading, time
+import collections, ctypes, ctypes.wintypes as wt, json, math, os, queue, re, threading, time
 from pathlib import Path
 
 import webview
@@ -152,7 +152,7 @@ CAMPOS_AJ = {"como_te_chamar", "cidade", "modo", "cerebro_online", "modelo_ia", 
              "silencio_para_terminar", "interromper_falando", "telegram_responder_em_audio", "telegram_lembretes", "segundos_de_conversa_aberta", "usar_gpu_na_fala", "hud_notch", "hud_escala", "hud_pilula",
              "hud_posicao", "hud_atalho", "modo_jogo_automatico", "modo_jogo_tela_cheia", "overlay_fps", "jogos",
              "rotinas", "bom_dia", "avisos_bateria", "avisos_temperatura", "limite_temp_cpu", "limite_temp_gpu",
-             "acoes_bloqueadas", "acoes_confirmar", "camera_gestos", "interface_nova"}
+             "acoes_bloqueadas", "acoes_confirmar", "camera_gestos", "interface_nova", "abaixar_musica", "falas_no_log", "cofre_hello"}
 SEGURANCA = {"acoes_bloqueadas", "acoes_confirmar"}
 NOMES_IA = {"qwen3:4b-instruct": "Qwen 3 4B (recomendado)", "qwen3.5:9b": "Qwen 3.5 9B (mais lento)",
             "nemotron-3-nano:4b": "NVIDIA Nemotron 3 Nano 4B (erra mais ferramentas)"}  # valem na hora, sem reiniciar
@@ -336,6 +336,12 @@ class _ApiIlha(_Api):
         fer = getattr(self._hud, "fer", None)
         if fer and fer.pendente and time.time() < fer.pendente[2]:
             self._hud.comandos.put("sim" if sim is True else "não")
+
+    def atender_lembrete(self, minutos):
+        """OK ou +5 min no lembrete que está apitando: direto, vale até no modo jogo (com a IA fora da memória)."""
+        lem = getattr(self._hud, "lembretes", None)
+        if lem:
+            lem.atender(5 if minutos == 5 else 0)
 
     def ouvir(self):
         self._hud.pedido_ouvir = True
@@ -579,12 +585,18 @@ class _ApiAjustes(_Api):  # janela de ajustes
                 (ent if d["max_input_channels"] else sai).append([nome, d["name"]])
         cfg = json.loads((PASTA / "config.json").read_text(encoding="utf-8"))
         for k, v in (("hud_notch", True), ("overlay_fps", True), ("interromper_falando", True), ("telegram_responder_em_audio", True), ("telegram_lembretes", True),
-                     ("bom_dia", True), ("avisos_bateria", True), ("avisos_temperatura", True),
+                     ("bom_dia", True), ("abaixar_musica", True), ("falas_no_log", False), ("cofre_hello", False), ("avisos_bateria", True), ("avisos_temperatura", True),
                      ("limite_temp_cpu", 95), ("limite_temp_gpu", 87), ("camera_gestos", 0), ("interface_nova", True)):
             cfg.setdefault(k, v)
         for lista, k in ((ent, "microfone"), (sai, "alto_falante")):  # mantém o atual mesmo se desconectado
             if cfg.get(k) and all(cfg[k] != n for n, _ in lista):
                 lista.append([cfg[k], f"{cfg[k]} (desconectado)"])
+        cfg.pop("contatos", None)
+        try:  # os números ficam num arquivo próprio, criptografado; o config é texto puro
+            from mensagens import _contatos
+            cfg["contatos"] = [f"{n}: {t}" for n, t in _contatos(PASTA).items()]
+        except (OSError, ValueError):
+            pass  # ilegível: sem a lista na tela, salvar os Ajustes não apaga nada
         from ferramentas import ESQUEMAS
         acoes = [[e["function"]["name"], e["function"]["name"].replace("_", " ").capitalize(),
                   e["function"]["description"][:90]] for e in ESQUEMAS]
@@ -612,7 +624,16 @@ class _ApiAjustes(_Api):  # janela de ajustes
     def salvar(self, novos, reiniciar):
         arq = PASTA / "config.json"
         cfg = json.loads(arq.read_text(encoding="utf-8"))
-        novos = {k: v for k, v in dict(novos).items() if k in CAMPOS_AJ}
+        contatos, novos = dict(novos).get("contatos"), {k: v for k, v in dict(novos).items() if k in CAMPOS_AJ}
+        if isinstance(contatos, list):
+            ruins = [l for l in contatos if not re.fullmatch(r"[^:]+:[\s\d()+-]{8,}", l)]
+            if ruins:
+                return f"Não salvei. Contato inválido: \"{ruins[0][:40]}\". Use Nome: +55 11 91234-5678."
+            import cofre
+            certos = {n.strip(): t.strip() for n, t in (l.split(":", 1) for l in contatos)}
+            from mensagens import _contatos
+            if certos != _contatos(PASTA):
+                cofre.gravar(PASTA / "contatos.json", json.dumps(certos, ensure_ascii=False))
         cfg.update(novos)
         arq.write_text(json.dumps(cfg, indent=2, ensure_ascii=False), encoding="utf-8")
         self._hud.cfg_vivo.update({k: list(v) for k, v in novos.items() if k in SEGURANCA})
@@ -624,13 +645,25 @@ class _ApiAjustes(_Api):  # janela de ajustes
             return "Salvo. Reiniciando o Jarvis..."
         return "Salvo. Reinicie o Jarvis para aplicar (a aba Segurança já vale agora)."
 
+    def conferir_arquivos(self, confiar):
+        import hello
+        if confiar is True:
+            hello.confiar()
+            return "Registrado: estes arquivos passam a ser os certos."
+        mudou = hello.conferir()
+        return ("Não deu para conferir: o cofre está trancado." if mudou is None else
+                "Mudaram: " + ", ".join(mudou) if mudou else "Nenhum arquivo mudou.")
+
     # ---------- histórico e conversor ----------
     def abrir_historico(self):
         arq = PASTA / "jarvis.acoes.log"
         if not arq.exists():
-            return "Ainda não há ações registradas."
-        os.startfile(arq)
-        return "Histórico aberto."
+            return ""
+        import cofre  # criptografado no disco: só aparece aqui, na janela
+        try:
+            return "\n".join(reversed(cofre.ler_linhas(arq, 300)))
+        except OSError as e:
+            return f"Não consegui abrir: {e}"
 
 
     def tabela_conversao(self):
@@ -1071,11 +1104,13 @@ class HUD(hud.HUD):
                "Microsoft" if c.get("voz_online") else "Kokoro (offline)")
         pend = getattr(fer, "pendente", None)
         lat = getattr(self, "latencia", None)
+        ativos = getattr(getattr(self, "lembretes", None), "ativos", None)
         return {"modo": "Local" if c.get("modo") == "local" else "Híbrido",
                 "cerebro": getattr(self, "cerebro", "").removeprefix("IA: "), "voz": voz,
                 "latencia": round(lat, 1) if lat else None,
                 "resposta": self.ultima_fala, "voce": self.voce[1] if self.voce else None,
                 "pergunta": getattr(fer, "pergunta", None) if pend and time.time() < pend[2] else None,
+                "lembrete": "; ".join(i["texto"] for i in list(ativos))[:200] if ativos else None,
                 "ditando": bool(getattr(fer, "ditando", False)),
                 "energia": _contagem(getattr(fer, "energia_agendada", None))}
 

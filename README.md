@@ -159,7 +159,15 @@ Crie estes arquivos na pasta do Jarvis, cada um com a sua chave. Eles **nunca** 
 | `chave_elevenlabs.txt` | Voz ultra-realista da **ElevenLabs** |
 | `chave_telegram.txt` | Falar com o Jarvis pelo **Telegram** |
 | `chave_whatsapp.txt` | Falar com o Jarvis pelo **WhatsApp** (API oficial) |
-| `contatos.json` | Contatos para enviar mensagens (veja `contatos.exemplo.json`) |
+| `chave_gmail.txt` | Ler seus e-mails (só leitura): linhas `email=` e `senha=` (senha de app do Google) |
+| `chave_spotify.txt` | Curtidas, playlists e faixas do **Spotify** Premium: `client_id=`; depois diga *"conectar o Spotify"* |
+| `chave_casa.txt` | **Home Assistant** (Smart Life e Alexa entram por ele): `url=` e `token=` |
+| `chave_todoist.txt` · `chave_notion.txt` · `chave_github.txt` | Tarefas, páginas e notificações: `token=` |
+| `chave_automacoes.txt` | Webhooks (n8n, Make, Zapier, IFTTT): um `nome=endereço` por linha |
+| Ajustes > Contatos | Contatos para enviar mensagens no WhatsApp |
+
+Pergunte *"como ligo o Spotify?"* que ele explica cada uma. Na primeira vez que o Jarvis abre, os arquivos são
+criptografados; para trocar uma chave, apague o conteúdo e cole a nova.
 
 **Imagens e vídeos no PC** (~16 GB, só com placa NVIDIA):
 `venv\Scripts\python.exe -m pip install -r requirements-gerador.txt` e depois
@@ -173,12 +181,15 @@ Quase tudo também pode ser mudado pela janela **Ajustes**, no ícone da bandeja
 
 ## 🔒 Privacidade
 
-- Chaves, contatos, memória e lembretes ficam **só no seu PC**.
+- Chaves, contatos, memória, lembretes e histórico ficam **só no seu PC**, criptografados pela sua conta do Windows (DPAPI):
+  copiados para outro PC ou outra conta, não abrem. Em Ajustes > Segurança dá para exigir também o **Windows Hello**
+  (rosto, digital ou PIN) para abrir as chaves, o que dificulta a vida de um vírus na sua conta. Ele avisa se um arquivo dele mudar.
 - O reconhecimento de voz roda **localmente**: o áudio do microfone não sai do computador.
   Só o texto do pedido vai para a IA online (se você usar o Claude) e o texto falado para o serviço de voz.
 - Ações perigosas (desligar o PC, enviar mensagens) **sempre pedem confirmação**, e qualquer ação depois de ler um site,
   a tela ou uma notificação também: texto de fora nunca dá ordens ao Jarvis.
-- Ele nunca digita em terminais nem na caixa Executar, e cada ação fica registrada em `jarvis.acoes.log`.
+- Ele nunca digita em terminais nem na caixa Executar, e cada ação fica registrada (Ajustes > Segurança > Histórico de ações).
+- E-mails, Todoist, Notion e GitHub contam como texto de fora. Fechaduras, alarmes e portões ele não controla.
 
 ---
 

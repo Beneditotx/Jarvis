@@ -24,7 +24,7 @@ Depois da resposta você tem 6 segundos para continuar sem chamar de novo.
 
 Configurar uma vez
   Cidade do clima: "cidade": "Sua Cidade" no config.json (ou diga "memoriza que moro em ...").
-  WhatsApp: ponha os contatos em contatos.json (nome -> número com +55 e DDD). Sem o app do
+  WhatsApp: ponha os contatos em Ajustes > Contatos (Nome: número com +55 e DDD). Sem o app do
     WhatsApp instalado ele usa o WhatsApp Web no navegador (precisa estar conectado).
   Notificações: ele lê o que está na central de notificações do Windows. Para o Discord e o
     WhatsApp aparecerem, as notificações deles precisam estar ligadas.
@@ -132,5 +132,15 @@ SEGURANÇA
   Ajustes > Segurança: marque as ações que ele nunca pode fazer e as que sempre pedem "sim". Vale na hora.
   Depois de ler um site, a tela, uma notificação ou o que você copiou, ações que mudam algo pedem "sim":
   o texto lido pode esconder ordens. Ele nunca digita em terminais nem na caixa Executar (Win+R).
-  Tudo o que ele faz fica em jarvis.acoes.log (botão "Histórico de ações" na mesma aba).
+  Tudo o que ele faz fica no "Histórico de ações", na mesma aba.
+  Chaves, contatos, memória, lembretes e histórico ficam criptografados no disco pela sua conta do Windows. Para trocar
+  uma chave, apague o conteúdo do chave_*.txt e cole a nova. Ajustes > Segurança: tranca com o Windows Hello e a
+  conferência dos arquivos do Jarvis (depois de atualizar, clique em Confiar). Se formatar o PC, será preciso colar tudo de novo.
+
+ROTINAS, FRASES E ATALHOS (Ajustes > Geral > Rotinas, uma por linha)
+  A frase exata do nome dispara a rotina, sem passar pela IA.
+    estudo: app Notion; esperar 3; janela esquerda Notion; volume 30 Spotify; dizer Bons estudos
+    quem manda aqui: dizer O senhor, naturalmente
+    mutar microfone: tecla ctrl+shift+m
+  Lembrete tocando: diga "ok" ou "mais 5 minutos", ou use os botões da Ilha.
 

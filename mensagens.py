@@ -1,13 +1,15 @@
 """Mensagens: lê as notificações do Windows (WhatsApp, Discord, celular...) e envia no WhatsApp.
 
 As notificações vêm do banco do próprio Windows (só leitura, numa cópia temporária).
-Para enviar, os números ficam em contatos.json, que o usuário preenche.
+Para enviar, os números ficam em contatos.json (criptografado), que o usuário preenche em Ajustes > Contatos.
 """
 import json, os, re, shutil, sqlite3, tempfile, time, webbrowser, winreg
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote
+
+import cofre
 
 BANCO = Path(os.environ["LOCALAPPDATA"]) / "Microsoft" / "Windows" / "Notifications" / "wpndatabase.db"
 APPS = [("whatsapp", "WhatsApp"), ("discord", "Discord"), ("yourphone", "Celular"), ("telegram", "Telegram"),
@@ -100,10 +102,7 @@ def ler_notificacoes(app=None, quantidade=5):
 
 # ---------- WhatsApp ----------
 def _contatos(pasta):
-    arq = Path(pasta) / "contatos.json"
-    if not arq.exists():
-        return {}
-    dados = json.loads(arq.read_text(encoding="utf-8"))
+    dados = json.loads(cofre.ler(Path(pasta) / "contatos.json") or "{}")
     return {k: v for k, v in dados.items() if not k.startswith("_")}
 
 
@@ -118,10 +117,10 @@ def _tem_app_whatsapp():
 def achar_contato(pasta, nome, melhor):
     contatos = _contatos(pasta)
     if not contatos:
-        return None, None, "ERRO: não há contatos cadastrados. O usuário precisa preencher contatos.json na pasta do Jarvis."
+        return None, None, "ERRO: não há contatos cadastrados. O usuário precisa preencher em Ajustes, aba Contatos."
     achado = melhor(nome, contatos)
     if not achado:
-        return None, None, f"ERRO: {nome} não está em contatos.json. Contatos: {', '.join(contatos)}."
+        return None, None, f"ERRO: {nome} não está nos contatos. Contatos: {', '.join(contatos)}."
     return achado, re.sub(r"\D", "", contatos[achado]), None
 
 

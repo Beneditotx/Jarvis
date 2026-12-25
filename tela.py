@@ -172,6 +172,33 @@ def digitar(texto, enviar=False):
     return f"Digitei em {titulo or 'janela ativa'}" + (" e apertei Enter." if enviar else ".")
 
 
+TECLAS_NOME = {"ctrl": 0x11, "shift": 0x10, "alt": 0x12, "win": 0x5B, "espaco": 0x20, "tab": 0x09, "esc": 0x1B, "home": 0x24,
+               "end": 0x23, "insert": 0x2D, "delete": 0x2E, "pageup": 0x21, "pagedown": 0x22, "cima": 0x26, "baixo": 0x28,
+               "esquerda": 0x25, "direita": 0x27, "printscreen": 0x2C, "pause": 0x13,
+               **{f"f{i}": 0x6F + i for i in range(1, 25)}, **{c: ord(c.upper()) for c in "abcdefghijklmnopqrstuvwxyz0123456789"}}
+ESTENDIDAS = {0x5B, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2D, 0x2E, 0x2C}  # sem a marca viram o teclado numérico
+# abrem o Executar, o menu de administrador e a lista de programas: por ali um atalho viraria comando
+PROIBIDAS = {frozenset(c) for c in (("win", "r"), ("win", "x"), ("win", "s"), ("win", "q"))}
+
+
+def combinacao(teclas):
+    """Aperta um atalho como "ctrl+shift+m"."""
+    nomes = [t.strip() for t in str(teclas).lower().replace("ç", "c").split("+")]
+    if not nomes or len(nomes) > 4 or any(t not in TECLAS_NOME for t in nomes):
+        return f"ERRO: não conheço o atalho {teclas}."
+    if any(p <= set(nomes) for p in PROIBIDAS) or set(nomes) == {"win"}:
+        return "ERRO: por segurança esse atalho é bloqueado."
+    if (perigo := janela_perigosa()):
+        return f"ERRO: por segurança o Jarvis não aperta teclas em terminais nem na caixa Executar ({perigo})."
+    for t in nomes:
+        _enviar(vk=TECLAS_NOME[t], scan=user32.MapVirtualKeyW(TECLAS_NOME[t], 0),
+                flags=int(TECLAS_NOME[t] in ESTENDIDAS))  # jogos e o OBS olham o scan code
+        time.sleep(0.03)
+    for t in reversed(nomes):
+        _enviar(vk=TECLAS_NOME[t], scan=user32.MapVirtualKeyW(TECLAS_NOME[t], 0), flags=2 | (TECLAS_NOME[t] in ESTENDIDAS))
+    return "Atalho apertado."
+
+
 # ---------- print para a IA ver ou para o celular ----------
 def print_jpeg(onde="tela", lado_max=1568):
     """JPEG da tela principal (ou da janela ativa). 1568 px é o maior lado que o Claude usa sem reduzir."""

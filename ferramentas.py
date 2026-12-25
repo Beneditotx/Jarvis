@@ -7,13 +7,17 @@ from urllib.parse import quote_plus, urlparse
 
 import psutil
 
-PERIGOSAS = {"energia", "enviar_whatsapp", "delegar_a_ia", "trocar_modo"}  # sempre pedem "sim" antes (fechar_app não: ele só pede para o app fechar)
+import cofre
+
+PERIGOSAS = {"limpar_pc", "energia", "enviar_whatsapp", "delegar_a_ia", "trocar_modo"}  # sempre pedem "sim" antes (fechar_app não: ele só pede para o app fechar)
 # trazem texto de fora (site, tela, notificação, área de transferência), que pode esconder ordens para a IA
 LEEM_DE_FORA = {"ler_tela", "ver_tela", "pesquisar_web", "noticias", "ler_notificacoes", "area_transferencia",
-                "resumo_do_dia"}
+                "resumo_do_dia", "emails", "todoist", "notion", "github"}
 # se algo de fora foi lido no mesmo pedido, estas ações pedem "sim": a ordem pode ter vindo do conteúdo, não do usuário
 SENSIVEIS = {"digitar", "memorizar", "esquecer", "criar_rotina", "rotina", "fechar_app", "abrir_site", "abrir_arquivo",
-             "abrir_app", "enviar_print_telegram", "escrever_nota", "criar_documento", "apagar_nota", "converter_arquivo"}
+             "abrir_app", "enviar_print_telegram", "escrever_nota", "criar_documento", "apagar_nota", "converter_arquivo",
+             "casa", "alexa", "todoist", "notion", "automacao"}
+SO_LEEM = {"listar", "buscar", "ler", "estado"}  # ações de leitura das ferramentas acima: não mudam nada, não perguntam
 NAO_FECHAR = {"explorer", "svchost", "csrss", "winlogon", "wininit", "lsass", "services",
               "dwm", "system", "smss", "ollama", "ollama app", "python", "pythonw", "jarvis", "cmd",
               "windowsterminal", "conhost", "registry"}
@@ -23,6 +27,8 @@ NAO_ABRIR = {".exe", ".bat", ".cmd", ".com", ".ps1", ".vbs", ".vbe", ".js", ".js
              ".scr", ".reg", ".lnk", ".url", ".pif", ".jar", ".cpl", ".py", ".pyw"}
 TECLAS = {"aumentar_volume": 0xAF, "diminuir_volume": 0xAE, "mudo": 0xAD,
           "proxima": 0xB0, "anterior": 0xB1, "tocar_pausar": 0xB3}
+NUMEROS = {"uma": 1, "um": 1, "dois": 2, "duas": 2, "tres": 3, "cinco": 5, "dez": 10, "quinze": 15, "vinte": 20, "trinta": 30,
+           "quarenta": 40, "meia": 30}
 SEM_JANELA = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
@@ -71,6 +77,8 @@ class Ferramentas:
         self.avisar = None    # o jarvis.py coloca uma função que fala um aviso (conversões longas terminando)
         self._desde_fora = 99  # pedidos desde que entrou texto de fora (ver LEEM_DE_FORA)
         self.gerador = None   # gerador.Gerador, criado no primeiro pedido de imagem ou vídeo
+        self.log_completo = True  # o jarvis.py desliga quando a saída vai para o arquivo de log
+        self.arq_pessoal = Path(pasta) / "pessoal.json"  # hábitos e datas
         self.tarefas_ia = {}  # claude_code.Tarefa por IA (claude, chatgpt, gemini): uma tarefa de cada por vez
 
     @property
@@ -93,8 +101,10 @@ class Ferramentas:
     def executar(self, nome, args):
         if nome not in NOMES:
             return "ERRO: ferramenta inexistente."
-        externo = self.leu_de_fora and nome in SENSIVEIS
-        if nome in PERIGOSAS or nome in self.cfg.get("acoes_confirmar", []) or externo:
+        externo = self.leu_de_fora and nome in SENSIVEIS and args.get("acao") not in SO_LEEM
+        # o comando livre da Alexa pode comprar ou destrancar: pergunta sempre
+        livre = nome == "alexa" and args.get("acao") == "comando"
+        if nome in PERIGOSAS or nome in self.cfg.get("acoes_confirmar", []) or externo or livre:
             if nome in self.cfg.get("acoes_bloqueadas", []):
                 return self._rodar(nome, args)  # bloqueada: nem pergunta (o _rodar recusa e registra)
             alvo = args.get("acao") or args.get("nome") or ""
@@ -106,6 +116,12 @@ class Ferramentas:
                 frase = f"enviar para {contato} no WhatsApp: {args.get('mensagem', '')}"
             elif nome == "energia":
                 frase = "encerrar a sessão do Windows" if alvo == "sair" else f"{alvo} o computador"
+            elif nome == "limpar_pc":
+                arqs, soma, lixo, itens = self._lixo()
+                if not arqs and not itens:
+                    return "Não há nada para limpar."
+                frase = (f"apagar de vez {len(arqs)} arquivos temporários antigos ({_tamanho(soma)}) e esvaziar a Lixeira "
+                         f"({itens} itens, {_tamanho(lixo)}), sem volta")
             elif nome == "trocar_modo":
                 frase = f"mudar para o Modo {'Local' if args.get('modo') == 'local' else 'Híbrido'} e reiniciar"
             else:
@@ -116,7 +132,7 @@ class Ferramentas:
             self.pergunta = f"{aviso}Confirma que devo {frase}?"  # a Ilha mostra com os botões Sim/Não
             return f"CONFIRMAR: {self.pergunta}"
         r = self._rodar(nome, args)
-        if nome in LEEM_DE_FORA:
+        if nome in LEEM_DE_FORA and args.get("acao") not in ("criar", "concluir", "adicionar", "copiar"):
             self._desde_fora = 0
         return r
 
@@ -131,29 +147,39 @@ class Ferramentas:
         self._registrar(nome, args, r)
         return r
 
+    @staticmethod
+    def _esconder(nome, args, resultado):
+        """O que não precisa ficar guardado: texto lido de fora, digitado, enviado ou memorizado."""
+        if nome in LEEM_DE_FORA:  # pode trazer senha copiada, código de notificação etc.
+            resultado = f"[{len(resultado)} caracteres lidos]"
+        if nome in ("digitar", "area_transferencia", "escrever_nota", "criar_documento", "enviar_whatsapp", "memorizar", "esquecer",
+                    "alexa", "notion", "todoist", "automacao"):
+            args = {k: f"[{len(str(v))} caracteres]" if k in ("texto", "conteudo", "mensagem", "fato") else v for k, v in args.items()}
+        return args, resultado
+
+    def para_log(self, nome, args, r):
+        """Linha da janela. No arquivo de log (sem janela) só vai o nome da ferramenta."""
+        return f"   [{nome} {args}] {r}" if self.log_completo else f"   [{nome}] {'ERRO' if r.startswith('ERRO') else 'ok'}"
+
     def _registrar(self, nome, args, resultado):
         """Histórico de tudo o que o Jarvis fez (jarvis.acoes.log, só neste PC)."""
         try:
             arq = self.pasta / "jarvis.acoes.log"
             if arq.exists() and arq.stat().st_size > 1_000_000:
                 arq.replace(self.pasta / "jarvis.acoes.anterior.log")
-            if nome in LEEM_DE_FORA:  # pode trazer senha copiada, código de notificação etc.: não guarda o conteúdo
-                resultado = f"[{len(resultado)} caracteres lidos]"
-            if "texto" in args and nome in ("digitar", "area_transferencia", "escrever_nota"):
-                args = {**args, "texto": f"[{len(str(args['texto']))} caracteres]"}
-            with open(arq, "a", encoding="utf-8") as f:
-                f.write(f"{datetime.now():%d/%m/%Y %H:%M:%S}  {nome} {json.dumps(args, ensure_ascii=False)[:200]}"
-                        f"  ->  {resultado[:150]}\n")
+            args, resultado = self._esconder(nome, args, resultado)
+            cofre.anexar(arq, f"{datetime.now():%d/%m/%Y %H:%M:%S}  {nome} {json.dumps(args, ensure_ascii=False)[:200]}"
+                              f"  ->  {resultado[:150]}")
         except OSError:
             pass
 
     def resolver_pendente(self, fala):
-        """Devolve o resultado se a fala respondeu a uma confirmação; senão None."""
-        if not self.pendente:
-            return None
-        (nome, args, validade), self.pendente = self.pendente, None
+        """Devolve o resultado se a fala respondeu a uma confirmação ou não precisa da IA; senão None."""
         fala = re.sub(r"^\(.*?\)\s*", "", fala)  # tira o aviso "(mensagem pelo Telegram...)"
         f = re.sub(r"[^\w ]", "", normal(fala)).strip()
+        if not self.pendente:
+            return self._direto(f)
+        (nome, args, validade), self.pendente = self.pendente, None
         if time.time() > validade:
             return None
         if re.fullmatch(r"(sim|confirmo|confirmado|confirma|pode|claro|isso)( (sim|pode|confirmo|pode fechar|pode desligar|por favor|jarvis|senhor))*", f):
@@ -161,6 +187,26 @@ class Ferramentas:
         if re.match(r"(nao|cancela|deixa|para|negativo)\b", f):
             return "Certo, cancelado."
         return None
+
+    def _direto(self, f):
+        """Sem passar pela IA: resposta a um lembrete que está apitando, ou a frase exata de uma rotina."""
+        if self.lembretes.ativos:
+            if re.fullmatch(r"(ok|okay|certo|feito|pronto|entendi|ja fiz|ja vi|para|parar|pode parar|sim|beleza|ta bom|obrigad[oa])"
+                            r"( (jarvis|senhor|obrigad[oa]))*", f):
+                return self.lembretes.atender()
+            m = re.match(r"(?:adia\w*|adie|soneca|daqui a|(?:me )?lembr\w+ (?:de novo|depois)|mais(?= .*(?:minuto|hora)))\b(.*)", f)
+            if m:
+                n = re.search(r"\d+", m[1])
+                n = int(n[0]) if n else next((v for k, v in NUMEROS.items() if re.search(rf"\b{k}\b", m[1])), 5)
+                return self.lembretes.atender(max(1, min(n * (60 if "hora" in m[1] else 1), 1440)))
+        nome = re.sub(r"^jarvis | jarvis$", "", f)
+        achada = next((n for n in self._rotinas() if re.sub(r"[^\w ]", "", n).strip() == nome), None) if nome else None
+        if not achada or "rotina" in self.cfg.get("acoes_confirmar", []) or "rotina" in self.cfg.get("acoes_bloqueadas", []):
+            return None
+        if any(normal(p.strip().partition(" ")[0]) in self.INFORMAM for p in self._rotinas()[achada].split(";")):
+            return None  # clima, notícias e tarefas saem melhor resumidos pela IA
+        r = self._rodar("rotina", {"nome": achada})
+        return r.removeprefix("DIZER: ") if r.startswith("DIZER: ") else "Feito." if "ERRO" not in r else r
 
     # ---------- aplicativos ----------
     def _lista_apps(self):
@@ -511,7 +557,11 @@ class Ferramentas:
         return internet.pesquisar_web(consulta)
 
     def tocar_musica(self, nome, onde="spotify"):
-        import internet
+        import contas, internet
+        if onde == "spotify" and contas.spotify_conectado():
+            r = self._conta("spotify", "tocar", nome, melhor)
+            if not r.startswith("ERRO"):
+                return r
         return internet.tocar_musica(nome, onde)
 
     # ---------- tela e teclado ----------
@@ -641,8 +691,19 @@ class Ferramentas:
                 else "Nenhuma IA está fazendo tarefa agora.")
 
     # ---------- rotinas: "nome: app Discord; site youtube.com; musica lofi" ----------
-    PASSOS = {"app": "abrir_app", "fechar": "fechar_app", "site": "abrir_site", "musica": "tocar_musica",
-              "arquivo": "abrir_arquivo"}
+    # A frase exata do nome já dispara a rotina, sem a IA: "boa noite: volume 15; dizer Boa noite, senhor"
+    PASSOS = {"app": lambda a: ("abrir_app", {"nome": a}), "fechar": lambda a: ("fechar_app", {"nome": a}),
+              "site": lambda a: ("abrir_site", {"endereco": a}), "musica": lambda a: ("tocar_musica", {"nome": a}),
+              "arquivo": lambda a: ("abrir_arquivo", {"nome": a}),
+              "volume": lambda a: ("volume", {"nivel": int(a.split()[0].strip("%")), "programa": " ".join(a.split()[1:])}),
+              "janela": lambda a: ("organizar_janela", {"posicao": a.split()[0], "nome": " ".join(a.split()[1:])}),
+              "tecla": lambda a: ("apertar_teclas", {"teclas": a}),
+              "clima": lambda a: ("clima", {"cidade": a} if a else {}), "noticias": lambda a: ("noticias", {"tema": a or None, "quantidade": 3}),
+              "tarefas": lambda a: ("listar_lembretes", {}),
+              "ligar": lambda a: ("casa", {"acao": "ligar", "aparelho": a}),
+              "desligar": lambda a: ("casa", {"acao": "desligar", "aparelho": a}),
+              "automacao": lambda a: ("automacao", {"nome": a}), "dizer": None, "esperar": None}
+    INFORMAM = {"clima", "noticias", "tarefas"}
 
     def _rotinas(self):
         return {normal(l.split(":", 1)[0]): l.split(":", 1)[1] for l in self.cfg.get("rotinas", []) if ":" in l}
@@ -652,18 +713,33 @@ class Ferramentas:
         achado = melhor(nome, rot)
         if not achado:
             return f"ERRO: não existe rotina {nome}. Rotinas: {', '.join(rot) or 'nenhuma'}."
-        feitos = []
+        feitos, dizer, informou = [], [], False
         for passo in filter(None, (x.strip() for x in rot[achado].split(";"))):
             tipo, _, alvo = passo.partition(" ")
-            func = self.PASSOS.get(normal(tipo))
-            arg = "nome" if func in ("abrir_app", "fechar_app", "tocar_musica", "abrir_arquivo") else "endereco"
-            feitos.append(self._rodar(func, {arg: alvo.strip()}) if func and alvo.strip()
-                          else f"ERRO: passo inválido '{passo}'")
-        return f"Rotina {achado}: " + " ".join(feitos)
+            tipo, alvo = normal(tipo), alvo.strip()
+            if tipo not in self.PASSOS or not (alvo or tipo in self.INFORMAM):
+                feitos.append(f"ERRO: passo inválido '{passo}'")
+            elif tipo == "dizer":
+                dizer.append(alvo)
+            elif tipo == "esperar":  # o programa precisa abrir antes de organizar a janela ou apertar o atalho
+                time.sleep(max(0.0, min(float(alvo.split()[0].replace(",", ".")), 15.0)) if re.match(r"\d", alvo) else 0)
+            else:
+                try:
+                    func, args = self.PASSOS[tipo](alvo)
+                except (ValueError, IndexError):
+                    feitos.append(f"ERRO: passo inválido '{passo}'")
+                    continue
+                feitos.append(self._rodar(func, args))
+                informou |= tipo in self.INFORMAM
+                if func in LEEM_DE_FORA:
+                    self._desde_fora = 0
+        if dizer and not informou and not any(x.startswith("ERRO") for x in feitos):
+            return "DIZER: " + " ".join(dizer)
+        return f"Rotina {achado}: " + " ".join(feitos + ([f"Diga também: {' '.join(dizer)}"] if dizer else []))
 
     def criar_rotina(self, nome, passos):
         if not all(normal(p.strip().partition(" ")[0]) in self.PASSOS for p in passos.split(";") if p.strip()):
-            return "ERRO: cada passo começa com app, fechar, site, musica ou arquivo, separados por ponto e vírgula."
+            return f"ERRO: cada passo começa com {', '.join(self.PASSOS)}, separados por ponto e vírgula."
         arq = self.pasta / "config.json"
         cfg = json.loads(arq.read_text(encoding="utf-8"))
         linhas = [l for l in cfg.get("rotinas", []) if normal(l.split(":", 1)[0]) != normal(nome)]
@@ -677,13 +753,210 @@ class Ferramentas:
         hoje = datetime.now().strftime("%Y-%m-%d")
         with self.lembretes.trava:
             lem = [f"{i['quando'][11:16]} {i['texto']}" for i in self.lembretes.itens if i["quando"].startswith(hoje)]
-        partes = [f"Lembretes de hoje: {', '.join(sorted(lem)) if lem else 'nenhum'}."]
-        for func in (self.clima, lambda: self.noticias(None, 3)):
+        import contas, internet
+        from concurrent.futures import ThreadPoolExecutor
+        funcs = [self.clima, lambda: self.noticias(None, 3), lambda: internet.cotacao("dólar euro"), self._saude_curta,
+                 lambda: self._pessoal_do_dia()]
+        if contas.ligada("gmail"):
+            funcs.append(lambda: contas.emails("contar"))
+        if contas.ligada("todoist"):
+            funcs.append(contas.todoist)
+
+        def tentar(func):
             try:
-                partes.append(func())
+                return func() or ""
             except Exception as e:
-                partes.append(f"(sem dados: {e})")
-        return " ".join(partes)
+                return f"(sem dados: {e})"
+        with ThreadPoolExecutor(len(funcs)) as ex:  # juntas: em fila, uma internet lenta somaria as esperas
+            partes = list(ex.map(tentar, funcs))
+        return " ".join([f"Lembretes de hoje: {', '.join(sorted(lem)) if lem else 'nenhum'}.", *filter(None, partes)])
+
+    @staticmethod
+    def _saude_curta():
+        bat, livre = psutil.sensors_battery(), shutil.disk_usage(Path.home().anchor).free / 1024**3
+        return (f"PC: {livre:.0f} GB livres no disco" + (f", bateria em {bat.percent:.0f}%" if bat else "")
+                + f", memória em {psutil.virtual_memory().percent:.0f}%.")
+
+    # ---------- hábitos e contagem de dias (pessoal.json, criptografado) ----------
+    def _pessoal(self):
+        return {"habitos": {}, "datas": {}, **json.loads(cofre.ler(self.arq_pessoal) or "{}")}
+
+    def _pessoal_do_dia(self):
+        d, hoje = self._pessoal(), datetime.now().date()
+        faltam = [n for n, dias in d["habitos"].items() if str(hoje) not in dias]
+        datas = [(datetime.fromisoformat(v).date() - hoje).days for v in d["datas"].values()]
+        contagem = [f"faltam {n} dias para {k}" if n > 1 else f"amanhã é {k}" if n == 1 else f"hoje é {k}"
+                    for k, n in zip(d["datas"], datas) if n >= 0]
+        return " ".join(filter(None, (f"Hábitos de hoje ainda não marcados: {', '.join(faltam)}." if faltam else "",
+                                      f"Contagem: {', '.join(contagem)}." if contagem else "")))
+
+    def acompanhar(self, acao, tipo="habito", nome="", data=""):
+        d = self._pessoal()
+        grupo = d["datas" if tipo == "data" else "habitos"]
+        if acao == "listar":
+            return self._pessoal_do_dia() or "Nenhum hábito pendente e nenhuma data marcada."
+        nome = re.sub(r"\s+", " ", str(nome)).strip()[:60]
+        if not nome:
+            return "ERRO: faltou o nome."
+        achado = melhor(nome, grupo)
+        if acao == "apagar":
+            if not achado:
+                return f"ERRO: não achei {nome}."
+            del grupo[achado]
+            r = f"Não acompanho mais {achado}."
+        elif tipo == "data":
+            grupo[achado or nome] = str(datetime.fromisoformat(data).date())
+            r = f"Anotado: {achado or nome} em {datetime.fromisoformat(data):%d/%m/%Y}."
+        elif acao == "criar":
+            grupo.setdefault(achado or nome, [])
+            r = f"Vou acompanhar o hábito {achado or nome}."
+        else:  # marcar
+            from datetime import timedelta
+            if not achado:
+                return f"ERRO: não existe o hábito {nome}; crie primeiro."
+            hoje = datetime.now().date()
+            dias = set(grupo[achado]) | {str(hoje)}
+            grupo[achado] = sorted(dias)[-400:]
+            seguidos = 0
+            while str(hoje - timedelta(seguidos)) in dias:
+                seguidos += 1
+            r = f"Marcado: {achado}, {seguidos} dia{'s' if seguidos > 1 else ''} seguido{'s' if seguidos > 1 else ''}."
+        cofre.gravar(self.arq_pessoal, json.dumps(d, ensure_ascii=False))
+        return r
+
+    # ---------- volume, janelas e teclas ----------
+    def volume(self, nivel=None, mudar=None, programa=""):
+        import central
+        nivel = None if nivel is None else max(0, min(100, int(nivel)))
+        mudar = None if mudar is None else max(-100, min(100, int(mudar)))
+        if not programa:
+            atual = central.volume()
+            if atual is None:
+                return "ERRO: não achei o alto-falante."
+            r = central.volume(nivel if nivel is not None else atual["nivel"] + mudar if mudar else None)
+            return f"Volume do PC em {r['nivel']}%."
+        achado, r = central.volume_programa(programa, nivel, mudar, melhor)
+        if not achado:
+            return f"ERRO: {programa} não está com som agora. Com som: {', '.join(r) or 'nenhum programa'}."
+        return f"{achado} em {r}% do volume."
+
+    def organizar_janela(self, posicao, nome=""):
+        import ctypes.wintypes as w
+        u32, posicao = ctypes.windll.user32, normal(posicao)
+        if posicao not in ("esquerda", "direita", "maximizar", "minimizar", "restaurar"):
+            return "ERRO: use esquerda, direita, maximizar, minimizar ou restaurar."
+        janelas = self._janelas()
+        titulo = melhor(nome, janelas)
+        if not titulo:
+            return f"ERRO: não achei uma janela de {nome}."
+        h = ctypes.c_void_p(janelas[titulo])
+        if posicao in ("maximizar", "minimizar", "restaurar"):
+            u32.ShowWindow(h, {"maximizar": 3, "minimizar": 6, "restaurar": 9}[posicao])
+            return f"{titulo}: feito."
+
+        class Info(ctypes.Structure):
+            _fields_ = [("tam", w.DWORD), ("tela", w.RECT), ("util", w.RECT), ("flags", w.DWORD)]
+        info = Info(ctypes.sizeof(Info))
+        u32.MonitorFromWindow.restype = ctypes.c_void_p
+        u32.GetMonitorInfoW(ctypes.c_void_p(u32.MonitorFromWindow(h, 2)), ctypes.byref(info))
+        r = info.util
+        meio = (r.right - r.left) // 2
+        u32.ShowWindow(h, 9)
+        u32.SetWindowPos(h, None, r.left + (meio if posicao == "direita" else 0), r.top, meio, r.bottom - r.top, 0x0004)
+        return f"{titulo}: feito."
+
+    def apertar_teclas(self, teclas):
+        """Só como passo de rotina ("tecla ctrl+shift+m"): atalhos do OBS, da câmera, de jogos."""
+        import tela
+        return tela.combinacao(teclas)
+
+    # ---------- limpeza leve ----------
+    @staticmethod
+    def _lixo(pasta=None, dias=7):
+        """(arquivos temporários parados há dias, bytes, bytes da Lixeira, itens da Lixeira)."""
+        import tempfile
+        limite, arqs, soma, fila = time.time() - dias * 86400, [], 0, [str(pasta or tempfile.gettempdir())]
+        while fila:
+            try:
+                with os.scandir(fila.pop()) as itens:
+                    for i in itens:
+                        if i.is_symlink() or i.is_junction():  # nunca sai da pasta de temporários
+                            continue
+                        if i.is_dir(follow_symlinks=False):
+                            fila.append(i.path)
+                            continue
+                        s = i.stat(follow_symlinks=False)
+                        if max(s.st_mtime, s.st_ctime) < limite:  # ctime = criação: um zip extraído hoje traz mtime velho
+                            arqs.append(i.path)
+                            soma += s.st_size
+            except OSError:
+                pass
+
+        class Info(ctypes.Structure):
+            _fields_ = [("tam", ctypes.c_uint32), ("bytes", ctypes.c_int64), ("itens", ctypes.c_int64)]
+        info = Info(ctypes.sizeof(Info))
+        ctypes.windll.shell32.SHQueryRecycleBinW(None, ctypes.byref(info))
+        return arqs, soma, info.bytes, info.itens
+
+    def limpar_pc(self):
+        arqs, _, _, itens = self._lixo()
+        apagados, soma = self._apagar(arqs)
+        if itens:
+            ctypes.windll.shell32.SHEmptyRecycleBinW(None, None, 7)  # 7: sem janela, sem progresso, sem som
+        return f"Limpei {apagados} arquivos temporários ({_tamanho(soma)}) e a Lixeira."
+
+    @staticmethod
+    def _apagar(arqs):
+        n = soma = 0
+        for a in arqs:
+            try:
+                t = os.path.getsize(a)
+                os.remove(a)
+                n, soma = n + 1, soma + t
+            except OSError:
+                pass  # em uso: o programa ainda precisa dele
+        return n, soma
+
+    # ---------- contas e integrações (contas.py) ----------
+    def _conta(self, func, *args, **k):
+        import contas
+        try:
+            return getattr(contas, func)(*args, **k)
+        except contas.ErroConta as e:
+            return f"ERRO: {e}."
+
+    def emails(self, acao="novos", busca="", quantidade=5):
+        return self._conta("emails", acao, busca, quantidade)
+
+    def spotify(self, acao, nome=""):
+        return self._conta("spotify", acao, nome, melhor, self.avisar or print)
+
+    def casa(self, acao, aparelho="", valor=None):
+        return self._conta("casa", acao, aparelho, valor, melhor)
+
+    def alexa(self, acao, texto, aparelho=""):
+        return self._conta("alexa", acao, texto, aparelho, melhor)
+
+    def todoist(self, acao="listar", texto="", quando=""):
+        return self._conta("todoist", acao, texto, quando, melhor)
+
+    def notion(self, acao="buscar", nome="", texto=""):
+        return self._conta("notion", acao, nome, texto, melhor)
+
+    def github(self, acao="notificacoes"):
+        return self._conta("github", acao)
+
+    def automacao(self, nome, texto=""):
+        return self._conta("automacao", nome, texto, melhor)
+
+    def integracoes(self, nome=""):
+        import contas
+        nome = {"alexa": "casa", "home assistant": "casa", "smart life": "casa", "email": "gmail"}.get(normal(nome), nome)
+        achada = melhor(nome, contas.AJUDA) if nome else None
+        if achada:
+            return ("Já tem chave salva. " if contas.ligada(achada) else "Ainda não configurado. ") + contas.AJUDA[achada] \
+                + " Depois de salvar o arquivo na pasta do Jarvis, é preciso reiniciá-lo."
+        return "Integrações: " + ", ".join(f"{n} ({'ligada' if contas.ligada(n) else 'desligada'})" for n in contas.AJUDA) + "."
 
     # ---------- mensagens ----------
     def ler_notificacoes(self, app=None, quantidade=5):
@@ -827,17 +1100,18 @@ class Ferramentas:
     def cancelar_lembrete(self, id):
         return self.lembretes.cancelar(id)
 
+    def encerrar_lembrete(self, adiar_minutos=0):
+        return self.lembretes.atender(max(0, min(int(adiar_minutos or 0), 1440))) or "Nenhum lembrete está apitando."
+
     def memoria(self):
-        if not self.arq_memoria.exists():
-            return []
-        return json.loads(self.arq_memoria.read_text(encoding="utf-8"))
+        return json.loads(cofre.ler(self.arq_memoria) or "[]")
 
     def memorizar(self, fato):
         fato = re.sub(r"\s+", " ", str(fato)).strip()
         if len(fato) > 200:  # a memória vai nas instruções da IA: fatos curtos, nunca textos longos
             return "ERRO: fato longo demais; guarde só uma frase curta."
         m = (self.memoria() + [fato])[-100:]
-        self.arq_memoria.write_text(json.dumps(m, ensure_ascii=False, indent=1), encoding="utf-8")
+        cofre.gravar(self.arq_memoria, json.dumps(m, ensure_ascii=False))
         return "Memorizado."
 
     def esquecer(self, fato):
@@ -846,8 +1120,12 @@ class Ferramentas:
         if not achado:
             return "ERRO: não achei isso na memória."
         m.remove(achado)
-        self.arq_memoria.write_text(json.dumps(m, ensure_ascii=False, indent=1), encoding="utf-8")
+        cofre.gravar(self.arq_memoria, json.dumps(m, ensure_ascii=False))
         return "Esquecido."
+
+
+def _tamanho(b):
+    return f"{b / 1024**3:.1f} GB".replace(".", ",") if b >= 1024**3 else f"{b / 1024**2:.0f} MB"
 
 
 def _f(nome, desc, obrig=(), /, **props):
@@ -882,9 +1160,11 @@ ESQUEMAS = [
        texto="só em copiar: o texto"),
     _f("rotina", "Executa uma rotina salva (ex.: modo estudo, modo trabalho)", ["nome"], nome="nome da rotina"),
     _f("criar_rotina", "Cria, troca ou apaga (passos vazio) uma rotina", ["nome", "passos"], nome="nome da rotina",
-       passos="passos separados por ponto e vírgula, cada um começando com app, fechar, site, musica ou arquivo. "
-              "Ex.: app Discord; site youtube.com; musica lofi"),
-    _f("resumo_do_dia", "Resumo de bom dia: lembretes de hoje, clima e principais notícias"),
+       passos="passos separados por ponto e vírgula: app NOME; fechar NOME; site ENDEREÇO; musica NOME; arquivo NOME; "
+              "volume 30; volume 40 Spotify; janela esquerda|direita|maximizar|minimizar NOME; tecla ctrl+shift+m; esperar 3; "
+              "dizer FRASE; clima; noticias; tarefas; ligar|desligar APARELHO; automacao NOME. O nome é a frase que dispara: "
+              "serve também para resposta pronta (só dizer) e atalho de teclado (só tecla)"),
+    _f("resumo_do_dia", "Resumo de bom dia: lembretes, clima, notícias, cotações, estado do PC, hábitos e contagens"),
     _f("digitar", "Digita um texto na janela ativa", ["texto"], texto="o texto",
        enviar={"type": "boolean", "description": "apertar Enter no fim"}),
     _f("ler_notificacoes", "Lê as notificações recentes (WhatsApp, Discord, celular, etc.)",
@@ -933,6 +1213,17 @@ ESQUEMAS = [
        pasta="nome da pasta liberada; omita para usar a pasta padrão Claude"),
     _f("cancelar_tarefa_ia", "Cancela a tarefa que uma IA (Claude, ChatGPT ou Gemini) está fazendo",
        ia={"type": "string", "enum": ["claude", "chatgpt", "gemini"], "description": "omita para cancelar todas"}),
+    _f("volume", "Põe ou muda o volume do PC inteiro ou de um programa só (ex.: Spotify em 40, abaixa o Chrome)",
+       nivel={"type": "integer", "description": "0 a 100"}, mudar={"type": "integer", "description": "em vez de nivel: 20 ou -20"},
+       programa="omita para o PC inteiro"),
+    _f("organizar_janela", "Move a janela de um programa", ["posicao", "nome"], nome="programa",
+       posicao={"type": "string", "enum": ["esquerda", "direita", "maximizar", "minimizar", "restaurar"]}),
+    _f("limpar_pc", "Limpeza leve: temporários antigos e Lixeira (mostra o tamanho e pede confirmação)"),
+    _f("acompanhar", "Hábitos diários e contagem de dias até uma data", ["acao"],
+       acao={"type": "string", "enum": ["criar", "marcar", "listar", "apagar"]},
+       tipo={"type": "string", "enum": ["habito", "data"]}, nome="hábito ou evento", data="AAAA-MM-DD, só em tipo data"),
+    _f("integracoes", "Diz quais contas estão ligadas (Gmail, Spotify, casa, Alexa, Todoist, Notion, GitHub, automações) e como "
+                      "ligar cada uma", nome="omita para listar"),
     _f("midia", "Controla volume e música", ["acao"], acao={"type": "string", "enum": list(TECLAS)},
        vezes={"type": "integer", "description": "só volume: cada vez muda 2%"}),
     _f("status_pc", "Status do PC: uso de processador, RAM (e quais programas mais gastam), placa de vídeo, "
@@ -977,10 +1268,37 @@ ESQUEMAS = [
     _f("cancelar_desligamento", "Cancela um desligamento agendado"),
     _f("criar_lembrete", "Cria lembrete, alarme ou timer. Use em_minutos OU data_hora", ["texto"],
        texto="o que lembrar", em_minutos={"type": "number", "description": "daqui a quantos minutos"},
-       data_hora="AAAA-MM-DD HH:MM", repetir={"type": "string", "enum": ["nenhum", "diario", "semanal"]}),
+       data_hora="AAAA-MM-DD HH:MM", repetir={"type": "string", "enum": ["nenhum", "diario", "semanal"]},
+       urgente={"type": "boolean", "description": "insiste mais, para o que não pode ser esquecido"}),
+    _f("encerrar_lembrete", "Para ou adia o lembrete que está apitando agora", adiar_minutos={"type": "integer"}),
     _f("listar_lembretes", "Lista os lembretes"),
     _f("cancelar_lembrete", "Cancela um lembrete", ["id"], id={"type": "integer"}),
     _f("memorizar", "Guarda para sempre um fato sobre o usuário, só quando ele pedir", ["fato"], fato="frase curta"),
     _f("esquecer", "Apaga um fato memorizado", ["fato"], fato="o fato"),
 ]
+
+def _contas():
+    """Só entra na lista da IA o que o usuário ligou: cada ferramenta a mais custa memória e atenção do modelo."""
+    import contas
+    enum = lambda *v: {"type": "string", "enum": list(v)}
+    todas = {
+        "gmail": [_f("emails", "Lê os e-mails do Gmail (só leitura)", acao=enum("novos", "ler", "contar"),
+                     busca="pesquisa do Gmail, ex: from:banco", quantidade={"type": "integer"})],
+        "spotify": [_f("spotify", "Spotify do usuário: curtidas, playlists, música ou artista (escreva 'artista NOME')", ["acao"],
+                       acao=enum("tocar", "curtidas", "playlist", "listar_playlists", "tocando", "curtir_atual", "conectar"), nome="")],
+        "casa": [_f("casa", "Aparelhos da casa (Home Assistant, Smart Life)", ["acao"],
+                    acao=enum("ligar", "desligar", "brilho", "temperatura", "estado", "listar"), aparelho="nome",
+                    valor={"type": "number"}),
+                 _f("alexa", "Fala, anuncia ou dá um comando numa Alexa", ["acao", "texto"],
+                    acao=enum("falar", "anunciar", "comando"), texto="", aparelho="omita para a primeira")],
+        "todoist": [_f("todoist", "Tarefas do Todoist", ["acao"], acao=enum("listar", "criar", "concluir"), texto="a tarefa",
+                       quando="ex: amanhã às 10h")],
+        "notion": [_f("notion", "Páginas do Notion", ["acao"], acao=enum("buscar", "ler", "adicionar"), nome="página", texto="")],
+        "github": [_f("github", "GitHub (só leitura)", ["acao"], acao=enum("notificacoes", "minhas_issues", "meus_prs", "revisoes"))],
+        "automacoes": [_f("automacao", "Dispara uma automação do usuário (webhook)", ["nome"], nome="", texto="dado opcional")],
+    }
+    return [f for nome, fs in todas.items() if contas.ligada(nome) for f in fs]
+
+
+ESQUEMAS += _contas()
 NOMES = {e["function"]["name"] for e in ESQUEMAS}

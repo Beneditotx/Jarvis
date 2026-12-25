@@ -40,8 +40,8 @@
   @keyframes onda { 50% { transform:scaleY(1); } }
   body.e-ouvindo .onda, body.e-falando .onda { display:flex; }
   #ic-estado { display:none; font-size:14px; color:var(--cor); }
-  body.e-energia #ic-estado, body.e-ferramenta #ic-estado, body.e-confirmacao #ic-estado, body.e-erro #ic-estado, body.e-ditado #ic-estado, body.e-ouvindo #ic-estado { display:inline; }
-  body.e-energia #topo .ponto, body.e-ferramenta #topo .ponto, body.e-confirmacao #topo .ponto, body.e-erro #topo .ponto, body.e-ditado #topo .ponto, body.e-ouvindo #topo .ponto { display:none; }
+  body.e-energia #ic-estado, body.e-ferramenta #ic-estado, body.e-confirmacao #ic-estado, body.e-lembrete #ic-estado, body.e-erro #ic-estado, body.e-ditado #ic-estado, body.e-ouvindo #ic-estado { display:inline; }
+  body.e-energia #topo .ponto, body.e-ferramenta #topo .ponto, body.e-confirmacao #topo .ponto, body.e-lembrete #topo .ponto, body.e-erro #topo .ponto, body.e-ditado #topo .ponto, body.e-ouvindo #topo .ponto { display:none; }
   .extra { display:none; align-items:center; gap:8px; font-size:12px; }
   body.barra .extra { display:flex; }
   #hora { color:var(--sub); font-variant-numeric:tabular-nums; }
@@ -355,12 +355,12 @@ const $ = id => document.getElementById(id);
 const VISUAL = {
   repouso:["ONLINE","#22d3ee",3,""], ouvindo:["OUVINDO","#3cf7a8",.6,"&#xE720;"], pensando:["PENSANDO","#8b7bff",1,""],
   falando:["FALANDO","#ffb020",.45,""], ferramenta:["FERRAMENTA: CLIMA","#3d8bff",1.2,"&#xE90F;"],
-  confirmacao:["CONFIRMAÇÃO PENDENTE","#ffb020",1,"&#xE7BA;"], erro:["ERRO","#ff4d5e",.8,"&#xE783;"],
+  confirmacao:["CONFIRMAÇÃO PENDENTE","#ffb020",1,"&#xE7BA;"], lembrete:["LEMBRETE","#ffb020",.8,"&#xE823;"], erro:["ERRO","#ff4d5e",.8,"&#xE783;"],
   ditado:["DITADO","#22d3ee",2,"&#xE765;"], aguardando:["","#3cf7a8",1,"&#xE790;"], energia:["ENERGIA","#ff4d5e",.8,"&#xE7E8;"], jogo:["MODO JOGO","#5a707c",4,""], carregando:["INICIALIZANDO","#ffb020",1.2,""],
 };
 const DO_PYTHON = { pronto:"repouso", iniciando:"carregando" };
 const NOMES = { repouso:"Pronto para ouvir", ouvindo:"Ouvindo", pensando:"Pensando", falando:"Falando", ferramenta:"Usando uma ferramenta",
-                confirmacao:"Esperando sua resposta", erro:"Algo deu errado", ditado:"Ditado ligado", jogo:"Modo jogo", carregando:"Inicializando", aguardando:"Aguardando" };  // nomes do laço do HUD -> estado visual
+                confirmacao:"Esperando sua resposta", lembrete:"Lembrete", erro:"Algo deu errado", ditado:"Ditado ligado", jogo:"Modo jogo", carregando:"Inicializando", aguardando:"Aguardando" };  // nomes do laço do HUD -> estado visual
 let segurar = false, aguardando = null;   // diálogo do conversor ou ferramenta em andamento: não recolhe no blur
 let real = "repouso", teste = null, aberto = false, metricasT = null, ferrT = null, dados = {}, chaveAviso = null;
 
@@ -368,7 +368,7 @@ function toast(t) { const e = $("toast"); e.textContent = t; e.classList.add("on
 function hora() { return new Date().toLocaleTimeString("pt-BR", { hour:"2-digit", minute:"2-digit" }); }
 
 function desenhar() {
-  const e = teste || (aguardando ? "aguardando" : dados.energia ? "energia" : dados.pergunta ? "confirmacao" : dados.ditando ? "ditado" : real), v = VISUAL[e] || [String(e).toUpperCase(), "#22d3ee", 3, ""];
+  const e = teste || (aguardando ? "aguardando" : dados.energia ? "energia" : dados.pergunta ? "confirmacao" : dados.lembrete ? "lembrete" : dados.ditando ? "ditado" : real), v = VISUAL[e] || [String(e).toUpperCase(), "#22d3ee", 3, ""];
   const raiz = document.documentElement.style;
   raiz.setProperty("--cor", v[1]); raiz.setProperty("--pulso", `${v[2]}s`);
   document.body.className = document.body.className.replace(/\be-\S+/g, "").trim() + ` e-${e}`;
@@ -382,7 +382,7 @@ function desenhar() {
   $("cab-estado").textContent = v[0];
   $("orbe-nome").textContent = NOMES[e] || v[0][0] + v[0].slice(1).toLowerCase();
   $("orbe-ic").innerHTML = v[3] || "&#xE720;";
-  const chave = e + "|" + (teste ? "" : dados.pergunta || (dados.energia || [""])[0]);
+  const chave = e + "|" + (teste ? "" : dados.pergunta || dados.lembrete || (dados.energia || [""])[0]);
   if (e === "energia" && !teste && chave === chaveAviso) $("aviso-txt").textContent = `${v[0][0] + v[0].slice(1).toLowerCase()}. Ainda dá para cancelar.`;
   if (chave !== chaveAviso) { chaveAviso = chave; aviso(e); }
   document.querySelectorAll("#p-jarvis [data-acao]:not([data-sempre]), #b-enviar, #entrada").forEach(b => b.disabled = e === "ditado");
@@ -401,6 +401,11 @@ function aviso(e) {
     $("aviso-txt").textContent = dados.pergunta;
     const responder = sim => { bts.querySelectorAll("button").forEach(x => x.disabled = true); api() && pywebview.api.responder_confirmacao(sim); };
     botao("Sim", true, () => responder(true)); botao("Não", false, () => responder(false));
+  } else if (e === "lembrete" && !teste) {
+    a.className = "on ambar"; $("aviso-ic").innerHTML = "&#xE823;";
+    $("aviso-txt").textContent = dados.lembrete;
+    const atender = min => { bts.querySelectorAll("button").forEach(x => x.disabled = true); api() && pywebview.api.atender_lembrete(min); };
+    botao("OK", true, () => atender(0)); botao("+5 min", false, () => atender(5));
   } else if (e === "energia") {
     a.className = "on vermelho"; $("aviso-ic").innerHTML = "&#xE7E8;";
     $("aviso-txt").textContent = "Energia agendada. Ainda dá para cancelar.";

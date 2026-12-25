@@ -2,6 +2,8 @@
 import json, os, threading
 from datetime import datetime, timedelta
 
+import cofre
+
 FMT = "%Y-%m-%d %H:%M:%S"
 DIAS = {"nenhum": None, "diario": 1, "semanal": 7}
 
@@ -10,17 +12,17 @@ class Lembretes:
     def __init__(self, arquivo):
         self.arquivo, self.trava = arquivo, threading.RLock()
         self.itens = []
-        if os.path.exists(arquivo):
-            with open(arquivo, encoding="utf-8") as f:
-                self.itens = json.load(f)
+        self.ativos = []  # vencidos que ainda apitam, até o usuário dizer OK ou adiar
+        try:
+            self.itens = json.loads(cofre.ler(arquivo) or "[]")
+        except (OSError, ValueError) as e:  # guarda o arquivo: gravar por cima perderia os lembretes
+            print(f"   Lembretes: não abri o arquivo ({e}); guardei uma cópia e comecei uma lista nova.")
+            os.replace(arquivo, str(arquivo) + ".ilegivel")
 
     def _salvar(self):
-        tmp = str(self.arquivo) + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(self.itens, f, ensure_ascii=False, indent=1)
-        os.replace(tmp, self.arquivo)
+        cofre.gravar(self.arquivo, json.dumps(self.itens, ensure_ascii=False))
 
-    def criar(self, texto, em_minutos=None, data_hora=None, repetir="nenhum"):
+    def criar(self, texto, em_minutos=None, data_hora=None, repetir="nenhum", urgente=False):
         agora = datetime.now()
         if em_minutos is not None:
             quando = agora + timedelta(minutes=float(em_minutos))
@@ -34,7 +36,8 @@ class Lembretes:
             return "ERRO: repetir deve ser nenhum, diario ou semanal."
         with self.trava:
             novo = {"id": max((i["id"] for i in self.itens), default=0) + 1,
-                    "texto": texto, "quando": quando.strftime(FMT), "repetir": repetir}
+                    "texto": texto, "quando": quando.strftime(FMT), "repetir": repetir,
+                    "urgente": bool(urgente)}
             self.itens.append(novo)
             self._salvar()
         return f"Lembrete {novo['id']} criado para {quando:%d/%m/%Y às %H:%M}: {texto}"
@@ -69,5 +72,16 @@ class Lembretes:
                 else:
                     self.itens.remove(i)
             if saida:
+                self.ativos += saida
                 self._salvar()
         return saida
+
+    def atender(self, adiar_min=0):
+        """OK (ou +N min) nos lembretes que estão apitando. Devolve o que dizer, ou None se nenhum apitava."""
+        with self.trava:
+            ativos, self.ativos = self.ativos, []
+            if not ativos:
+                return None
+            for i in ativos if adiar_min else ():
+                self.criar(i["texto"], em_minutos=adiar_min, urgente=i.get("urgente", False))
+        return f"Lembro de novo em {adiar_min} minutos." if adiar_min else "Certo, lembrete encerrado."

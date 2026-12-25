@@ -4,6 +4,7 @@ from pathlib import Path
 
 import anthropic
 
+import cofre
 from cerebro import Cerebro, limpar
 from ferramentas import ESQUEMAS
 
@@ -19,8 +20,7 @@ class CerebroClaude(Cerebro):
     def __init__(self, cfg, ferramentas):
         super().__init__(cfg, ferramentas)
         self.modelo = cfg["cerebro_online"]
-        # utf-8-sig: o PowerShell grava com BOM, que sozinho passaria por chave
-        chave = CHAVE.read_text(encoding="utf-8-sig").strip() if CHAVE.exists() else ""
+        chave = cofre.chave(CHAVE)
         self.claude = None
         if not chave:  # a chave só vem do arquivo: sem ele o SDK nem é criado (iria atrás do ambiente)
             print(f"   Claude sem chave: {CHAVE.name} está faltando ou vazio; usando só a IA local.")
@@ -128,7 +128,7 @@ class CerebroClaude(Cerebro):
                                 r = self.fer.executar(b.name, dict(b.input))
                             finally:
                                 aviso.cancel()
-                            print(f"   [{b.name} {dict(b.input)}] {r}")
+                            print(self.fer.para_log(b.name, dict(b.input), r))
                         if r.startswith(("CONFIRMAR: ", "DIZER: ")):  # DIZER: texto fixo, falado sem a IA resumir
                             pergunta = r.split(": ", 1)[1]
                         img, self.fer.imagem = self.fer.imagem, None

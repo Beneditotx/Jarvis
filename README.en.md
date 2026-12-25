@@ -114,7 +114,8 @@ Create these files in the Jarvis folder, each containing its key. They are **nev
 | `chave_elevenlabs.txt` | Ultra-realistic **ElevenLabs** voice |
 | `chave_telegram.txt` | Talk to Jarvis through **Telegram** |
 | `chave_whatsapp.txt` | Talk to Jarvis through **WhatsApp** (official API) |
-| `contatos.json` | Contacts for sending messages (see `contatos.exemplo.json`) |
+| `chave_gmail.txt`, `chave_spotify.txt`, `chave_casa.txt` (Home Assistant), `chave_todoist.txt`, `chave_notion.txt`, `chave_github.txt`, `chave_automacoes.txt` | Optional accounts; ask Jarvis how to connect each one |
+| Settings > Contatos | Contacts for sending messages |
 
 **Images and videos on your PC** (~16 GB, NVIDIA GPU only):
 `venv\Scripts\python.exe -m pip install -r requirements-gerador.txt`, then
@@ -133,7 +134,7 @@ Almost everything can also be changed in the **Ajustes** (Settings) window, from
   Only the text of your request goes to the online AI (if you use Claude), and the spoken text to the voice service.
 - Risky actions (shutting down the PC, sending messages) **always ask for confirmation**, and so does any action right after
   reading a website, the screen or a notification: outside text never gives Jarvis orders.
-- He never types into terminals or the Run box, and every action is logged in `jarvis.acoes.log`.
+- He never types into terminals or the Run box, and every action is logged (Settings > Segurança). Keys and personal data are encrypted with Windows DPAPI.
 
 ---
 

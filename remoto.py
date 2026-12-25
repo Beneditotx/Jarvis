@@ -2,13 +2,15 @@
 import json, time, urllib.request
 from pathlib import Path
 
+import cofre
+
 CHAVE = Path(__file__).resolve().parent / "chave_servidor.txt"
 
 
 class Servidor:
     def __init__(self, cfg):
         self.url = (cfg.get("servidor") or "").rstrip("/")
-        self.chave = CHAVE.read_text(encoding="utf-8").strip() if self.url and CHAVE.exists() else ""
+        self.chave = cofre.chave(CHAVE) if self.url else ""
         self.pausa = {}  # parte ("fala", "voz") -> até quando não tentar o servidor de novo
 
     def ligado(self):

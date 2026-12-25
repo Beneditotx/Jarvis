@@ -245,3 +245,16 @@ o instalador não refaz o que já existe e o .exe fica fora do git e do release.
 Menu circular: o laço do HUD o recoloca quando o monitor principal ou a resolução muda (`_reposicionar_roda`), como já fazia
 com a pílula; antes a posição só era calculada ao ligar. No modo jogo as opções aparecem sem a animação de entrada: pausada
 no início, ela as deixava invisíveis.
+
+## Escuta, cofre e integrações (25/12/2026)
+Escuta: silêncio mínimo de 0,6 s (0,8 s no começo e depois de 4 s de fala); frase pela metade espera 2,5 s e é juntada.
+Conversa aberta e interrupção usam filtro exigente (escolha do usuário), menos com pergunta ou lembrete esperando resposta.
+As dicas longas do Whisper ficam: uma lista mais curta errou "Holodesk" no teste. Temperatura só até 0,2.
+Cofre: DPAPI por usuário, sem senha própria. config.json continua em texto puro porque não guarda chave. O log em arquivo não
+traz as falas, a menos que "falas_no_log" seja ligado.
+Integrações por API direta, não MCP: servem também para a IA local e só ocupam a lista de ferramentas quando há chave.
+E-mail só lê (EXAMINE e BODY.PEEK). Casa: sem fechadura, alarme, portão ou cortina. Comando livre da Alexa sempre confirma.
+Alexa só pelo Home Assistant: a Amazon não tem porta para programas de terceiros controlarem as caixas.
+Google Agenda não foi feita: o usuário marcou só Gmail. Não fazer "otimização profunda" nem download de vídeos.
+Windows Hello (`hello.py`, opcional, "cofre_hello"): só as chaves pedem o Hello; lembretes, contatos e memória não, para
+abrirem mesmo se ele for recusado ou refeito. Os arquivos do Jarvis têm registro (`integridade.dat`): só avisa, não bloqueia.

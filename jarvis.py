@@ -7,7 +7,8 @@ from pathlib import Path
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 
 PASTA = Path(__file__).resolve().parent
-if sys.stdout is None:  # aberto sem janela (pythonw): tudo vai para jarvis.log
+NA_JANELA = sys.stdout is not None
+if not NA_JANELA:  # aberto sem janela (pythonw): tudo vai para jarvis.log
     try:  # guarda o log da vez anterior: os problemas costumam ser notados depois de reiniciar
         (PASTA / "jarvis.log").replace(PASTA / "jarvis.anterior.log")
     except OSError:
@@ -22,6 +23,7 @@ try:  # HUD nítido e prints de tela no tamanho real em monitores com escala (12
 except Exception:
     pass
 
+import cofre, hello
 from cerebro import Cerebro
 from ferramentas import Ferramentas
 from lembretes import Lembretes
@@ -32,6 +34,8 @@ CFG = json.loads((PASTA / "config.json").read_text(encoding="utf-8"))
 if CFG.get("modo") == "local":  # Modo Local: IA no PC. O arquivo guarda as escolhas do Híbrido para a volta
     # a voz é a da Microsoft (voz_online, pela internet), com o Kokoro sem internet; voz_online vazio = só o Kokoro
     CFG.update(cerebro_online=None, voz_elevenlabs=None)
+# o arquivo de log fica no disco em texto puro: o que foi dito só entra nele se o usuário pedir ("falas_no_log": true)
+MOSTRAR_FALAS = NA_JANELA or CFG.get("falas_no_log", False)
 
 
 def abrir_ollama():
@@ -95,9 +99,30 @@ def trocar_ia_local(cer, falar):
         falar("Não consegui carregar esse modelo. Confira se ele foi baixado no Ollama.")
 
 
+AVISOS_INICIO = []  # o que falar depois de ligar: cofre trancado, arquivo alterado
+
+
+def abrir_cofre():
+    aviso_cofre = hello.destrancar(CFG.get("cofre_hello", False))
+    mudou = hello.conferir()
+    if mudou == ["(primeiro registro)"]:
+        mudou = "Criei o registro dos meus arquivos e aviso se algum mudar."
+    elif mudou:
+        print("   Arquivos alterados:", ", ".join(mudou))
+        mudou = (f"Atenção: {len(mudou)} dos meus arquivos mudaram desde a última conferência. Se não foi uma atualização sua, "
+                 "me feche e passe o antivírus. A lista está em Ajustes, Segurança.")
+    AVISOS_INICIO.extend(filter(None, (aviso_cofre, mudou)))
+    for a in AVISOS_INICIO:
+        print("   " + a)
+
+
 def montar(carregar_ia=True):
+    abrir_cofre()
+    for arq in (*PASTA.glob("chave_*.txt"), PASTA / "contatos.json", PASTA / "memoria.json"):
+        cofre.chave(arq)  # o que ainda estiver em texto puro é criptografado já ao abrir, não só no primeiro uso
     lem = Lembretes(PASTA / "lembretes.json")
     fer = Ferramentas(PASTA, lem, CFG)
+    fer.log_completo = MOSTRAR_FALAS
     if CFG.get("cerebro_online"):
         from cerebro_claude import CerebroClaude
         cer = CerebroClaude(CFG, fer)
@@ -112,15 +137,40 @@ def aviso(i):
     return f"{CFG['como_te_chamar']}, lembrete: {i['texto']}."
 
 
+def avisar_lembretes(lem, repetir_apos, dizer, celular=None):
+    """Fala os lembretes que venceram e insiste nos que ninguém respondeu. repetir_apos: {id: (próxima hora, vezes)}."""
+    novos = lem.vencidos()
+    for i in novos:
+        dizer(i)
+        repetir_apos[i["id"], i["quando"]] = (time.time() + (20 if i.get("urgente") else 60), 1)
+        if celular:  # também no celular, caso esteja longe do PC
+            celular(aviso(i))
+    with lem.trava:
+        ativos = list(lem.ativos)
+    for i in ativos:
+        chave = i["id"], i["quando"]
+        quando, vezes = repetir_apos.get(chave, (0, 1))
+        if i in novos or time.time() < quando:
+            continue
+        if vezes >= (60 if i.get("urgente") else 5):  # ninguém no PC: desiste (~20 min o urgente, ~5 min o normal)
+            with lem.trava:
+                lem.ativos = [a for a in lem.ativos if a is not i]
+            repetir_apos.pop(chave, None)
+            continue
+        dizer(i)
+        repetir_apos[chave] = (time.time() + (20 if i.get("urgente") else 60), vezes + 1)
+    return bool(novos)
+
+
 def modo_texto():
     lem, fer, cer = montar()
     estado = {"jogo": False}
     fer.estado = lambda: "jogo" if estado["jogo"] else "normal"
 
     def vigiar():
+        repetidos = {}
         while True:
-            for i in lem.vencidos():
-                print("\nJARVIS:", aviso(i))
+            avisar_lembretes(lem, repetidos, lambda i: print("\nJARVIS:", aviso(i)))
             time.sleep(1)
     threading.Thread(target=vigiar, daemon=True).start()
     print("Digite (ou 'sair').")
@@ -141,7 +191,7 @@ def modo_texto():
 
 def modo_voz():
     import sounddevice as sd
-    from voz import Boca, Gravador, Interrupcao, Ouvido, Vigia, BLOCO, TAXA, dispositivos_padrao
+    from voz import (Boca, Gravador, Interrupcao, Ouvido, Vigia, Volume, BLOCO, TAXA, dispositivos_padrao, incompleta)
     from modo_jogo import Vigilante
 
     hud = None
@@ -174,6 +224,7 @@ def modo_voz():
             hud.estado = e
     print("Carregando ouvido e voz...")
     ouvido, boca, vigia = Ouvido(CFG, carregar=not motivo_inicial), Boca(CFG, PASTA), Vigia()
+    boca.mostrar = MOSTRAR_FALAS
     barge = Interrupcao()  # percebe o usuário falando por cima do Jarvis
     if hud:
         hud.boca = boca  # a apresentação acompanha a frase que está tocando e cala a voz se for fechada
@@ -208,16 +259,35 @@ def modo_voz():
         arq_bom_dia.write_text(hoje)
         return True
 
-    def atender(audio, cancelar, por_cima=False):
+    volume, resto = Volume(), {"t": "", "vezes": 0}  # resto: frase pega no meio, esperando o fim
+
+    def ignorar(motivo):  # não era com ele: volta a esperar o "hey Jarvis" em vez de abrir outra conversa
+        dispensado.set()
+        print(f"   (fala ignorada: {motivo})")
+
+    def atender(audio, cancelar, por_cima=False, conversa_aberta=False, comeco=""):
         try:
             t0 = time.time()
-            t = ouvido.transcrever(audio)
-            if len(t) < 2 or cancelar.is_set():
+            esperado = bool(fer.pendente or lem.ativos)  # ele perguntou algo: "sim" e "ok" são curtos e valem
+            exigente = bool(por_cima or conversa_aberta or comeco) and not esperado and not fer.ditando
+            t = ""
+            if audio is not None and not (exigente and volume.longe(audio)):
+                t = ouvido.transcrever(audio, exigente=exigente)
+            if cancelar.is_set():
                 return
             if por_cima and boca.eco(t):  # o "usuário" que interrompeu era a própria voz dele voltando pelo microfone
-                print(f"   (eco da própria voz ignorado: {t})")
+                return ignorar("eco da própria voz")
+            if comeco:
+                t = f"{comeco.rstrip(' .…,')} {t}".strip()
+            if len(t) < 2:
+                return ignorar("baixa, curta ou sem clareza") if exigente else None
+            if audio is not None and not exigente and not comeco:
+                volume.aprender(audio)
+            if incompleta(t) and audio is not None and resto["vezes"] < 2 and not fer.ditando and not esperado:
+                resto.update(t=t, vezes=resto["vezes"] + 1)  # o laço ouve mais um pouco e junta
                 return
-            print("\nVOCÊ:", t, f"  ({time.time() - t0:.1f} s para entender)")
+            resto["vezes"] = 0
+            print("\nVOCÊ:", t if MOSTRAR_FALAS else f"[{len(t.split())} palavras]", f"  ({time.time() - t0:.1f} s para entender)")
             if hud:
                 hud.voce = (time.time(), t)  # a interface nova mostra o pedido falado na conversa
             if re.search(r"\bdispensad[oa]s?\b", t, re.I):  # "dispensado": responde e para de ouvir até o próximo "hey Jarvis"
@@ -291,6 +361,17 @@ def modo_voz():
 
     cancelar, tarefa, grav, conversa = threading.Event(), None, None, False
     proxima_checagem = 0.0
+    repetidos = {}
+
+    def dizer_lembrete(i):
+        for freq in (880, 660, 880) if i.get("urgente") else (660,):
+            boca.bipe(freq)
+        boca.falar(aviso(i), cancelar)
+
+    abaixador = None
+    if CFG.get("abaixar_musica", True):
+        import central
+        abaixador = central.Abaixador()
 
     def abrir_mic(reiniciar=False):
         if reiniciar:  # depois de hibernar/suspender o Windows recria os dispositivos: o PortAudio relê a lista
@@ -338,6 +419,8 @@ def modo_voz():
         else:
             boca.falar(f"Sistemas online. Às suas ordens, {CFG['como_te_chamar']}.", cancelar)
             print('\nDiga "hey Jarvis" e o seu pedido. Ctrl+C para sair.')
+        for a in AVISOS_INICIO:
+            boca.falar(a, cancelar)
         while True:
             # o PC voltou da hibernação/suspensão ou o microfone parou de mandar som: reabre
             dormiu, trocou = tempo_dormindo(), False
@@ -367,6 +450,9 @@ def modo_voz():
                 nome = re.sub(r"-(\d+)-(\d+)$", r" \1.\2", CFG.get("cerebro_online") or "").replace("-", " ")
                 hud.cerebro = f"IA: {nome.upper()} · NUVEM" if online else f"IA: {CFG['modelo_ia'].upper()} · LOCAL"
 
+            if abaixador:
+                abaixador.pedir(not estado["jogo"] and (bool(grav) or boca.ocupada()))
+
             # ---------- modo jogo: só escuta o "hey Jarvis" e avisa lembretes ----------
             if estado["jogo"]:
                 # PC carregado (jogo rodando): o som do jogo não pode acordá-lo; só um "hey Jarvis" bem claro
@@ -381,11 +467,7 @@ def modo_voz():
                     grav, conversa, tarefa = Gravador(CFG["silencio_para_terminar"], 6), False, None
                     print("   ...ouvindo")
                     continue
-                for i in lem.vencidos():
-                    boca.bipe(660)
-                    boca.falar(aviso(i), cancelar)
-                    if bot:  # também no celular, caso esteja longe do PC
-                        bot.avisar(aviso(i))
+                avisar_lembretes(lem, repetidos, dizer_lembrete, bot and bot.avisar)
                 if time.time() >= proxima_checagem:
                     proxima_checagem = time.time() + 5
                     acao, _ = vig.decidir(em_jogo=True)
@@ -424,7 +506,7 @@ def modo_voz():
                 cancelar.set()
                 cancelar, grav, conversa = threading.Event(), None, False
                 texto = hud.comandos.get()
-                print("\nHUD:", texto)
+                print("\nHUD:", texto if MOSTRAR_FALAS else "[pedido]")
                 tarefa = threading.Thread(target=cer.responder, daemon=True,
                                           args=(texto, cancelar, lambda f, c=cancelar: boca.falar(f, c)))
                 tarefa.start()
@@ -433,6 +515,7 @@ def modo_voz():
                 cancelar.set()               # interrompe o que ele estiver falando
                 cancelar = threading.Event()
                 tarefa, conversa = None, False
+                resto.update(t="", vezes=0)
                 dispensado.clear()
                 vigia.vad.reset_states()
                 boca.bipe()
@@ -443,12 +526,18 @@ def modo_voz():
                 fim = grav.por(bloco, vigia.voz(bloco))
                 if fim == "pronto":
                     tarefa = threading.Thread(target=atender, daemon=True,
-                                              args=(grav.audio(), cancelar, getattr(grav, "por_cima", False)))
+                                              args=(grav.audio(), cancelar, getattr(grav, "por_cima", False),
+                                                    getattr(grav, "aberta", False), getattr(grav, "comeco", "")))
+                    tarefa.start()
+                    conversa = True
+                elif fim and getattr(grav, "comeco", ""):  # não veio o fim da frase: atende o que tem
+                    tarefa = threading.Thread(target=atender, daemon=True,
+                                              args=(None, cancelar, False, False, grav.comeco))
                     tarefa.start()
                     conversa = True
                 if fim:
                     grav = None
-                    if fim == "nada":
+                    if fim == "nada" and not conversa:
                         print("   ...em espera")
             elif boca.ocupada() and not apres and CFG.get("interromper_falando", True) and \
                     barge.por(bloco, vigia.voz(bloco), boca.nivel_saida()):
@@ -457,6 +546,7 @@ def modo_voz():
                 cancelar = threading.Event()
                 boca.calar()
                 tarefa, conversa = None, False
+                resto.update(t="", vezes=0)
                 dispensado.clear()
                 grav = Gravador(CFG["silencio_para_terminar"], 6)
                 grav.por_cima = True
@@ -465,6 +555,9 @@ def modo_voz():
                 print("   ...interrompido, ouvindo")
             elif (tarefa and tarefa.is_alive()) or boca.ocupada():
                 pass                         # pensando ou falando
+            elif resto["t"]:                 # a frase veio pela metade: ouve o resto
+                grav, conversa, tarefa = Gravador(CFG["silencio_para_terminar"], 2.5), False, None
+                grav.comeco, resto["t"] = resto["t"], ""
             elif fer.pedido_modo_jogo:       # pediu "modo jogo" por voz
                 fer.pedido_modo_jogo, conversa, tarefa = False, False, None
                 entrar_jogo("manual", "pedido por voz")
@@ -477,13 +570,13 @@ def modo_voz():
                 time.sleep(0.25)
                 esvaziar()
                 vigia.vad.reset_states()
-                grav = Gravador(CFG["silencio_para_terminar"], 60 if fer.ditando else CFG["segundos_de_conversa_aberta"])
+                esperado = bool(fer.pendente or lem.ativos)
+                grav = Gravador(CFG["silencio_para_terminar"], 60 if fer.ditando else 6 if esperado else CFG["segundos_de_conversa_aberta"],
+                                exigente=not esperado and not fer.ditando)
+                grav.aberta = True
             else:
-                for i in lem.vencidos():
-                    boca.bipe(660)
-                    boca.falar(aviso(i), cancelar)
-                    if bot:  # também no celular, caso esteja longe do PC
-                        bot.avisar(aviso(i))
+                if avisar_lembretes(lem, repetidos, dizer_lembrete, bot and bot.avisar):
+                    conversa = True  # já ouve o "ok" ou o "mais 5 minutos", sem precisar chamar
                 if time.time() >= proxima_checagem:
                     proxima_checagem = time.time() + 5
                     acao, motivo = vig.decidir(em_jogo=False)

@@ -17,6 +17,8 @@ def limpar(t):
 class Cerebro:
     def __init__(self, cfg, ferramentas, cliente=None):
         self.cfg, self.fer = cfg, ferramentas
+        if len(ESQUEMAS) > 60:  # contas ligadas: só a lista de ferramentas passa de 6 mil tokens
+            cfg["contexto"] = max(cfg["contexto"], 10240)
         self.servidor, self.fixo = Servidor(cfg), cliente is not None
         self.cli = cliente or self._cliente()
         self.historico, self.trava = [], threading.Lock()
@@ -109,7 +111,7 @@ class Cerebro:
                         if self.fer.imagem:  # a IA local não enxerga imagens: lê o texto da tela no lugar
                             import tela
                             self.fer.imagem, r = None, tela.ler_tela(args.get("onde", "tela"))
-                        print(f"   [{nome} {args}] {r}")
+                        print(self.fer.para_log(nome, args, r))
                     if r.startswith(("CONFIRMAR: ", "DIZER: ")):  # DIZER: texto fixo, falado sem a IA resumir
                         pergunta = r.split(": ", 1)[1]
                     self.historico.append({"role": "tool", "tool_name": nome, "content": r})

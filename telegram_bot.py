@@ -5,10 +5,12 @@ Só a SUA conta é atendida. Pareamento: na primeira mensagem, o Jarvis fala em 
 6 dígitos; quem mandar esse código pelo Telegram vira o dono (só quem está perto do PC consegue ouvir).
 O token do bot fica em chave_telegram.txt (crie o bot com o @BotFather) e nunca é mostrado.
 """
-import json, random, re, tempfile, threading, time, urllib.parse, urllib.request
+import json, random, re, threading, time, urllib.parse, urllib.request
 from pathlib import Path
 
 import numpy as np
+
+import cofre
 
 API = "https://api.telegram.org"
 try:  # confia nos mesmos certificados que o Windows (o Kaspersky inspeciona o Telegram com o certificado dele)
@@ -25,8 +27,7 @@ class BotTelegram:
     def __init__(self, pasta, cfg, cer, fer, ouvido=None, boca=None):
         self.pasta, self.cfg, self.cer, self.fer = Path(pasta), cfg, cer, fer
         self.ouvido, self.boca = ouvido, boca
-        arq = self.pasta / self.ARQ
-        self.token = arq.read_text(encoding="utf-8-sig").strip() if arq.exists() else ""  # -sig: Bloco de Notas pode pôr BOM
+        self.token = cofre.chave(self.pasta / self.ARQ)
         self.dono = cfg.get(self.CAMPO_DONO)  # id numérico da conta autorizada
         self.codigo, self.codigo_ate, self.erros = None, 0.0, 0
         self.trava = threading.Lock()  # uma mensagem por vez
@@ -187,14 +188,17 @@ class BotTelegram:
             return ""
         if self.fer.estado() == "jogo":  # carregar o reconhecimento agora gastaria a memória que o jogo usa
             return ""
-        from faster_whisper import decode_audio
-        with tempfile.NamedTemporaryFile(suffix=".ogg", delete=False) as f:
-            f.write(self._baixar(arq["file_id"]))
-        try:
-            onda = decode_audio(f.name, sampling_rate=16000)
-        finally:
-            Path(f.name).unlink(missing_ok=True)
-        return self.ouvido.transcrever((onda * 32767).astype(np.int16), vad=False)
+        return self.ouvido.transcrever(_onda(self._baixar(arq["file_id"])), vad=False)
+
+
+def _onda(dados):
+    """Áudio (ogg, mp3...) -> 16 kHz mono, só na memória. O decode_audio do faster-whisper quebra com o PyAV novo."""
+    import av, io
+    r, partes = av.AudioResampler(format="s16", layout="mono", rate=16000), []
+    with av.open(io.BytesIO(dados)) as c:
+        for q in (*c.decode(audio=0), None):  # None: solta o que ficou no conversor
+            partes += [z.to_ndarray().ravel() for z in r.resample(q)]
+    return np.concatenate(partes) if partes else np.zeros(0, np.int16)
 
 
 def _ogg(dados, taxa):

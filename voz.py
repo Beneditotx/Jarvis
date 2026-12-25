@@ -2,6 +2,7 @@
 import collections, difflib, json, os, queue, re, sys, threading, time, types
 from pathlib import Path
 import numpy as np
+import cofre
 from remoto import Servidor
 
 TAXA, BLOCO = 16000, 1280  # 80 ms
@@ -107,12 +108,18 @@ class Ouvido:
             self.modelo = None
         gc.collect()
 
-    def transcrever(self, audio, vad=True):
+    def transcrever(self, audio, vad=True, exigente=False):
+        """exigente: fala que ninguém pediu (conversa aberta, interrupção); só passa o que o Whisper ouviu com clareza."""
+        if Volume.medir(audio) < 20:  # silêncio digital: o Whisper devolveria as dicas ("Abre o Spotify, o Telegram")
+            return ""
+        return filtrar(self._trechos(audio, vad), exigente)
+
+    def _trechos(self, audio, vad):
         if self.servidor.disponivel("fala"):
             try:
                 corpo, _ = self.servidor.pedir("/transcrever" + ("" if vad else "?vad=0"), audio.astype(np.int16).tobytes(),
                                                {"X-Dicas": json.dumps(self._palavras())}, tempo=15)
-                return filtrar(types.SimpleNamespace(**s) for s in json.loads(corpo))
+                return [types.SimpleNamespace(**s) for s in json.loads(corpo)]
             except Exception as e:
                 self.servidor.falhou("fala", e)
         self.carregar(local=True)
@@ -142,21 +149,72 @@ class Ouvido:
         # comandos do próprio Jarvis: "Apresente-se" saía "A presença", e Holodesk não é palavra que o Whisper conheça
         return (f"Jarvis, que horas são? Como está o tempo em {self.cfg.get('cidade', '')}? Abre o Spotify, o WhatsApp, "
                 f"o YouTube, o Discord, o Steam, o Chrome e o Telegram. Apresente-se. Ativar o Holodesk, iniciar o "
-                f"Centro de Comando, ativar gestos, modo jogo, mostrar o overlay de FPS. Dispensado. " + ", ".join(nomes))
+                f"Centro de Comando, ativar gestos, modo jogo, mostrar o overlay de FPS. Hibernar o computador. "
+                f"Dispensado. " + ", ".join(nomes))
 
     def _transcrever(self, audio, vad=True):
         seg, _ = self.modelo.transcribe(audio.astype(np.float32) / 32768, language="pt",
                                         beam_size=5 if self.na_gpu else 3,  # na placa sobra tempo para ouvir melhor
-                                        vad_filter=vad, condition_on_previous_text=False, hotwords=self._palavras())
-        return filtrar(seg)
+                                        vad_filter=vad, condition_on_previous_text=False, hotwords=self._palavras(),
+                                        temperature=TEMPERATURAS)
+        return list(seg)
 
 
-def filtrar(seg):
+# em dúvida o Whisper repete o trecho com temperatura cada vez maior (até 1.0), e aí inventa: para em 0.2
+TEMPERATURAS = (0.0, 0.2)
+# o que ele "ouve" em ruído, música ou silêncio: créditos de legenda e despedidas de vídeo, do que ele foi treinado
+_CREDITOS = re.compile(r"amara\.org|^\W*legendas?( feitas?)? (por|pela|adriana)\b|^\W*inscreva-se|se inscreva no canal|deixe? (o )?(seu )?like|"
+                       r"obrigad[oa] por assistir|até o próximo vídeo|ative o sininho", re.I)
+_SOLTAS = {"tchau", "tchau tchau", "parabens", "obrigado", "obrigada", "muito obrigado", "muito obrigada", "e ai", "e", "a", "o",
+           "ah", "oh", "hum", "uhum", "aham", "legal", "valeu", "ta", "ola", "oi", "bom", "entao", "musica", "aplausos", "risos",
+           "ate mais", "ate a proxima", "amem", "que", "ai", "eh", "beleza", "boa noite", "bom dia", "boa tarde"}
+
+
+def _simples(texto):
+    import unicodedata
+    t = "".join(c for c in unicodedata.normalize("NFD", texto.lower()) if unicodedata.category(c) != "Mn")
+    return re.sub(r"\s+", " ", re.sub(r"[^\w ]", " ", t)).strip()
+
+
+def filtrar(seg, exigente=False):
     """Junta os trechos do Whisper (local ou do servidor). Sem fala de verdade ele inventa texto (muitas vezes
     repetindo as dicas): descarta trechos incertos."""
-    texto = " ".join(s.text.strip() for s in seg if s.no_speech_prob < 0.6 and s.avg_logprob > -1.0
+    fala_max, nota_min = (0.4, -0.7) if exigente else (0.6, -1.0)
+    texto = " ".join(s.text.strip() for s in seg if s.no_speech_prob < fala_max and s.avg_logprob > nota_min
                      and s.compression_ratio < 2.2).strip()
-    return "" if alucinacao(texto) else texto
+    if alucinacao(texto) or _CREDITOS.search(texto) or (exigente and _simples(texto) in _SOLTAS):
+        return ""
+    return texto
+
+
+_PENDURADAS = {"e", "ou", "que", "de", "do", "da", "dos", "das", "com", "para", "pra", "por", "em", "no", "na", "nos", "nas", "um",
+               "uma", "mas", "porque", "contendo", "tipo", "como", "se", "o", "os", "as", "ao", "seu", "sua", "meu", "minha"}
+
+
+def incompleta(texto):
+    """A pausa pegou a frase no meio ("só que contendo...")? O Whisper marca com reticências, ou sobra uma ligação no fim."""
+    t = texto.strip()
+    if t.endswith(("?", "!")):
+        return False
+    return t.endswith(("...", "…", ",")) or (_simples(t).split() or [""])[-1] in _PENDURADAS
+
+
+class Volume:
+    """Quem fala com o Jarvis está perto do microfone. Guarda o volume das falas que vieram depois de um "hey Jarvis" e,
+    na conversa aberta, recusa o que chega bem mais baixo (TV, chamada, gente em outro cômodo)."""
+    def __init__(self):
+        self.falas = collections.deque(maxlen=8)
+
+    @staticmethod
+    def medir(audio):
+        b = np.sqrt(np.mean(audio[:len(audio) // BLOCO * BLOCO].astype(np.float32).reshape(-1, BLOCO) ** 2, axis=1))
+        return float(np.percentile(b, 80)) if len(b) else 0.0
+
+    def aprender(self, audio):
+        self.falas.append(self.medir(audio))
+
+    def longe(self, audio):
+        return len(self.falas) >= 3 and self.medir(audio) < 0.3 * float(np.median(self.falas))
 
 
 def alucinacao(texto):
@@ -224,12 +282,12 @@ class Boca:
         import sounddevice as sd
         self.sd, self.saida, self.pasta = sd, cfg["alto_falante"], Path(pasta)
         self.velocidade = cfg["velocidade_da_voz"]
+        self.mostrar = True  # o jarvis.py desliga quando a saída vai para o arquivo de log
         self.voz_online = cfg.get("voz_online")
         self.offline_ate, self.kokoro = 0.0, None
         # ElevenLabs (opcional): voz principal se houver chave e voz escolhida; a voz da Microsoft fica de reserva
-        chave = Path(pasta) / "chave_elevenlabs.txt"
         self.eleven_voz = cfg.get("voz_elevenlabs")
-        self.eleven_chave = chave.read_text(encoding="utf-8").strip() if chave.exists() and self.eleven_voz else None
+        self.eleven_chave = (self.eleven_voz and cofre.chave(Path(pasta) / "chave_elevenlabs.txt")) or None
         self.eleven_ate, self.eleven_ajustes = 0.0, None
         self.servidor = Servidor(cfg)
         if not self.voz_online:
@@ -250,7 +308,7 @@ class Boca:
     def falar(self, texto, cancelar):
         if not texto.strip():
             return
-        print("JARVIS:", texto)
+        print("JARVIS:", texto if self.mostrar else f"[{len(texto.split())} palavras]")
         if self.ao_falar:
             self.ao_falar(texto)
         original, texto = texto, _para_fala(texto)
@@ -472,8 +530,9 @@ class Boca:
 
 class Gravador:
     """Junta os blocos de uma fala e avisa quando ela terminou (função pura, fácil de testar)."""
-    def __init__(self, silencio, espera):
-        self.silencio, self.espera = silencio, espera
+    def __init__(self, silencio, espera, exigente=False):
+        """exigente: ninguém chamou (conversa aberta); um estalo ou tosse de 160 ms não abre a gravação."""
+        self.silencio, self.espera, self.minimo = silencio, espera, 3 if exigente else 2
         self.antes = collections.deque(maxlen=6)
         self.blocos, self.quieto, self.total, self.voz, self.falado = [], 0.0, 0.0, 0, 0.0
 
@@ -486,12 +545,13 @@ class Gravador:
         if not self.blocos:
             self.antes.append(bloco)
             self.voz = self.voz + 1 if fala else 0
-            if self.voz >= 2:
+            if self.voz >= self.minimo:
                 self.blocos = list(self.antes)
             return "nada" if not self.blocos and self.total >= self.espera else None
         self.blocos.append(bloco)
         # no começo da frase a pessoa costuma pausar ("abre... o Steam"): só corta com silêncio maior
-        silencio = self.silencio if self.falado >= 1.0 else max(self.silencio, 0.7)
+        # e, num pedido comprido, para para pensar no que falta
+        silencio = max(self.silencio, 0.6 if 1.0 <= self.falado < 4.0 else 0.8)
         return "pronto" if self.quieto >= silencio or self.total > 30 else None
 
     def audio(self):

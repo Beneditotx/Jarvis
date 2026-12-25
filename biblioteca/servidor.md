@@ -26,6 +26,7 @@ tudo sozinho, como antes.
    `~/jarvis/chave_servidor.txt` e em `chave_servidor.txt` na pasta do Jarvis no notebook. Nunca vai para o git.
    Para levar arquivos do notebook ao servidor (a chave, a voz de referência) sem pendrive: no servidor
    `sudo apt install openssh-server`; no notebook (PowerShell) `scp chave_servidor.txt USUARIO@192.168.0.50:~/jarvis/`.
+   Copie antes de abrir o Jarvis: ao abrir, ele criptografa o arquivo do notebook, e essa versão não serve no servidor.
 7. **Voz clonada:** `voz_referencia.wav` (10 a 20 s da voz, sem eco, sem música, microfone perto da boca) e
    `voz_referencia.txt` (o texto exato que é dito na gravação), na mesma pasta. Sem eles o servidor fica só com
    o Whisper e a IA, e o notebook segue com a voz de sempre.
