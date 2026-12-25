@@ -103,7 +103,7 @@ def ler_notificacoes(app=None, quantidade=5):
 # ---------- WhatsApp ----------
 def _contatos(pasta):
     dados = json.loads(cofre.ler(Path(pasta) / "contatos.json") or "{}")
-    return {k: v for k, v in dados.items() if not k.startswith("_")}
+    return {k: v for k, v in dados.items() if not k.startswith("_") and "00000000" not in str(v)}  # o exemplo não é contato
 
 
 def _tem_app_whatsapp():
@@ -117,11 +117,12 @@ def _tem_app_whatsapp():
 def achar_contato(pasta, nome, melhor):
     contatos = _contatos(pasta)
     if not contatos:
-        return None, None, "ERRO: não há contatos cadastrados. O usuário precisa preencher em Ajustes, aba Contatos."
+        return None, None, "ERRO: nenhum contato cadastrado ainda. Diga ao usuário para abrir os Ajustes, aba Contatos, e pôr nome e número com DDD, um por linha."
     achado = melhor(nome, contatos)
     if not achado:
         return None, None, f"ERRO: {nome} não está nos contatos. Contatos: {', '.join(contatos)}."
-    return achado, re.sub(r"\D", "", contatos[achado]), None
+    numero = re.sub(r"\D", "", contatos[achado])
+    return achado, "55" + numero if len(numero) in (10, 11) else numero, None  # só DDD + número: é do Brasil
 
 
 def enviar_whatsapp(pasta, contato, mensagem, melhor, janela_ativa, tecla):

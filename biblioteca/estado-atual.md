@@ -4,8 +4,8 @@ Atualizado em 25/12/2026.
 
 ## Feito depois da v1.9.6, ainda sem release (25/12/2026)
 - Escuta: menos frase cortada e filtro contra texto inventado. Cofre (DPAPI) para chaves e dados. Áudio do Telegram corrigido.
-- Tranca das chaves com o Windows Hello e aviso de arquivo alterado: testados com assinatura simulada; falta a primeira
-  confirmação de verdade.
+- Tranca das chaves com o Windows Hello e aviso de arquivo alterado: o Hello foi testado de verdade com uma chave falsa; falta a primeira
+  abertura com as chaves reais.
 - Volume por programa, música que abaixa, lembrete insistente, rotinas com mais passos, hábitos, contagem e limpeza leve.
 - Gmail, Spotify, Home Assistant/Alexa, Todoist, Notion, GitHub e webhooks: testados só com serviços simulados.
 - Falta com o usuário: usar a escuta no dia a dia e criar as chaves das contas.

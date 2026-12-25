@@ -14,9 +14,10 @@ NOME = "JarvisCofre"
 # pelo PowerShell do Windows: o pacote winrt de credenciais seria mais uma dependência só para três chamadas
 PS = r"""
 $ErrorActionPreference = 'Stop'
+trap { $e = $_.Exception.GetBaseException(); 'Falha 0x{0:X8} {1}' -f $e.HResult, ($e.Message -replace '\s+', ' '); exit }
 Add-Type -AssemblyName System.Runtime.WindowsRuntime
 [void][Windows.Security.Credentials.KeyCredentialManager,Windows.Security.Credentials,ContentType=WindowsRuntime]
-[void][Windows.Security.Cryptography.CryptographicBuffer,Windows.Security.Cryptography,ContentType=WindowsRuntime]
+[void][Windows.Storage.Streams.IBuffer,Windows.Storage.Streams,ContentType=WindowsRuntime]
 $m = [WindowsRuntimeSystemExtensions].GetMethods() | ? { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' } | Select-Object -First 1
 function Aguardar($op, $tipo) { $t = $m.MakeGenericMethod($tipo).Invoke($null, @($op)); $t.Wait(); $t.Result }
 $K = [Windows.Security.Credentials.KeyCredentialManager]
@@ -25,11 +26,14 @@ $ts = [Windows.Security.Credentials.KeyCredentialOperationResult]
 if (-not (Aguardar ($K::IsSupportedAsync()) ([bool]))) { 'SemHello'; exit }
 if (%CRIAR%) { $r = Aguardar ($K::RequestCreateAsync('%NOME%', 'ReplaceExisting')) $tr } else { $r = Aguardar ($K::OpenAsync('%NOME%')) $tr }
 if ([string]$r.Status -ne 'Success') { [string]$r.Status; exit }
-$b = [Windows.Security.Cryptography.CryptographicBuffer]::DecodeFromBase64String('%DESAFIO%')
+# o PowerShell não converte sozinho um objeto do WinRT em IBuffer: a ida usa um buffer do .NET e a volta, reflexão
+$X = [System.Runtime.InteropServices.WindowsRuntime.WindowsRuntimeBufferExtensions]
+$ler = $X.GetMethod('ToArray', [type[]]@([Windows.Storage.Streams.IBuffer]))
+$b = $X::AsBuffer([Convert]::FromBase64String('%DESAFIO%'))
 foreach ($i in 1..%VEZES%) {
   $s = Aguardar ($r.Credential.RequestSignAsync($b)) $ts
   if ([string]$s.Status -ne 'Success') { [string]$s.Status; exit }
-  'OK ' + [Windows.Security.Cryptography.CryptographicBuffer]::EncodeToBase64String($s.Result)
+  'OK ' + [Convert]::ToBase64String($ler.Invoke($null, [object[]]@($s.Result.PSObject.BaseObject)))
 }
 """
 
