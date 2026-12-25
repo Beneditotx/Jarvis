@@ -241,3 +241,7 @@ Jarvis.exe na raiz (pedido do usuário): iniciador em C# (`iniciador.cs`) compil
 do Windows. Só dá a partida no `venv\Jarvis\Jarvis.exe`, a cópia assinada do Python, que continua sendo o motor. Sem
 assinatura: o Kaspersky barrou ("Acesso negado") até o usuário liberar, e um recompilado pode ser barrado de novo; por isso
 o instalador não refaz o que já existe e o .exe fica fora do git e do release. O `iniciar.bat` segue como reserva.
+
+Menu circular: o laço do HUD o recoloca quando o monitor principal ou a resolução muda (`_reposicionar_roda`), como já fazia
+com a pílula; antes a posição só era calculada ao ligar. No modo jogo as opções aparecem sem a animação de entrada: pausada
+no início, ela as deixava invisíveis.

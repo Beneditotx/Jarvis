@@ -12,6 +12,9 @@ Atualizado em 24/12/2026.
   Kokoro offline, WhatsApp na pílula.
 - **v1.6.x:** interface de esfera e apresentação nova.
 
+## Pronto, ainda sem release
+- Menu circular volta ao lugar ao trocar de monitor (troca real confirmada pelo usuário) e mostra as opções no modo jogo.
+
 ## Testado
 - `Jarvis.exe`: aberto com dois cliques pelo usuário (24/12/2026), depois de liberado no Kaspersky.
 - Confirmado pelo usuário no uso real (23/12/2026): Ilha, gestos com câmera, som da apresentação, interface nova e

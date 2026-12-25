@@ -1526,6 +1526,24 @@ class HUD(hud.HUD):
         return math.hypot(p.x - cx, p.y - cy) <= R_RODA * self.px
 
     # ---------- janela ----------
+    def _lugar_roda(self):
+        """(x, y, largura, altura) do menu circular no monitor principal de agora."""
+        largura, altura = round(BASE_W * self.px), round(BASE_H * self.px)
+        lw, lh = u32.GetSystemMetrics(0), u32.GetSystemMetrics(1)
+        if self.posicao == "centro":  # o orbe fica no meio do monitor principal
+            return lw // 2 - round(ORBE[0] * self.px), lh // 2 - round(ORBE[1] * self.px), largura, altura
+        return (12 if "esquerdo" in self.posicao else lw - largura - 12,
+                12 if "superior" in self.posicao else lh - altura - 60, largura, altura)
+
+    def _reposicionar_roda(self):
+        """Recoloca o menu circular se o monitor principal ou a resolução mudou."""
+        lugar, r = self._lugar_roda(), wt.RECT()
+        if not self.hwnd or not u32.GetWindowRect(self.hwnd, ctypes.byref(r)):
+            return
+        # 2 px de folga: com a escala do monitor diferente da do início o Windows arredonda a posição
+        if any(abs(a - b) > 2 for a, b in zip(lugar, (r.left, r.top, r.right - r.left, r.bottom - r.top))):
+            u32.SetWindowPos(self.hwnd, 0, *lugar, 0x0010 | 0x0004)  # NOACTIVATE | NOZORDER
+
     def _rodar(self):  # roda na thread criada pelo hud.HUD.__init__
         try:
             k = u32.GetDpiForSystem() / 96
@@ -1534,13 +1552,7 @@ class HUD(hud.HUD):
         self.k = k
         z = self.escala
         self.px = z * k  # pixels de tela por pixel do desenho
-        largura, altura = round(BASE_W * self.px), round(BASE_H * self.px)
-        lw, lh = u32.GetSystemMetrics(0), u32.GetSystemMetrics(1)
-        if self.posicao == "centro":  # o orbe fica no meio do monitor principal
-            x, y = lw // 2 - round(ORBE[0] * self.px), lh // 2 - round(ORBE[1] * self.px)
-        else:
-            x = 12 if "esquerdo" in self.posicao else lw - largura - 12
-            y = 12 if "superior" in self.posicao else lh - altura - 60
+        x, y, largura, altura = self._lugar_roda()
         self.janela = webview.create_window(TITULO, url=HTML.as_uri(), x=x, y=y, width=largura, height=altura,
                                             frameless=True, on_top=True, easy_drag=False, focus=False, shadow=False,
                                             background_color=FUNDO, hidden=True, js_api=_Api(self))
@@ -1549,7 +1561,7 @@ class HUD(hud.HUD):
         self.kn = dpi * self.zn  # overlay de FPS: escala do Windows × tamanho do monitor
         self.kp = _fator_pilula(self.cfg_vivo.get("hud_pilula", 1.0))
         nw, nh = round(NOTCH_W * self.kp), round(self.notch_h * self.kp)
-        nx = lw // 2 - nw // 2  # mesma conta de _notch_fora_do_lugar
+        nx = u32.GetSystemMetrics(0) // 2 - nw // 2  # mesma conta de _notch_fora_do_lugar
         self.notch = webview.create_window(TITULO_NOTCH, url=(PASTA / self.pagina_notch).as_uri(), x=nx, y=0,
                                            width=nw, height=nh, frameless=True, on_top=True, easy_drag=False,
                                            focus=False, shadow=False, background_color="#000000", hidden=True,
@@ -1643,6 +1655,7 @@ class HUD(hud.HUD):
                 self._ativo_ate = time.time() + 3
             # com a pílula, quem mostra que ele está ouvindo/falando é ela; o HUD grande só abre quando pedido
             quer = self.fixo or (not self.usar_notch and time.time() < self._ativo_ate)
+            self._reposicionar_roda()
             if quer != self.visivel and not no_jogo:
                 self.visivel = quer
                 self._mostrar(self.janela, TITULO, False) if quer else self.janela.hide()
